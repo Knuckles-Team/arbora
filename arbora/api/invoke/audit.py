@@ -9,7 +9,9 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from arbora.access.call_words import learn_answer
 from arbora.api.invoke.steps import RequestCaller
+from arbora.core.call_secrets import hidden
 from arbora.core.claims import params_digest
 from arbora.core.connector_calls import connector_asked
 from arbora.core.run_end import RUN_NOT_COMPLETED, run_end_details
@@ -164,14 +166,23 @@ def _own_details(outcome: OpError) -> dict[str, Any]:
     return run_end_details(outcome.details)
 
 
+def _without_secrets(outcome: OpResult | OpError) -> OpResult | OpError:
+    learn_answer(getattr(outcome, "value", None))
+    shown = replace(outcome, details=hidden(outcome.details))
+    if isinstance(shown, OpError):
+        return shown
+    return replace(shown, value=hidden(shown.value))
+
+
 def kept_outcome(outcome: OpResult | OpError) -> OpResult | OpError:
     """What the effect journal stores of ``outcome`` (ARBORA-OPS-R918.28).
 
     A connector can answer with a secret and nothing declares that it did, so the journal
-    keeps of an operation that asked a connector only that it ran and how it ended.
+    keeps of an operation that asked a connector only that it ran and how it ended. Of
+    another operation it keeps the result without the secrets that the call was given.
     """
     if not connector_asked():
-        return outcome
+        return _without_secrets(outcome)
     if isinstance(outcome, OpError):
         return replace(outcome, details=_own_details(outcome))
     return replace(outcome, value=dict(RESULT_NOT_KEPT), details={})

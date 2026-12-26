@@ -93,6 +93,7 @@ from arbora.access.shipped_publications import (
     spends_blast_budget,
 )
 from arbora.access.shown_arguments import shown_arguments
+from arbora.core.call_secrets import hidden
 from arbora.core.environment import read_env
 from arbora.unique_records import create_record
 
@@ -541,7 +542,7 @@ def resolve_policy_path(explicit: str | None = None) -> Path | None:
 
 def _shown_params(request: ActionRequest) -> str:
     """The parameters as text for a record or a person: names kept, secrets masked."""
-    return json.dumps(shown_arguments(request.params), default=str)
+    return json.dumps(hidden(shown_arguments(request.params)), default=str)
 
 
 def _action_of(request: ActionRequest) -> dict[str, Any]:

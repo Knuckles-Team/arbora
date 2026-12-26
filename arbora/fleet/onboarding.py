@@ -48,6 +48,7 @@ from arbora.core.turns import in_turn
 from arbora.fleet.declarations import (
     Declarations,
     KnownBodies,
+    holds_secrets,
     pack_declaration,
     tool_consequences,
     tool_effects,
@@ -585,6 +586,7 @@ class FleetOnboarding:
             declaration=pack_declaration(connector, pack),
             effects=tool_effects(pack.archive.entries),
             consequences=tool_consequences(pack.archive),
+            sealed=holds_secrets(pack.archive),
             evidence=self.read_under.get(connector, ""),
         )
 

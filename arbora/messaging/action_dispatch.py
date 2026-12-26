@@ -15,6 +15,8 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
+from arbora.core.call_secrets import hidden
+
 __all__ = [
     "NotificationSpec",
     "Notifier",
@@ -73,6 +75,7 @@ def send_notification(
     clock: Callable[[], float] = time.time,
 ) -> dict[str, Any]:
     """Deliver through ``notifier``; a raising sink yields a recorded error."""
+    message = hidden(message)
     try:
         return notifier.notify(spec, message)
     except Exception as exc:
@@ -86,7 +89,7 @@ def send_notification(
             "message": message,
             "delivered": False,
             "transport": "error",
-            "error": str(exc),
+            "error": hidden(str(exc)),
             "timestamp": clock(),
         }
 

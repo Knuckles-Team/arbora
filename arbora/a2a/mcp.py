@@ -8,6 +8,7 @@ from arbora.core.agent_names import PUBLIC_CARD_PATH
 
 from .application import ENDPOINT, create_a2a_handlers
 from .authority import WorkItemA2AAuthority
+from .run_events import declared_by
 from .service import A2AService
 
 if TYPE_CHECKING:
@@ -32,6 +33,7 @@ def register_a2a_routes(
     if isinstance(authority, WorkItemA2AAuthority):
         authority.task_plan_config = task_plan_config
         authority.hosted_invocation = hosted_invocation
+        authority.runs.declared = declared_by(operation_services.runtime)
     card_handler, rpc_handler = create_a2a_handlers(
         service=service,
         operation_services=operation_services,

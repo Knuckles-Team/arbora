@@ -13,6 +13,7 @@ from arbora.api.invoke.action_class import DIRECT_CALL_REQUIRED
 
 __all__ = [
     "always_ask",
+    "holds_secrets",
     "is_payment_server",
     "require_direct",
     "unregistered_payment_servers",
@@ -36,6 +37,15 @@ def is_payment_server(server: str, config: Any) -> bool:
     """Whether the operator says that ``server`` moves money; unreadable counts as yes."""
     named = getattr(config, "fleet_payment_servers", None)
     return not isinstance(named, list) or server in named
+
+
+def holds_secrets(server: str) -> bool:
+    """Whether the entry of ``server`` in the fleet file says that it holds secrets."""
+    from arbora.fleet.server_registry import registry_view
+
+    view = registry_view()
+    entry = None if view is None else view.get(server)
+    return entry is not None and entry.holds_secrets
 
 
 def unregistered_payment_servers(named: Iterable[str]) -> list[str]:

@@ -20,6 +20,7 @@ from arbora.api.invoke.screening import redact_result, screen_settings
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.plan_fleet_steps import replay_record
 from arbora.api.registry import OpSpec
+from arbora.core.call_secrets import hidden
 from arbora.core.connector_calls import error_text_logged
 from arbora.core.run_end import RUN_NOT_COMPLETED, RunEnd
 
@@ -91,7 +92,9 @@ def _kept_tasks(run: Mapping[str, Any], screen: Any) -> dict[str, Any]:
     }
     if error_text_logged():
         for name in filter(lambda name: _of_an_agent(tasks[name]), tasks):
-            kept[name]["output"] = redact_result(tasks[name].get("output"), screen)[0]
+            kept[name]["output"] = redact_result(
+                hidden(tasks[name].get("output")), screen
+            )[0]
     return kept
 
 

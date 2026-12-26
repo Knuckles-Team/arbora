@@ -40,6 +40,7 @@ GIVEN: dict[str, Any] = {
     "enabledTools": ["read*"],
     "disabledTools": ["write*"],
     "required_scopes": ["notes:use"],
+    "holds_secrets": True,
     "tls_profile": "inside",
     "tls_profile_ref": "env://NOTES_TLS",
     "requires_actor": True,

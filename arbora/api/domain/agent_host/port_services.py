@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
 from arbora.api.invoke.plan import approval_id_for
+from arbora.core.stored_run_event import stored_event
 from arbora.observer.emit import emit
 
 COMPILE_OP = "eg.query.ContextCompile"
@@ -359,9 +360,9 @@ class RunTraceReceipts:
         owner = self._owner_of(run_id)
         claim = owner.claim
         built: list[dict[str, Any]] = []
-        for index, step in enumerate(
-            [{"kind": "run_trace", "steps": list(steps)}, *steps]
-        ):
+        # Names, outcomes and sizes: a value of a call is in no record (ARBORA-A2A-R022.5).
+        kept = list(map(stored_event, steps))
+        for index, step in enumerate([{"kind": "run_trace", "steps": kept}, *kept]):
             body = self._encode(step)
             digest = _digest(body)
             node_id = f"receipt:{run_id}:{index}"

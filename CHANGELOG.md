@@ -377,6 +377,7 @@
 
 ### Security
 
+- The records of a call hide its secrets: the events of a run, its answer, kept results, the log, error details and messages. A secret is what a connector declares or what a name says, and it stays hidden wherever it comes back in the same run. Of a server with `holds_secrets` they show no value at all. `fleet.status` names the servers that change credentials and have no such mark.
 - A token whose scopes name only rights of another program, for example `read:reports` or `payments.read`, now opens no operation. Before, arbora ignored such a scope and the person had all rights of their role. Before you upgrade, look at the scopes of the client that signs people in. Take scopes of other programs away from it, or let the token also name arbora's rights, for example `kg:read`. The log names the client and the scope. Scopes of the sign-in and single words such as `access` limit nobody. See `docs/identity.md`.
 - A connector that is called with the person's own login gets a connection of its own for each call. Before, one shared connection could carry the login of the person who opened it, so another person's call reached the connector under that name.
 - What such a connector lists for one person is shown to nobody else. The shared catalog shows it from its pack, so a connector of this kind is listed once its pack is admitted. Its own page asks it live, each time. A connector that does not answer within 3 seconds is named as slow and holds no page.

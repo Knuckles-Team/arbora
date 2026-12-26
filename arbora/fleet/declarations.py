@@ -21,6 +21,8 @@ from typing import Any
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
 from scion_sdk.mcp.declared_effects import CONSEQUENCE_VALUES
 
+from arbora.access.rights_tools import Changes, changes_of
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -28,6 +30,8 @@ __all__ = [
     "Declarations",
     "KnownBodies",
     "entry_bytes",
+    "holds_secrets",
+    "names_secrets",
     "pack_declaration",
     "parse_declaration",
     "tool_consequences",
@@ -118,6 +122,28 @@ def tool_effects(entries: Any) -> dict[str, str]:
     return effects
 
 
+def names_secrets(sensitive: Any) -> bool:
+    """Whether a tool says that its answers can hold secrets (``scion/sensitive``)."""
+    return isinstance(sensitive, list) and "secrets" in sensitive
+
+
+def holds_secrets(archive: Any) -> bool:
+    """Whether a tool of the pack says that its system holds secrets."""
+    from medulla.generated.connector_pack import PackEntryKind
+
+    tools = [entry for entry in archive.entries if entry.kind == PackEntryKind.TOOL]
+    return any(
+        names_secrets(json.loads(entry_bytes(archive, entry)).get("sensitive"))
+        for entry in tools
+    )
+
+
+def _changes_a_credential(tool: str, said: Mapping[str, tuple[str, ...]]) -> bool:
+    if tool in said:
+        return "credentials" in said[tool]
+    return changes_of(tool) is Changes.RIGHTS
+
+
 def tool_consequences(archive: Any) -> dict[str, tuple[str, ...]]:
     """What each tool of a pack says that its calls lead to; an empty tuple: nothing.
 
@@ -179,6 +205,7 @@ class Declarations:
         "_evidence",
         "_lock",
         "_refused_standing",
+        "_sealed",
         "_tool_effects",
         "being_read",
         "operator_choices",
@@ -187,6 +214,8 @@ class Declarations:
     def __init__(self) -> None:
         self._tool_effects: dict[str, dict[str, str]] = {}
         self._consequences: dict[str, Mapping[str, tuple[str, ...]]] = {}
+        #: The connectors whose pack says that their system holds secrets.
+        self._sealed: set[str] = set()
         #: The operator's chosen provider per sensitive capability (ARBORA-FLEET-R126);
         #: composition sets it to read ``capability_providers`` from the live config.
         self.operator_choices: Callable[[], Mapping[str, str]] = dict
@@ -253,6 +282,7 @@ class Declarations:
         effects: Mapping[str, str],
         consequences: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
         evidence: str = "",
+        sealed: bool = False,
     ) -> None:
         """Keep a pack the engine admitted: what is deployed and what it declares.
 
@@ -264,15 +294,37 @@ class Declarations:
             self._evidence[connector] = evidence
             self._tool_effects[connector] = dict(effects)
             self._consequences[connector] = dict(consequences)
+            self._note_sealed(connector, sealed)
             self._forget_refusals(connector)
             self._declarations.pop(connector, None)
             if declaration is not None:
                 self._declarations[connector] = declaration
 
+    def _note_sealed(self, connector: str, sealed: bool) -> None:
+        note = self._sealed.add if sealed else self._sealed.discard
+        note(connector)
+
     def consequences_of(self, connector: str, tool: str) -> tuple[str, ...] | None:
         """What the admitted pack says that calls of ``tool`` lead to; else ``None``."""
         with self._lock:
             return self._consequences.get(connector, {}).get(tool)
+
+    def changing_credentials(self) -> tuple[str, ...]:
+        """The connectors that make or change a credential and do not say more of it.
+
+        One of their tools does, by its pack or by the table of known tools, and no tool
+        says that its system holds secrets.
+        """
+        with self._lock:
+            return tuple(
+                name
+                for name, tools in self._tool_effects.items()
+                if name not in self._sealed
+                and any(
+                    _changes_a_credential(tool, self._consequences.get(name, {}))
+                    for tool in tools
+                )
+            )
 
     def names_money(self, connector: str) -> bool:
         """Whether the admitted pack says of any tool that it leads to spending money."""
@@ -303,6 +355,7 @@ class Declarations:
             self._evidence.pop(connector, None)
             self._tool_effects.pop(connector, None)
             self._consequences.pop(connector, None)
+            self._sealed.discard(connector)
             self._forget_refusals(connector)
 
     def evidence_of(self, connector: str) -> str:

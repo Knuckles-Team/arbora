@@ -284,6 +284,8 @@ def _merge_probed_item(
             secret_arguments=_secret_arguments(previous, item),
             plain_arguments=_plain_arguments(previous, item),
             passed_on=item.passed_on,
+            mints=any((item.mints, previous.mints)),
+            sealed=any((item.sealed, previous.sealed)),
         )
 
 

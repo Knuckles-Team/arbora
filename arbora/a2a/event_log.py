@@ -24,6 +24,7 @@ from typing import Any, Protocol
 from weakref import WeakValueDictionary
 
 from arbora.api.invoke.screening import redact_result, screen_settings
+from arbora.core.call_secrets import hidden
 from arbora.core.process_kv import ProcessKv
 from arbora.core.settings import RuntimeConfig
 
@@ -202,6 +203,12 @@ def _emit_handoff(
     )
 
 
+def _without_secrets(draft: Mapping[str, Any]) -> dict[str, Any]:
+    """The event without a secret of the run; its names and its state stay as they are."""
+    content = {name: draft[name] for name in ("artifact", "message") if name in draft}
+    return {**draft, **{name: hidden(part) for name, part in content.items()}}
+
+
 def _key(item_id: str, seq: int) -> str:
     return f"{item_id}/{seq:012d}"
 
@@ -331,7 +338,7 @@ class A2AEventLog:
         metadata in the same compare-and-set that advances ``event_seq``. Raises
         ``A2AEventFenceLost`` when another writer holds the sequence.
         """
-        draft = redact_result(dict(draft), screen_settings(self.config))[0]
+        draft = redact_result(_without_secrets(draft), screen_settings(self.config))[0]
         async with self._turns.of(item_id):
             item, record = await self._stored(item_id, draft, claim, metadata)
             return self._published(item, record, metadata)

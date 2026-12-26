@@ -18,6 +18,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+from arbora.access.call_words import Declared
 from arbora.api.mcp.discovery import not_ready_detail
 from arbora.fleet.listed_servers import always_ask, is_payment_server
 
@@ -242,6 +243,11 @@ class LateFleetGateway:
     async def effect(self, op: Any, params: Mapping[str, Any], caller: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().effect(op, params, caller)
+
+    async def said_by(self, server: str, tool: str) -> Declared:
+        """What a tool says about its secrets, under the session of the run."""
+        found: Declared = await self._bound().said_by(server, tool)
+        return found
 
     async def call(self, caller: Any, *args: Any, **kwargs: Any) -> Any:
         with _caller_session(caller):

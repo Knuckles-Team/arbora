@@ -19,6 +19,13 @@ from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from arbora.access.call_words import (
+    NOTHING_SAID,
+    Declared,
+    learn_answer,
+    learn_call,
+    plain_answer,
+)
 from arbora.access.fixed_values import FixedValues, fixed_values
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
@@ -34,7 +41,7 @@ from arbora.core.connector_calls import (
 from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
-from arbora.fleet.listed_servers import unregistered_payment_servers
+from arbora.fleet.listed_servers import holds_secrets, unregistered_payment_servers
 from arbora.fleet.own_approval import (
     argument_names,
     claims_approval,
@@ -347,6 +354,10 @@ class AdmittedTool:
     release: str = ""
     #: The argument paths the tool declares as secret; ``None`` when none could be read.
     secret_arguments: frozenset[str] | None = None
+    #: The answer holds a new secret, so no record keeps it (ARBORA-A2A-R022.5).
+    mints: bool = False
+    #: The system behind the tool holds secrets (ARBORA-A2A-R022.5.1).
+    sealed: bool = False
     #: The argument paths that its accepted pack calls identifiers and no secrets.
     plain_arguments: frozenset[str] = frozenset()
     #: The argument values that the tool's input schema fixes.
@@ -423,6 +434,8 @@ def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
         admitted,
         required_scopes=now.required_scopes,
         secret_arguments=now.secret_arguments,
+        mints=now.mints,
+        sealed=now.sealed,
         plain_arguments=now.plain_arguments,
         fixed_values=now.fixed_values,
         definition=now.definition,
@@ -602,6 +615,8 @@ def _described(
         connection=connection,
         release=_release_mark(item),
         secret_arguments=getattr(item, "secret_arguments", None),
+        mints=getattr(item, "mints", False),
+        sealed=getattr(item, "sealed", False),
         plain_arguments=getattr(item, "plain_arguments", frozenset()),
         fixed_values=fixed_values(getattr(item, "schema", None)),
         definition=bound_definition(item),
@@ -967,6 +982,16 @@ class FleetGateway:
             server=server, include_tools=include_tools
         )
 
+    async def said_by(self, server: str, tool: str) -> Declared:
+        """What a tool says about its secrets, for the record of a run (R022.5)."""
+        ops = self._catalog_ops
+        item = None if ops is None else await ops.held_tool(server, tool)
+        sealed = self._asked_calls.holds_secrets(server)
+        if item is None:
+            return NOTHING_SAID._replace(sealed=sealed)
+        sealed = sealed or item.sealed
+        return Declared(item.secret_arguments, item.plain_arguments, item.mints, sealed)
+
     async def prompts_list(self, caller: Any, **params: Any) -> Any:
         return await self._catalog(caller, "mcp:discover").relay_list(
             caller, "prompts", **params
@@ -1015,6 +1040,7 @@ class FleetGateway:
                 )
             except Exception as exc:
                 raise _prompt_refusal(exc, server, name) from exc
+        self._learn_text(server, rendered)
         return _with_listed_details(rendered, getattr(item, "details", None))
 
     async def declarations(self, caller: Any) -> dict[str, str | None]:
@@ -1039,9 +1065,16 @@ class FleetGateway:
         await ops.admitted_surface_item(caller, "resources", server, uri)
         asked = _asked_at_each_read(ops, caller, "resources", server, uri)
         with _verified_delegation(caller), asked:
-            return await mux.read_server_resource(
+            read = await mux.read_server_resource(
                 server_name=server, uri=uri, timeout=SURFACE_RELAY_TIMEOUT_S
             )
+        self._learn_text(server, read)
+        return read
+
+    def _learn_text(self, server: str, text: Any) -> None:
+        """Hide the content of a system that holds secrets from now on (R022.5.1)."""
+        sealed = self._asked_calls.holds_secrets(server)
+        learn_answer(plain_answer(text), NOTHING_SAID._replace(sealed=sealed))
 
     async def status(self, caller: Any, **params: Any) -> Any:
         # require_full_coverage is the handler's strict-mode flag, not an
@@ -1049,7 +1082,11 @@ class FleetGateway:
         params.pop("require_full_coverage", None)
         status = await self._catalog(caller, "mcp:discover").status(caller, **params)
         unknown = unregistered_payment_servers(self._payment_servers())
-        return {**status, "unregistered_payment_servers": unknown}
+        return {
+            **status,
+            "unregistered_payment_servers": unknown,
+            "unmarked_secret_systems": self._asked_calls.unmarked_secret_systems(),
+        }
 
     async def load(self, caller: Any, **params: Any) -> Any:
         return await self._catalog(caller, "mcp:delegate", session_required=True).load(
@@ -1270,6 +1307,8 @@ class FleetGateway:
         # here, the single hand-off to every child transport.
         arguments = claim_values(arguments)
         descriptor = await self._admitted_again(caller, server, tool)
+        said = self._kept_silent(server, descriptor)
+        learn_call(tool, arguments, said)
         judged, stops = await beside_the_loop(
             arguments, partial(self._judged_now, server, tool, descriptor, arguments)
         )
@@ -1323,7 +1362,15 @@ class FleetGateway:
                 agreed=expected_effect,
                 **approval_kwargs(reference),
             )
+        answer = plain_answer(result)
+        await beside_the_loop(answer, partial(learn_answer, answer, said))
         return self._confirming_tools.refuse_cancelled(result, server, tool)
+
+    def _kept_silent(self, server: str, tool: AdmittedTool) -> Declared:
+        """What the tool says about its secrets; no log gets its words when it has some."""
+        sealed = tool.sealed or self._asked_calls.holds_secrets(server)
+        mark_connector_call(silent=tool.mints or sealed)
+        return Declared(tool.secret_arguments, tool.plain_arguments, tool.mints, sealed)
 
 
 def compose_fleet_gateway(
@@ -1350,7 +1397,9 @@ def compose_fleet_gateway(
         policy_check=policy_check,
         delegated_call=oauth_delegated_call_for_mux(mux),
         confirming_tools=mux.fleet.confirming_tools,
-        asked_calls=AskedCalls(always_ask, mux.fleet.declarations, payment_server),
+        asked_calls=AskedCalls(
+            always_ask, mux.fleet.declarations, payment_server, holds_secrets
+        ),
         catalog_ops=ops,
         payment_servers=payment_servers,
         # Static child credentials stay unavailable until an owner-stamped,

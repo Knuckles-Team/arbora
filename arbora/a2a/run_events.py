@@ -8,7 +8,10 @@ only state is the not yet flushed tail of the answer text.
 
 Answer text is flushed up to its last whitespace, so a secret that a model
 streams across two deltas is never split over two events the redactor sees
-apart. Tool arguments and results are redacted, then cut to a fixed size.
+apart. A tool call shows what its approver would read, and a secret argument of it stays
+hidden in every later event (ARBORA-A2A-R022.5). Then tool arguments and results are
+redacted and cut to a fixed size. The answer of a tool that makes a new secret is not
+shown: it is for the run alone.
 """
 
 from __future__ import annotations
@@ -18,9 +21,11 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
+from arbora.access.call_words import NOTHING_SAID, Declared, DeclaredOf, shown_call
 from arbora.api.invoke.screening import ScreenSettings, redact_result
+from arbora.core.call_secrets import current_secrets, hidden
 
-__all__ = ["RunEventObserver"]
+__all__ = ["RunEventObserver", "declared_by"]
 
 #: Text is flushed as one event once this many characters are ready.
 FLUSH_CHARS = 512
@@ -35,9 +40,22 @@ _NO_END: Mapping[str, Any] = MappingProxyType({})
 Publish = Callable[[dict[str, Any]], Awaitable[Any]]
 
 
-def _bounded(value: Any, screen: ScreenSettings) -> str:
-    text = value if isinstance(value, str) else json.dumps(value, default=str)
-    return str(redact_result(text, screen)[0])[:MAX_TOOL_CHARS]
+def declared_by(runtime: Any) -> DeclaredOf:
+    """What the tools of the host's fleet say, read at each call."""
+
+    async def ask(server: str, tool: str) -> Declared:
+        gateway = getattr(runtime, "bindings", {}).get("fleet_gateway")
+        if gateway is None:
+            return NOTHING_SAID
+        found: Declared = await gateway.said_by(server, tool)
+        return found
+
+    return ask
+
+
+async def nothing_said(_server: str, _tool: str) -> Declared:
+    """A host without a fleet knows no declaration, so an event shows names only."""
+    return NOTHING_SAID
 
 
 class RunEventObserver:
@@ -50,9 +68,13 @@ class RunEventObserver:
         task_id: str,
         context_id: str,
         screen: ScreenSettings,
+        declared: DeclaredOf = nothing_said,
         flush_chars: int = FLUSH_CHARS,
     ) -> None:
         self._screen = screen
+        self._declared = declared
+        #: The calls whose answer no event shows, and what stands there instead.
+        self._unshown: dict[str, str] = {}
         self._publish = publish
         self._task_id = task_id
         self._context_id = context_id
@@ -87,17 +109,7 @@ class RunEventObserver:
                 await self._text(delta)
         elif kind == "function_tool_call":
             await self.flush()
-            part = event.part
-            await self._tool(
-                "tool-call",
-                part.tool_call_id,
-                part.tool_name,
-                {
-                    "args": _bounded(
-                        part.args if part.args is not None else {}, self._screen
-                    )
-                },
-            )
+            await self._called(event.part)
         elif kind == "function_tool_result":
             await self.flush()
             part = event.part
@@ -106,11 +118,32 @@ class RunEventObserver:
                 getattr(part, "tool_call_id", ""),
                 getattr(part, "tool_name", None) or "",
                 {
-                    "result": _bounded(getattr(part, "content", ""), self._screen),
+                    "result": self._answer(part),
                     "ok": getattr(part, "part_kind", "") == "tool-return"
                     and getattr(part, "outcome", None) in (None, "success"),
                 },
             )
+
+    async def _called(self, part: Any) -> None:
+        shown = await shown_call(part.tool_name, part.args, self._declared)
+        if shown.instead:
+            self._unshown[part.tool_call_id] = shown.instead
+        detail = {"args": self._bounded(shown.arguments)}
+        await self._tool("tool-call", part.tool_call_id, part.tool_name, detail)
+
+    def _answer(self, part: Any) -> str:
+        """The answer of a tool, or its size when it holds secrets."""
+        instead = self._unshown.get(getattr(part, "tool_call_id", ""))
+        content = getattr(part, "content", "")
+        if instead:
+            return f"{instead} {len(str(content))} characters."
+        return self._bounded(content)
+
+    def _bounded(self, value: Any) -> str:
+        value = hidden(value)
+        text = value if isinstance(value, str) else json.dumps(value, default=str)
+        text = hidden(text)  # what only the dump turned into text
+        return str(redact_result(text, self._screen)[0])[:MAX_TOOL_CHARS]
 
     async def _text(self, text: str) -> None:
         self._pending += text
@@ -122,12 +155,8 @@ class RunEventObserver:
         if last:
             ready, self._pending = self._pending, ""
         else:
-            cut = max(
-                (self._pending.rfind(mark) for mark in (" ", "\n", "\t")), default=-1
-            )
-            if cut < 0:
-                return
-            ready, self._pending = self._pending[: cut + 1], self._pending[cut + 1 :]
+            cut = current_secrets().ready(self._pending)
+            ready, self._pending = self._pending[:cut], self._pending[cut:]
         if not ready:
             return
         await self._chunk(ready, last=False)
@@ -135,6 +164,7 @@ class RunEventObserver:
     async def _chunk(
         self, text: str, *, last: bool, end: Mapping[str, Any] = _NO_END
     ) -> None:
+        text = hidden(text)
         await self._send(
             {
                 "task_id": self._task_id,
@@ -164,6 +194,7 @@ class RunEventObserver:
         await self.flush(last=True)
         if not self.streamed:
             return False
+        reply = hidden(reply)
         if reply is not None and reply != self.streamed:
             self.streamed = ""
             await self._chunk(reply, last=True)

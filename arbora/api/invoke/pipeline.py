@@ -14,6 +14,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 
+from arbora.access.call_words import learn_call, said_of
 from arbora.access.person_clients import person_clients
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.engine_refusals import UNSETTLED_REFUSALS
@@ -128,6 +129,7 @@ from arbora.api.registry import (
     Idempotency,
     Surface,
 )
+from arbora.core.call_secrets import with_call_secrets
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
 from arbora.core.effect_left import watching
@@ -1345,6 +1347,7 @@ async def _prepared(
     if isinstance(resolved, OpError):
         return resolved
     effective_op, verified, decision = resolved
+    learn_call(op.id, arguments, said_of(op, effective_op))
     bound_arguments = bind_agent_ref(effective_op, arguments, verified)
     if isinstance(bound_arguments, OpError):
         return bound_arguments
@@ -1440,6 +1443,7 @@ async def _own_gate(call: _Call) -> OpError | None:
     return refused if isinstance(refused, OpError) else None
 
 
+@with_call_secrets
 @names_the_fix
 @observed
 async def invoke(

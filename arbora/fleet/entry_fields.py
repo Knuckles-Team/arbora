@@ -75,6 +75,9 @@ CONNECTION_FIELDS: Mapping[str, Callable[[Any], bool]] = MappingProxyType(
         "disabledTools": _is_names,
         # The scopes that a caller needs for every tool of the server.
         "required_scopes": _is_names,
+        # The system behind the server holds secrets: no record shows what is sent to it
+        # and what it answers (ARBORA-A2A-R022.5.1).
+        "holds_secrets": _is_flag,
         "tls_profile": _is_text,
         "tls_profile_ref": _is_text,
         # Each call carries the person who acts, in a token for this client

@@ -46,6 +46,7 @@ from arbora.core.model_registry import model_registry as _registry
 from arbora.core.run_bounds import NO_BOUND, RunBounds, lower, within_bounds
 from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
+from arbora.core.stored_run_event import stored_event
 from arbora.core.tool_work import current_tool_work, waited_time
 from arbora.core.tree_budget import ModelPrice
 from arbora.core.trust_store import trusted_certificates
@@ -864,7 +865,9 @@ def record_run_event(
         forward_step_usage(event)
     _status_of_event(event, cast(str, event_type))
     notify(event)  # the host watches each run to its terminal outcome
-    payload = _run_event_payload(event, cast(str, run_id), cast(str, event_type), step)
+    payload = _run_event_payload(
+        stored_event(event), cast(str, run_id), cast(str, event_type), step
+    )
     engine = _engine(engine_provider)
     event_id = event.get("event_id")
     sequence = event.get("sequence")

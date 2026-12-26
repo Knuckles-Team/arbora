@@ -105,10 +105,10 @@ def _counted_pack(release: bytes = b"m1", prompts: int = 1):
 
     from tests.fleet.test_connect_contract import PackEntry, contract_pack
 
-    def _section(body: bytes) -> PackSection:
+    def _section(body: bytes, offset: int) -> PackSection:
         return PackSection(
             length=len(body),
-            offset=0,
+            offset=offset,
             sha256=hashlib.sha256(body).hexdigest(),
         )
 
@@ -116,6 +116,8 @@ def _counted_pack(release: bytes = b"m1", prompts: int = 1):
 
     pack = contract_pack(manifest=release)
     entries = list(pack.archive.entries)
+    at = len(pack.archive.data)
+    pack.archive.data += b"{}"  # what the tools and prompts below say
     kinds = [
         ("tool", "t1"),
         ("tool", "t2"),
@@ -129,7 +131,7 @@ def _counted_pack(release: bytes = b"m1", prompts: int = 1):
                 name=name,
                 uri="",
                 media_type="application/octet-stream",
-                body=_section(b""),
+                body=_section(b"{}", at),
                 input_schema=None,
                 output_schema=None,
                 annotations=_annotations,

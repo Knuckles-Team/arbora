@@ -267,7 +267,8 @@ def test_run_trace_receipts_commit_with_the_run_fence() -> None:
         lambda ref: {"outcome_bundle": {"b": 1}, "run_event": {"e": 1}},
         lambda value: repr(value).encode(),
     )
-    steps = [{"task_id": "t1", "name": "tool", "outcome": "ok"}]
+    secret = {"code": "blue garden wall"}
+    steps = [{"task_id": "t1", "outcome": "ok", "arguments": secret, "result": secret}]
     asyncio.run(receipts.commit(RUN, steps))
     op, params, ref = sent[0]
     assert op == "runs.result.record" and ref == RUN
@@ -277,6 +278,7 @@ def test_run_trace_receipts_commit_with_the_run_fence() -> None:
     assert [n["kind"] for n in nodes] == ["run_trace", "tool_call"]
     assert {n["fence_token"] for n in nodes} == {9}
     assert len({n["node_id"] for n in nodes}) == 2
+    assert "garden" not in repr(nodes)
     assert all(n["payload_ref"] == f"sha256:{n['payload_digest']}" for n in nodes)
 
 

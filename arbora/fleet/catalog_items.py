@@ -10,12 +10,14 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
+from scion_sdk.privacy_rules import RETURNS_SECRET_META_KEY
+
 from arbora.access.shown_arguments import (
     declared_plain_arguments,
     declared_secret_arguments,
 )
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
-from arbora.fleet.declarations import RESOURCES_URI
+from arbora.fleet.declarations import RESOURCES_URI, names_secrets
 from arbora.fleet.surfaces import count_items, surface_report
 from arbora.security.run_limits import NO_LIMITS, run_limits, tool_name
 
@@ -64,6 +66,10 @@ class CatalogItem:
     #: The argument paths that name something and are no secret, by the accepted pack
     #: alone (ARBORA-OPS-R918.18.1); what only the running server says is not believed.
     plain_arguments: frozenset[str] = field(default=frozenset(), repr=False)
+    #: The answer of the tool holds a new secret (``returnsSecret`` of the SDK).
+    mints: bool = field(default=False, repr=False)
+    #: The system behind the tool holds secrets (``scion/sensitive`` names ``secrets``).
+    sealed: bool = field(default=False, repr=False)
     #: A connector only passes this tool on; its declarations are not the connector's.
     passed_on: bool = field(default=False, repr=False)
     #: The tenant a feed-event item belongs to (ARBORA-FLEET-R008.2); ``None``
@@ -545,9 +551,17 @@ def _with_engine_tool_contract(
         plain_arguments=declared_plain_arguments(
             _engine_tool_body(provided.content.body)
         ),
+        mints=_SECRET_ANSWER in bytes(provided.content.body),
+        sealed=names_secrets(_engine_tool_body(provided.content.body).get("sensitive")),
         held=(provided.entry.entry_revision, server.component.entry_revision),
         proof=str(getattr(provided.entry, "proof", "")),
     )
+
+
+#: The SDK marks each field of an answer that holds a new secret with this word.
+_SECRET_ANSWER = b"x-secret-bearing"
+#: Where a tool says what its answer can hold that not everybody may see.
+_SENSITIVE_META_KEY = "scion/sensitive"
 
 
 def compute_schema_fingerprint(schema: Mapping[str, Any]) -> str:
@@ -660,6 +674,8 @@ def _live_declaration(row: Mapping[str, Any], kind: ItemKind) -> dict[str, Any]:
             declared_secret_arguments(meta, body=False) if kind == "tool" else None
         ),
         "passed_on": _UPSTREAM_META_KEY in meta,
+        "mints": bool(meta.get(RETURNS_SECRET_META_KEY)),
+        "sealed": names_secrets(meta.get(_SENSITIVE_META_KEY)),
     }
 
 

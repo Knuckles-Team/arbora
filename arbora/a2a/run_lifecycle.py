@@ -14,6 +14,8 @@ from typing import Any, NamedTuple, TypedDict
 
 from scion_sdk.privacy import persistence_reference
 
+from arbora.access.call_words import DeclaredOf
+from arbora.core.call_secrets import call_secrets, hidden
 from arbora.core.caller_line import no_line
 
 logger = logging.getLogger(__name__)
@@ -28,6 +30,7 @@ from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
 from arbora.work_items import run_id_of as _run_id_of
 
+from .run_events import nothing_said
 from .run_session import owner_session, run_ends_at, working_session, works_in
 from .run_stop import RunStops
 from .run_worker import INTERRUPTED
@@ -304,6 +307,8 @@ class RunLifecycle:
         self.seconds = seconds
         self._get_events = events
         self._get_hosted_invocation = hosted_invocation
+        #: What the tools of the host's fleet say of their secrets (ARBORA-A2A-R022.5).
+        self.declared: DeclaredOf = nothing_said
         self.outputs = outputs
         #: The stop of all agents (ARBORA-OPS-R022.2.36), asked here and at each start.
         self.stops = RunStops(getattr(pauses, "stops", None))
@@ -867,7 +872,10 @@ class RunLifecycle:
         """Run the agent under a lease already held and commit its outcome."""
         from .run_worker import worker_of
 
-        with self.stops.working(item_id, worker_of(claim), session) as stop:
+        with (
+            call_secrets(),
+            self.stops.working(item_id, worker_of(claim), session) as stop,
+        ):
             return await self._work(
                 work_engine,
                 claim,
@@ -926,6 +934,7 @@ class RunLifecycle:
             # The run belongs to whoever claims it next; this worker writes nothing more.
             await self._say_who_holds(item_id, claim)
             return attempt.usage
+        attempt = attempt._replace(reply=hidden(attempt.reply))
         own = run_id or task_id
         attempt = await self._published(
             item_id,
@@ -1457,4 +1466,5 @@ class RunLifecycle:
             task_id=task_id,
             context_id=context_id,
             screen=screen_settings(self._get_events().config),
+            declared=self.declared,
         )

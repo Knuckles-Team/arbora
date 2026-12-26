@@ -25,6 +25,8 @@ import logging
 import re
 import traceback
 
+from arbora.core.call_secrets import current_secrets
+
 __all__ = ["install_traceback_redaction", "redact_for_log", "redacted_traceback"]
 
 
@@ -83,6 +85,20 @@ def redacted_traceback(exc: BaseException) -> str:
     )
 
 
+def _hide_secrets(record: logging.LogRecord) -> None:
+    """Take the secrets of the call that is going on out of the line (ARBORA-A2A-R022.5)."""
+    secrets = current_secrets()
+    if secrets.empty:
+        return
+    try:
+        text = record.getMessage()
+    except (TypeError, ValueError):  # the call is written wrong; logging reports it
+        text = f"{record.msg} {record.args}"
+    shown = secrets.hidden(text)
+    if shown != text:
+        record.msg, record.args = shown, None
+
+
 _RECORD_FACTORY_MARK = "_arbora_traceback_redaction"
 
 
@@ -103,6 +119,7 @@ def install_traceback_redaction() -> None:
         info = record.exc_info
         if isinstance(info, tuple) and isinstance(info[1], BaseException):
             record.exc_text = redacted_traceback(info[1])
+        _hide_secrets(record)
         return record
 
     setattr(factory, _RECORD_FACTORY_MARK, True)

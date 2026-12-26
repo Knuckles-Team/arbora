@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 from scion_sdk.privacy import sanitize_for_persistence
 
+from arbora.core.call_secrets import hidden
 from arbora.security.actor_context import ActorContext, current_actor
 from arbora.security.operation_result import (
     OperationError,
@@ -390,7 +391,7 @@ def _record_error_detail(
     """
 
     rendered = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-    sanitized_traceback, _report = sanitize_for_persistence(rendered)
+    sanitized_traceback, _report = sanitize_for_persistence(hidden(rendered))
     record = {
         "error_class": error_class,
         "failing_layer": failing_layer,

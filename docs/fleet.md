@@ -135,6 +135,10 @@ One approval covers one call with exactly its arguments, and is used once.
   there protects nothing.
 - Name the servers that hold secrets in this setting, and switch off their tools that return
   a secret. An assistant signed in with your login has your rights, also for these servers.
+- Write `holds_secrets: true` in the entry of a server that holds secrets when agents may
+  use it. The events of a run, its answer and the log then show the tool, the state and
+  that this system holds secrets, and no value. `fleet.status` names under
+  `unmarked_secret_systems` the servers that change credentials and have no mark.
 - A server set to `all` answers only a call that a person makes directly. Agent runs, plans,
   programs, tool tasks and the sources that arbora reads by itself get `POLICY_DENIED` with
   the reason `direct_call_required`. Set a server that arbora reads as a source to `changes`.
@@ -261,6 +265,7 @@ stops this one server; the log and `fleet.status` name the server and the field.
 | `requires_actor`, `client_id`, `forward_credential`, `credential_grant`, `credential_owner` | What a connector gets of the person who calls. |
 | `timeout`, `initialization_timeout`, `probe_timeout`, `call_timeout`, `queue_timeout` | Limits in seconds. |
 | `max_concurrency`, `pool_size`, `breaker_threshold` | Limits of the connection. |
+| `holds_secrets` | `true` for a server that holds secrets, such as a secret store: records show its calls without any value. |
 | `tls_profile`, `tls_profile_ref`, `prefix` | The TLS profile, and the prefix of the tool names. |
 
 ## A server that asks for a person's own account

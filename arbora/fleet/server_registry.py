@@ -281,6 +281,13 @@ class ServerRegistration(_Closed):
             return self._connection
         return {LOST_FIELDS: list(self.settings)} if self.settings else {}
 
+    @property
+    def holds_secrets(self) -> bool:
+        """Whether the fleet file says so; a word that was lost with its entry still counts."""
+        fields = self._connection_fields()
+        lost = fields.get(LOST_FIELDS, ())
+        return fields.get("holds_secrets") is True or "holds_secrets" in lost
+
     def child_config(self) -> dict[str, Any]:
         """The declaration the child transport opens; it holds no secret value."""
         cfg: dict[str, Any] = {**self._connection_fields(), "name": self.name}

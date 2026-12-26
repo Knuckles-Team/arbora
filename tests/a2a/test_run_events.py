@@ -26,7 +26,9 @@ from arbora.a2a.event_log import (
 )
 from arbora.a2a.run_events import RunEventObserver
 from arbora.a2a.run_lifecycle import RunLifecycle, _ended_attempt
+from arbora.access.call_words import Declared
 from arbora.api.invoke.screening import screen_settings
+from arbora.core.call_secrets import MASK, call_secrets
 from arbora.core.run_end import RunEnd
 from arbora.core.settings import RuntimeConfig
 from tests.a2a._door import SignedIn
@@ -151,6 +153,105 @@ def test_a_reply_that_differs_from_the_streamed_text_replaces_the_artifact(
         (False, True),
     ]
     assert published[-1]["artifact"]["parts"][0]["text"] == "the real answer"
+
+
+def _observed(said: Declared, *events: Any) -> list[dict[str, Any]]:
+    """What a run publishes for ``events`` of a tool that says ``said``."""
+    published: list[dict[str, Any]] = []
+
+    async def publish(draft: dict[str, Any]) -> None:
+        published.append(draft)
+
+    async def declared(_server: str, _tool: str) -> Declared:
+        return said
+
+    async def scenario() -> None:
+        observer = RunEventObserver(
+            publish,
+            task_id=TASK,
+            context_id="c",
+            screen=screen_settings(RuntimeConfig()),
+            declared=declared,
+            flush_chars=8,
+        )
+        with call_secrets():
+            for event in events:
+                await observer(event)
+            await observer.finish(f"It was {CODE}, done.")
+
+    asyncio.run(scenario())
+    return published
+
+
+CODE = "blue garden wall"
+
+
+def _opened(answer: str) -> tuple[Any, Any]:
+    params = {
+        "server": "house",
+        "tool": "open",
+        "arguments": {"pin_value": CODE, "room": "kitchen"},
+    }
+    call = ToolCallPart("act", {"op": "fleet.call", "params": params}, "call-1")
+    return FunctionToolCallEvent(part=call), FunctionToolResultEvent(
+        part=ToolReturnPart("act", {"said": answer}, "call-1")
+    )
+
+
+@pytest.mark.spec("ARBORA-A2A-R022.5")
+def test_a_declared_secret_is_in_no_event_of_the_run() -> None:
+    text = [
+        PartDeltaEvent(index=0, delta=TextPartDelta(part))
+        for part in ("It was blue ", "garden ", "wall, ", "done.")
+    ]
+    said = Declared(frozenset({"pin_value"}))
+    published = _observed(said, *_opened(f"open with {CODE}"), *text)
+    raw = json.dumps(published)
+    assert CODE not in raw and "garden" not in raw
+    call, result = (
+        draft["message"]["parts"][0]["data"]
+        for draft in published
+        if "message" in draft
+    )
+    assert "kitchen" in call["args"] and "pin_value" in call["args"]
+    assert "open with" in result["result"]
+    answer = "".join(
+        draft["artifact"]["parts"][0]["text"]
+        for draft in published
+        if "artifact" in draft
+    )
+    assert answer == f"It was {MASK}, done."
+
+
+@pytest.mark.spec("ARBORA-A2A-R022.5")
+def test_a_new_secret_in_an_answer_is_in_no_event() -> None:
+    said = Declared(frozenset({"pin_value"}), mints=True)
+    raw = json.dumps(_observed(said, *_opened("the token t-4711")))
+    assert "t-4711" not in raw and "[NOT_SHOWN]" in raw
+
+
+@pytest.mark.spec("ARBORA-A2A-R022.5")
+def test_the_event_log_hides_a_secret_and_keeps_the_state(
+    bound: None,  # noqa: F811
+) -> None:
+    """A text that no observer read, such as the last message of a run, is hidden too."""
+    engine = _engine()
+    claim = _claim(engine)
+
+    async def scenario() -> list[dict[str, Any]]:
+        log = _log(engine)
+        with call_secrets() as secrets:
+            secrets.learn(["working", CODE])
+            message = {"parts": [{"kind": "text", "text": f"no door for {CODE}"}]}
+            draft = {**_draft("working"), "message": message}
+            await log.publish(ITEM, draft, claim=claim)
+        item = engine.work_items.get(tenant="tenant:one", work_item_id=ITEM)
+        assert item is not None
+        return await log.read(item, 0)
+
+    [record] = asyncio.run(scenario())
+    assert record["state"] == "working"
+    assert record["message"]["parts"][0]["text"] == f"no door for {MASK}"
 
 
 @pytest.mark.spec("ARBORA-A2A-R038")

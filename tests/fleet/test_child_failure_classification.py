@@ -239,6 +239,10 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
             attended_only=False,
             credential_mode="delegated",
             release="",
+            mints=False,
+            sealed=False,
+            secret_arguments=None,
+            plain_arguments=frozenset(),
         )
 
     gateway._admitted_tool = admitted

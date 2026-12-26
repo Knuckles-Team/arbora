@@ -657,7 +657,11 @@ async def test_a_name_that_marks_no_server_is_told(
     monkeypatch.setattr(gateway, "_catalog", lambda *_args, **_kwargs: ops)
     _known(monkeypatch, "shop", "other")
     told = await gateway.status(object())
-    assert told == {"children": {}, "unregistered_payment_servers": ["shopp"]}
+    assert told == {
+        "children": {},
+        "unregistered_payment_servers": ["shopp"],
+        "unmarked_secret_systems": [],
+    }
     warn_of_unregistered(["shop"])
     assert caplog.text == ""
     warn_of_unregistered(["shop", "shopp"])

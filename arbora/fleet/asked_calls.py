@@ -71,19 +71,28 @@ class AskedCalls:
         level: Callable[[str], str],
         declarations: Any,
         marked: Callable[[str], bool] = lambda _server: False,
+        secret: Callable[[str], bool] = lambda _server: False,
     ) -> None:
         self._level = level
         self._declarations = declarations
         #: The payment systems that the operator names.
         self._marked = marked
+        #: The systems that the fleet file marks as holding secrets.
+        self._secret = secret
 
     def _listed_asks(self, server: str, effect: Effect) -> bool:
         level = self._level(server)
         return level == "all" or (level == "changes" and effect is not Effect.READ)
 
     def holds_secrets(self, server: str) -> bool:
-        """Whether the operator lists ``server`` with ``all``."""
-        return self._level(server) == "all"
+        """Whether the operator says so: in the fleet file, or by the level ``all``."""
+        return any((self._level(server) == "all", self._secret(server)))
+
+    def unmarked_secret_systems(self) -> list[str]:
+        """The connectors that change credentials and are not said to hold secrets."""
+        held = self._declarations
+        named = () if held is None else held.changing_credentials()
+        return sorted(name for name in named if not self.holds_secrets(name))
 
     def require_direct(self, server: str, caller: Any) -> None:
         """Refuse a call that hands the answer of a server with secrets to anything else."""
