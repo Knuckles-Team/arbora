@@ -72,6 +72,13 @@ def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
     return dict(filter(itemgetter(1), made_of.items()))
 
 
+def _gaps_of(metadata: Mapping[str, Any]) -> dict[str, bool]:
+    """Whether an event of the run could not be stored; empty when all are there."""
+    from arbora.a2a.event_log import EVENTS_LOST_KEY
+
+    return {"eventsIncomplete": True} if metadata.get(EVENTS_LOST_KEY) is True else {}
+
+
 def _task_record_facts(
     item: dict[str, Any], metadata: dict[str, Any]
 ) -> dict[str, Any]:
@@ -87,6 +94,7 @@ def _task_record_facts(
         "step": seq if type(seq) is int and seq >= 0 else 0,
         "updatedAtMs": updated if type(updated) is int and updated >= 0 else None,
         "errorCode": code,
+        **_gaps_of(metadata),
         **_made_of(metadata),
     }
 

@@ -211,6 +211,8 @@ class TaskRecord(Params, ForeignWords):
     #: With one of both the state of a finished run is ``needs_check``.
     unknown_calls: list[CallNames] = Field(default_factory=list, max_length=20)
     record_unread: bool = False
+    #: Whether arbora could not store all that the run did, so its events have a gap.
+    events_incomplete: bool = False
     #: The same as a sentence for the person.
     message: str | None = Field(default=None, min_length=1, max_length=256)
 
@@ -253,6 +255,7 @@ def task_record(task: Any) -> dict[str, Any]:
             "open_questions": arbora.get("openQuestions", []),
             "unknown_calls": arbora.get("unknownCalls", []),
             "record_unread": arbora.get("recordUnread", False),
+            "events_incomplete": arbora.get("eventsIncomplete", False),
             "message": arbora.get("message"),
         }
     )

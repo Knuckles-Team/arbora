@@ -22,7 +22,7 @@ from typing import Any, NoReturn
 
 from arbora.core.run_end import CANCELLED, RunEnd
 
-from .event_log import EVENT_SEQ_KEY, FAILURE_KEY
+from .event_log import EVENT_SEQ_KEY, EVENTS_LOST_KEY, FAILURE_KEY
 from .run_delegation import DELEGATION_ENDED
 from .run_questions import DOUBTS_KEY, QUESTIONS_KEY
 
@@ -107,6 +107,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         RunEnd.PAUSED_TOO_LONG: "The run was paused for longer than the operator allows.",
         RunEnd.CONNECTOR_NOT_READY: "A connector that the run needs was not ready in the time that the operator allows. Please start the run again later.",
         RunEnd.STOPPED_BY_RULE: "A rule of its plan stopped the run before it had an answer.",
+        RunEnd.EVENTS_NOT_STORED: "Arbora could not store what this run did, so its record is not complete and it has no answer.",
         RunEnd.RUN_CANCELLED: "The run was cancelled.",
         RunEnd.END_UNKNOWN: "The run ended in a way that arbora does not know, so it has no answer.",
         _NOT_FOUND: "This run does not belong to the account that started it.",
@@ -114,7 +115,9 @@ _TEXT: Mapping[str, str] = MappingProxyType(
     }
 )
 #: What the work on a run may change in its record. Owner, delegation, route and task stay.
-_WRITABLE = frozenset({EVENT_SEQ_KEY, FAILURE_KEY, QUESTIONS_KEY, DOUBTS_KEY})
+_WRITABLE = frozenset(
+    {EVENT_SEQ_KEY, EVENTS_LOST_KEY, FAILURE_KEY, QUESTIONS_KEY, DOUBTS_KEY}
+)
 #: A lease is renewed when a third of it has passed.
 _RENEW_PART = 3
 #: Only renewals use these threads, so nothing else that waits delays one.

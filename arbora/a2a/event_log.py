@@ -28,6 +28,7 @@ from arbora.core.process_kv import ProcessKv
 from arbora.core.settings import RuntimeConfig
 
 __all__ = [
+    "EVENTS_LOST_KEY",
     "FAILURE_KEY",
     "PEER_TENANT_KEY",
     "terminal_state",
@@ -73,6 +74,8 @@ _DEFAULT_BUFFER_EVENTS = 256
 #: engine finishes an item whose reclaim was refused with ``CancelWorkItem``
 #: (``ARBORA-A2A-R001.2.2``), and the run's A2A state is ``failed``.
 FAILURE_KEY = "a2a_failure"
+#: The WorkItem metadata key of a run with an event that could not be stored.
+EVENTS_LOST_KEY = "a2a_events_lost"
 #: The WorkItem metadata key of the calling peer's tenant, when the admission knew it.
 PEER_TENANT_KEY = "a2a_peer_tenant"
 
@@ -332,6 +335,29 @@ class A2AEventLog:
         async with self._turns.of(item_id):
             item, record = await self._stored(item_id, draft, claim, metadata)
             return self._published(item, record, metadata)
+
+    async def note(
+        self, item_id: str, notes: Mapping[str, Any], *, claim: Mapping[str, Any]
+    ) -> None:
+        """Keep ``notes`` in the item without an event, for a run that can not write one."""
+        from arbora import work_items
+
+        async with self._turns.of(item_id):
+            for wait in (*_AGAIN_S, None):
+                item = await self._item_again(item_id, wait)
+                if item is None:
+                    continue
+                _require_held(item, claim)
+                if await asyncio.to_thread(
+                    work_items.cas_work_item_metadata,
+                    self._sequence_engine(claim),
+                    item,
+                    metadata={**item["metadata"], **notes},
+                    claim=claim,
+                ):
+                    self.notify(item_id)
+                    return
+            raise _lost(await self._item(item_id), claim)
 
     async def _stored(
         self,

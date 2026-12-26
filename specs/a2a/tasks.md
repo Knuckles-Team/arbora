@@ -228,6 +228,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T9685 ARBORA-A2A-R043.9 Each step works with its own model and reasoning level. Bound to tests/a2a/test_step_model.py::test_each_step_has_its_own_model_and_reasoning_level. Size: S, 1 PR, 4 hours.
 - [x] T9712 ARBORA-A2A-R001.2.4 An event of a run is written although its record changes beside it. Bound to tests/a2a/test_event_log.py::test_the_end_of_a_run_is_told_once_after_a_write_that_failed. Size: S, 1 PR, 4 hours.
 - [x] T9713 ARBORA-A2A-R043.10 A step is never called failed as if nothing was done. Bound to tests/a2a/test_agent_steps.py::test_an_interrupted_agent_is_told_with_the_calls_that_it_made. Size: S, 1 PR, 4 hours.
+- [x] T9717 ARBORA-A2A-R001.2.5 A run whose events can not be stored says so. Bound to tests/a2a/test_run_events_stored.py::test_a_run_without_any_later_event_says_so_in_its_record. Size: S, 1 PR, 4 hours.
 - [ ] T9686 ARBORA-A2A-R044 A person's right can name single agents. Bound to tests/a2a/test_agent_rights.py::test_an_agent_without_the_right_does_not_start. Size: M, 1 PR, 8 hours.
 - [ ] T9687 ARBORA-A2A-R045 One place decides which agents a request needs. Bound to tests/a2a/test_choice_of_agents.py::test_a_question_gets_its_workflow_or_a_split_or_one_agent. Size: M, 2 PRs, 16 hours.
 - [ ] T9688 ARBORA-A2A-R045.1 The record says why these agents were chosen. Bound to tests/a2a/test_choice_of_agents.py::test_the_record_holds_the_way_the_scores_and_the_reason. Size: S, 1 PR, 4 hours.

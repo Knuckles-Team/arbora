@@ -34,6 +34,7 @@ _RECORD_KEYS = {
     "parent",
     "open_questions",
     "unknown_calls",
+    "events_incomplete",
     "record_unread",
     "message",
 }

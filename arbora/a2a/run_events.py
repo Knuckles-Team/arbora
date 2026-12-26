@@ -60,6 +60,16 @@ class RunEventObserver:
         self._pending = ""
         #: Every character already published as an answer chunk.
         self.streamed = ""
+        #: Whether an event of the run could not be stored.
+        self.lost = False
+
+    async def _send(self, draft: dict[str, Any]) -> None:
+        """Publish ``draft``; a run whose event is not stored ends, and its end says so."""
+        try:
+            await self._publish(draft)
+        except Exception:
+            self.lost = True
+            raise
 
     @property
     def artifact_id(self) -> str:
@@ -125,7 +135,7 @@ class RunEventObserver:
     async def _chunk(
         self, text: str, *, last: bool, end: Mapping[str, Any] = _NO_END
     ) -> None:
-        await self._publish(
+        await self._send(
             {
                 "task_id": self._task_id,
                 "context_id": self._context_id,
@@ -177,7 +187,7 @@ class RunEventObserver:
     async def _tool(
         self, kind: str, call_id: str, name: str, detail: dict[str, Any]
     ) -> None:
-        await self._publish(
+        await self._send(
             {
                 "task_id": self._task_id,
                 "context_id": self._context_id,

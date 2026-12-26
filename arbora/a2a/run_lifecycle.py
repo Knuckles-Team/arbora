@@ -98,13 +98,17 @@ def _refusal_message(task_id: str, claim: Any, reason: str) -> dict[str, Any]:
 
 def _note_of(failure: str | None, note: dict[str, Any] | None) -> dict[str, Any] | None:
     """What the last event of a run says beside its state."""
-    return _failure_note(failure) or note or None
+    return {**_kept_note(note), **_failure_note(failure)} or None
 
 
-def _failure_note(reason: str | None) -> dict[str, str] | None:
+def _kept_note(note: dict[str, Any] | None) -> dict[str, Any]:
+    return note or {}
+
+
+def _failure_note(reason: str | None) -> dict[str, str]:
     from .event_log import FAILURE_KEY
 
-    return None if reason is None else {FAILURE_KEY: reason}
+    return {} if reason is None else {FAILURE_KEY: reason}
 
 
 def _renew_hold(work_engine: Any, item_id: str, claim: Any) -> None:
@@ -198,6 +202,24 @@ def _refused_attempt(reason: str, usage: Any = None) -> _Attempt:
     """The failed attempt of a run whose person may not go on."""
     error = persistence_reference("error", reason, namespace="arbora-a2a")
     return _Attempt("failed", None, error, usage, None, reason)
+
+
+def _loss_note(observer: Any) -> dict[str, bool]:
+    """What the record says about an event of the run that was not stored."""
+    from .event_log import EVENTS_LOST_KEY
+
+    return {EVENTS_LOST_KEY: True} if getattr(observer, "lost", False) else {}
+
+
+def _with_its_loss(observer: Any, attempt: _Attempt) -> _Attempt:
+    """``attempt``, named by the event that was not stored when nothing else names it."""
+    unnamed = attempt.outcome == "failed" and attempt.failure in (
+        None,
+        RunEnd.RUN_FAILED,
+    )
+    if unnamed and getattr(observer, "lost", False):
+        return _refused_attempt(RunEnd.EVENTS_NOT_STORED, attempt.usage)
+    return attempt
 
 
 def _ended_attempt(reason: str, usage: Any = None) -> _Attempt:
@@ -830,7 +852,7 @@ class RunLifecycle:
             item_id,
             claim,
             observer,
-            attempt,
+            _with_its_loss(observer, attempt),
             session=session,
             task_id=task_id,
             context_id=context_id,
@@ -875,8 +897,8 @@ class RunLifecycle:
     ) -> _Attempt:
         """Write the last events; the attempt whose end is stored after them.
 
-        The end is stored also when they can not be written: a run without its last event
-        can be read, and one that stays open can not. Whoever lost the run writes nothing.
+        The end is stored also when they can not be written, and the record then says that
+        events are missing (ARBORA-A2A-R001.2.5). Whoever lost the run writes nothing.
         """
         from .event_log import A2AEventFenceLost
 
@@ -887,8 +909,68 @@ class RunLifecycle:
         except Exception:
             logger.warning("A2A run %s has no last event", item_id, exc_info=True)
             if attempt.outcome == "succeeded":  # its answer reached nobody
-                return _refused_attempt(RunEnd.RUN_FAILED, attempt.usage)
+                attempt = _refused_attempt(RunEnd.EVENTS_NOT_STORED, attempt.usage)
+            await self._say_events_are_lost(item_id, claim, attempt, **run)
         return attempt
+
+    async def _say_events_are_lost(
+        self,
+        item_id: str,
+        claim: Any,
+        attempt: _Attempt,
+        *,
+        task_id: str,
+        context_id: str,
+        **_run: Any,
+    ) -> None:
+        """Tell the end once more; without any event the record alone says it."""
+        from .event_log import EVENTS_LOST_KEY, A2AEventFenceLost
+
+        lost = {EVENTS_LOST_KEY: True}
+        try:
+            await self._publish_end(
+                item_id, claim, attempt, lost, task_id=task_id, context_id=context_id
+            )
+        except A2AEventFenceLost:
+            raise
+        except Exception:
+            logger.warning("A2A run %s can not tell its end", item_id, exc_info=True)
+            notes = _note_of(attempt.failure, lost)
+            await self._note_quietly(item_id, claim, notes)
+
+    async def _note_quietly(self, item_id: str, claim: Any, notes: Any) -> None:
+        """Keep ``notes`` in the record; the end of the run is stored also without them."""
+        try:
+            await self._get_events().note(item_id, notes, claim=claim)
+        except Exception:
+            logger.warning("A2A run %s has no note", item_id, exc_info=True)
+
+    async def _publish_end(
+        self,
+        item_id: str,
+        claim: Any,
+        attempt: _Attempt,
+        note: dict[str, Any],
+        *,
+        task_id: str,
+        context_id: str,
+    ) -> None:
+        """Write the final event.
+
+        It is durable before the result commits, because the lease fence needs that order.
+        The stream holds it back until the commit lands.
+        """
+        await self._publish(
+            item_id,
+            claim,
+            task_id=task_id,
+            context_id=context_id,
+            kind="status-update",
+            state=_END_STATE.get(attempt.outcome, "failed"),
+            final=True,
+            failure=attempt.failure,
+            note=note,
+        )
 
     async def _publish_working(
         self, item_id: str, claim: dict[str, Any], *, task_id: str, context_id: str
@@ -933,18 +1015,14 @@ class RunLifecycle:
                 kind="artifact-update",
                 reply=reply,
             )
-        # The final event is durable before the result commits (the lease fence
-        # needs that order). The stream holds it back until the commit lands.
-        await self._publish(
+        note = await self._questions_note(item_id, session, run_id, attempt)
+        await self._publish_end(
             item_id,
             claim,
+            attempt,
+            {**note, **_loss_note(observer)},
             task_id=task_id,
             context_id=context_id,
-            kind="status-update",
-            state=_END_STATE.get(attempt.outcome, "failed"),
-            final=True,
-            failure=attempt.failure,
-            note=await self._questions_note(item_id, session, run_id, attempt),
         )
 
     async def _questions_note(

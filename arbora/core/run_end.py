@@ -58,6 +58,8 @@ class RunEnd(StrEnum):
     #: A connector was still being read when the time that a run waits for it was over.
     CONNECTOR_NOT_READY = "CONNECTOR_NOT_READY"
     STOPPED_BY_RULE = "STOPPED_BY_RULE"
+    #: What the run did, or its answer, could not be written to its record.
+    EVENTS_NOT_STORED = "EVENTS_NOT_STORED"
     RUN_CANCELLED = "RUN_CANCELLED"
     #: The harness gave no end that arbora knows, so nobody may take it for a result.
     END_UNKNOWN = "END_UNKNOWN"
@@ -83,6 +85,7 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.PAUSED_TOO_LONG: "failed",
         RunEnd.CONNECTOR_NOT_READY: "failed",
         RunEnd.STOPPED_BY_RULE: "failed",
+        RunEnd.EVENTS_NOT_STORED: "failed",
         RunEnd.RUN_CANCELLED: "cancelled",
         RunEnd.END_UNKNOWN: "failed",
     }
