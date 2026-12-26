@@ -426,7 +426,7 @@ class ArboraConfig(BaseModel):
     webui_auth_mode: Literal["required", "none", "eg", "oidc"] = Field(
         default="required",
         alias="WEBUI_AUTH_MODE",
-        description="Explicit WebUI identity mode; no-auth is never a verifier fallback.",
+        description="How people sign in to the web interface: at the identity provider, or not at all with none. The value eg is refused at the start in this version.",
     )
     auth_approval_clients: list[str] = Field(
         default_factory=lambda: [],

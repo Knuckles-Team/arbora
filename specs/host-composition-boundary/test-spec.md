@@ -428,7 +428,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 ## Row test entries
 
 - `ARBORA-HOST-R001.8`: `tests/mcp_server/test_engine_wiring_gate.py::test_every_served_engine_method_is_an_eg_coroutine` (every served method exists in the installed client) and `tests/mcp_server/backing/test_engine_tools_typed_views.py::test_a_typed_view_is_answered_with_its_fields` (a typed result keeps its fields).
-- `ARBORA-HOST-R045`: `tests/test_semantic_provisioning_wire.py::test_the_tenant_graph_is_created_with_a_graph_type_the_engine_serves` and `::test_an_existing_graph_of_another_type_stops_the_start` (L2); `tests/test_real_boot_tenant_graph.py::test_the_tenant_role_alone_opens_the_tenant_graph` and `::test_the_graph_of_another_tenant_stays_closed` (L4).
+- `ARBORA-HOST-R045`: `tests/test_semantic_provisioning_wire.py::test_the_tenant_graph_is_created_with_a_graph_type_the_engine_serves` and `::test_an_existing_graph_of_another_type_stops_the_start` (L2); `tests/test_real_boot_tenant_graph.py::test_the_tenant_role_alone_opens_the_tenant_graph` and `::test_the_graph_of_another_tenant_stays_closed` and `::test_every_tenant_gets_the_graph_that_the_engine_keeps_for_it` (L4).
 - `ARBORA-HOST-R048`: `tests/test_console_stop_signal.py::test_a_stop_during_the_start_runs_the_exit_hooks` (L2) and `tests/test_console_stop_signal.py::test_a_stop_during_the_start_of_a_real_host_leaves_no_engine` (L3).
 
 ## Owner rows filed for the 3.3.7 seams

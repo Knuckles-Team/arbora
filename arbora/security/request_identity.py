@@ -69,11 +69,12 @@ byte-for-byte the same.
 
 import contextvars
 import logging
-import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
+
+from medulla.tenancy import tenant_graph_name as engine_graph_name
 
 from arbora.core.agent_names import PUBLIC_CARD_PATH
 from arbora.core.environment import read_env
@@ -105,7 +106,6 @@ from .actor_context import (
 from .scope_registry import session_scopes
 
 _DEFAULT_GRAPH = "__commons__"
-_TENANT_SLUG_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 _correlation_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "arbora_correlation_id", default=None
 )
@@ -126,11 +126,8 @@ def home_graph(tenant: str) -> str:
 
 
 def tenant_graph_name(tenant: str | None, base: str = _DEFAULT_GRAPH) -> str:
-    """Map a tenant id onto its named graph ``tenant__<slug>__<base>``."""
-    if not tenant:
-        return base
-    slug = _TENANT_SLUG_RE.sub("_", tenant.strip()).strip("_").lower()
-    return f"tenant__{slug}__{base}" if slug else base
+    """The graph of a tenant, by the name that the engine keeps for this tenant."""
+    return engine_graph_name(tenant, base) if tenant else base
 
 
 def ensure_correlation_id() -> str:

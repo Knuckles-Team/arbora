@@ -27,7 +27,7 @@ from arbora.api.ops.approval_host import approvals_of
 from arbora.api.ops.approval_ports import ProcessKeyValues
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.run_steps import require_earlier_result, require_result
-from arbora.api.ops.tools_in_answers import require_seen_tools
+from arbora.api.ops.tools_in_answers import require_seen_tools, tools_of
 from arbora.api.registry import (
     AuditClass,
     Effect,
@@ -112,6 +112,7 @@ async def handle_process_plan(
         graph=await caller_dispatch_graph(context),
         workflow_id=params["workflow_id"],
         version=params["version"],
+        **await tools_of(context),
     )
     record = single_record(await engine_send(context, "Decide", decide_params(request)))
     check_receipt(record, request, str(context.caller.principal))

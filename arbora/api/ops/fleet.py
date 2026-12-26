@@ -357,6 +357,7 @@ async def _find_for_job(
     from arbora.api.invoke.bootstrap import caller_dispatch_graph
     from arbora.api.ops.engine_calls import engine_send
     from arbora.api.ops.skills_tier import _feature_schema
+    from arbora.api.ops.tools_in_answers import tools_of
 
     tenant = str(context.caller.tenant)
     graph = await caller_dispatch_graph(context)
@@ -367,6 +368,7 @@ async def _find_for_job(
             "job-load-set",
             {**question, "graph": graph},
             _feature_schema(context, tenant),
+            **await tools_of(context),
         )
         return await engine_send(context, "Decide", {"request": request})
 

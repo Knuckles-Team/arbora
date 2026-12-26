@@ -24,6 +24,12 @@ class _Catalog:
     async def get(self, item_id: str, caller: Any) -> str:
         return item_id
 
+    async def tool_counts(self) -> dict[str, int]:
+        return {"mail": 2, "bank": 3, "hidden": 1}
+
+    async def tool_names(self, caller: Any) -> dict[str, list[str]]:
+        return {"mail": ["read", "send"], "bank": ["balance"]}
+
 
 def _served() -> LateFleetGateway:
     ops = object.__new__(MultiplexerOps)
@@ -53,6 +59,13 @@ async def test_the_providers_of_a_capability_are_read_through_the_gateway() -> N
     assert await _served().catalog_item(CALLER, "mail/send") == "mail/send"
 
 
+@pytest.mark.spec("ARBORA-OPS-R866.1")
+async def test_a_question_about_tools_names_what_its_caller_sees() -> None:
+    """A server counts as a whole only while none of its tools is hidden."""
+    seen = await _served().tool_set(CALLER)
+    assert seen == {"servers": ["mail"], "tools": ["bank/balance"]}
+
+
 @pytest.mark.spec("ARBORA-FLEET-R086")
 async def test_a_caller_without_the_right_reads_nothing() -> None:
     stranger = SimpleNamespace(effective_scopes=frozenset(), session=None)
@@ -60,6 +73,7 @@ async def test_a_caller_without_the_right_reads_nothing() -> None:
         _served().server_groups(stranger, ["mail"]),
         _served().with_capability(stranger, "meeting_summary"),
         _served().catalog_item(stranger, "mail/send"),
+        _served().tool_set(stranger),
     ):
         with pytest.raises(PermissionError):
             await read

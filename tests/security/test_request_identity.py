@@ -18,8 +18,11 @@ from arbora.security.request_identity import (
     [
         (None, "__commons__"),
         ("", "__commons__"),
-        ("Acme Corp", "tenant__acme_corp____commons__"),
-        ("!!", "__commons__"),
+        ("acme", "tenant__acme____commons__"),
+        # Each other sign is written out, so no two tenants share a graph.
+        ("Acme Corp", "tenant__Acme-20Corp____commons__"),
+        ("acme_corp", "tenant__acme-5fcorp____commons__"),
+        ("!!", "tenant__-21-21____commons__"),
     ],
 )
 def test_tenant_graph_name(tenant: str | None, graph: str) -> None:
@@ -43,3 +46,16 @@ def test_unauthenticated_actor_cannot_mint_a_session() -> None:
             ActorContext(actor_id="x", authenticated=False, used_by=SessionUse.REQUEST),
             RuntimeConfig(),
         )
+
+
+@pytest.mark.spec("ARBORA-HOST-R045")
+def test_nothing_in_arbora_spells_the_name_of_a_tenant_graph_itself() -> None:
+    """The engine's client makes these names, for arbora without a sign-in too."""
+    from pathlib import Path
+
+    import arbora
+    from arbora.security import anonymous
+
+    sources = Path(arbora.__file__).parent.rglob("*.py")
+    assert [str(p) for p in sources if "tenant__" in p.read_text("utf-8")] == []
+    assert anonymous.TENANT == "local"

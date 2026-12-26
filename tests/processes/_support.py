@@ -33,6 +33,9 @@ __all__ = [
 class SeesTheTool:
     """The fleet for a person who may see the one tool of :data:`PLAN`."""
 
+    async def tool_set(self, _caller: Any) -> dict[str, list[str]]:
+        return {"servers": [], "tools": ["srv/fetch"]}
+
     async def catalog_item(self, _caller: Any, item_id: str) -> dict[str, Any] | None:
         return {"id": item_id} if item_id == "fleet:tool:srv/fetch" else None
 

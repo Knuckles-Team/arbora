@@ -45,7 +45,11 @@ def _structural_request(
     graph: str,
     workflow_id: str,
     version: int,
+    servers: list[str],
+    tools: list[str],
 ) -> dict[str, Any]:
+    # The engine learns what this person may use, and nothing more.
+    assert (servers, tools) == ([], ["srv/fetch"])
     from medulla.decision_client import DeclaredOption, decide_request, declared, param
 
     return decide_request(
@@ -103,6 +107,9 @@ async def test_plan_returns_engine_plan_unchanged(
     monkeypatch.setattr(processes, "caller_dispatch_graph", graph)
     monkeypatch.setattr(plans, "_feature_schema", pin)
     ctx = context()
+    from tests.processes._support import SeesTheTool
+
+    ctx.services["fleet_gateway"] = SeesTheTool()
     result = await processes.handle_process_plan(
         ctx, {"workflow_id": "wf", "version": 2}, _OPS["process.plan"]
     )

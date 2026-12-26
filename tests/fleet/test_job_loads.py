@@ -91,6 +91,9 @@ class _Gateway:
         self.loaded: list[tuple[str, ...]] = []
         self.searched = 0
 
+    async def tool_set(self, caller):
+        return {"servers": ["mail"], "tools": []}
+
     async def load_job_answer(self, caller, answer):
         result = job_loads.apply_load_set(answer, self.sessions.cap)
         self.loaded.append(result.loaded)

@@ -616,6 +616,15 @@ class MultiplexerOps(PinOperations):
         _require_discover_scope(caller)
         return await self.catalog.with_capability(caller, capability)
 
+    async def tool_set(self, caller: Any) -> dict[str, builtins.list[str]]:
+        """The servers that the caller sees whole, and the single tools of the others."""
+        _require_discover_scope(caller)
+        counts = await self.catalog.tool_counts()
+        seen = await self.catalog.tool_names(caller)
+        whole = [name for name, tools in seen.items() if len(tools) == counts.get(name)]
+        rest = [f"{n}/{t}" for n in sorted(seen.keys() - {*whole}) for t in seen[n]]
+        return {"servers": sorted(whole), "tools": rest}
+
     async def catalog_item(self, caller: Any, item_id: str) -> Any:
         """One caller-visible catalog item, or ``None``."""
         _require_discover_scope(caller)

@@ -937,6 +937,9 @@ class FleetGateway:
             caller, capability
         )
 
+    async def tool_set(self, caller: Any) -> Any:
+        return await self._catalog(caller, "mcp:discover").tool_set(caller)
+
     async def catalog_item(self, caller: Any, item_id: str) -> Any:
         return await self._catalog(caller, "mcp:discover").catalog_item(caller, item_id)
 

@@ -17,6 +17,8 @@ from typing import Any
 import pytest
 
 from arbora.identity.engine_admin import EngineIdentityAdmin
+from arbora.security.request_identity import tenant_graph_name
+from arbora.semantic_provisioning import ensure_tenant_graph
 from tests import test_real_boot as boot
 
 pytestmark = boot.pytestmark
@@ -218,3 +220,24 @@ def test_the_graph_of_another_tenant_stays_closed(
             socket, secret = Path(stack["socket_path"]), stack["secret"]
             asyncio.run(boot._initialize_tenant_identity(socket, secret))
             asyncio.run(_check_foreign(stack))
+
+
+@pytest.mark.spec("ARBORA-HOST-R045")
+@pytest.mark.parametrize("tenant", ["Acme Corp", "0f8fad5b-d9cb-469f", "acme.example"])
+def test_every_tenant_gets_the_graph_that_the_engine_keeps_for_it(
+    monkeypatch: pytest.MonkeyPatch, tenant: str
+) -> None:
+    """The name that arbora builds is the one that the engine admits for this tenant."""
+    monkeypatch.setattr(boot, "TENANT", tenant)
+    graph = tenant_graph_name(tenant)
+    claims = _claims(boot.PROCESS_SUBJECT, ["kg:admin", "graph:read"], tenant)
+
+    async def created(client: Any) -> list[bool]:
+        return [await ensure_tenant_graph(client, graph) for _ in range(2)]
+
+    with boot._heavy_engine_slot(), tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / "store").mkdir()
+        with _engine(Path(folder), tenant) as stack:
+            where = (Path(stack["socket_path"]), stack["secret"], stack["signer_key"])
+            asyncio.run(boot._admit_process_only(*where))
+            assert asyncio.run(_as(stack, claims, graph, created)) == [True, False]

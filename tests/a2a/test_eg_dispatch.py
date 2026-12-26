@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from medulla import EngineResponseError
+from medulla.tenancy import tenant_graph_name
 from pydantic import BaseModel, ConfigDict, RootModel
 
 from arbora.api.errors import EngineRefusal
@@ -39,7 +40,7 @@ from tests.api.test_invoke_contract import operation, setup_services
 pytestmark = pytest.mark.spec("ARBORA-OPS-R009")
 
 #: The engine's per-tenant graph name for tenant ``tenant:one``.
-_TENANT_GRAPH = "tenant__tenant_one____commons__"
+_TENANT_GRAPH = tenant_graph_name("tenant:one", "__commons__")
 
 
 class ReadParams(BaseModel):

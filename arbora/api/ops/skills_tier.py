@@ -22,7 +22,7 @@ from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.skills_eval import decide_as_caller
-from arbora.api.ops.tools_in_answers import require_seen_tools
+from arbora.api.ops.tools_in_answers import require_seen_tools, tools_of
 from arbora.api.registry import OpSpec, Verb
 
 REVIEW_SCOPE = "skills:review"
@@ -76,7 +76,11 @@ async def handle_persona_get(
     if params.get("max_tools") is not None:
         question["max_tools"] = params["max_tools"]
     request = load_set_request(
-        tenant, _QUESTION_ID, question, _feature_schema(context, tenant)
+        tenant,
+        _QUESTION_ID,
+        question,
+        _feature_schema(context, tenant),
+        **await tools_of(context),
     )
     answer = await engine_send(context, "Decide", {"request": request})
     await require_seen_tools(context, answer)

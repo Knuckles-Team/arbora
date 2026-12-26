@@ -480,6 +480,8 @@ def person_session(admission: str) -> Any:
 def session() -> Any:
     if not enabled():
         raise PermissionError("Anonymous mode is not configured")
+    from medulla.tenancy import tenant_graph_name
+
     from arbora.security.actor_context import ActorContext, ActorType, SessionUse
     from arbora.security.session import GraphSession
 
@@ -495,7 +497,7 @@ def session() -> Any:
     return GraphSession(
         actor=actor,
         tenant=TENANT,
-        graph="tenant__local",
+        graph=tenant_graph_name(TENANT),
         scopes=scopes,
         policy_version=POLICY,
         audience=AUDIENCE,

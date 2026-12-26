@@ -43,6 +43,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from medulla.tenancy import tenant_graph_name
+
 from arbora.core.environment import inherited_environment
 from arbora.core.settings import RuntimeConfig
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
@@ -258,7 +260,7 @@ class DeployConfig:
 
     @property
     def graphs(self) -> tuple[str, ...]:
-        return ("__commons__", f"tenant__{self.tenant}____commons__")
+        return ("__commons__", tenant_graph_name(self.tenant, "__commons__"))
 
 
 # -- ports ------------------------------------------------------------------

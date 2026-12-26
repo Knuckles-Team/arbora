@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from arbora.a2a.methods import CARD_OPERATION, METHODS, OP_INVOKE
 from arbora.a2a.service import A2AService
 from arbora.api.invoke import pipeline
-from arbora.core.a2a_errors import A2ADenied, A2AInvalid
+from arbora.core.a2a_errors import A2ADenied, A2AInvalid, A2ATaskIdInvalid
 from arbora.core.settings import RuntimeConfig
 from arbora.security.operation_result import OpError
 from tests.a2a._door import HEADERS, door, refusal_of
@@ -165,3 +165,21 @@ def test_a_refusal_of_the_run_service_is_no_unknown_outcome(
     assert response.status_code == status
     assert refusal_of(response)["code"] == code
     assert refusal_of(response)["details"]["reason"] == error.reason
+
+
+@pytest.mark.spec("ARBORA-A2A-R042.2")
+@pytest.mark.parametrize("verb", ["get", "list", "set", "delete"])
+def test_a_push_method_finds_no_task_under_a_text_that_can_be_no_id(verb: str) -> None:
+    class Strict:
+        """The authority's own check of a task id, for each push method."""
+
+        def __getattr__(self, _name: str) -> Any:
+            def refuse(*_: Any) -> Any:
+                raise A2ATaskIdInvalid("A2A task id is invalid")
+
+            return refuse
+
+    method = f"tasks/pushNotificationConfig/{verb}"
+    service = _service(push=cast(Any, Strict()))
+    response = _rpc(TestClient(door(service)), method, CALLS[method][0])
+    assert refusal_of(response)["code"] == "NOT_FOUND", response.text

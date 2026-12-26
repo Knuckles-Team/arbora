@@ -145,6 +145,7 @@ _HANDLERS: Mapping[str, _Handler] = MappingProxyType(
 async def handle_door(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
+    from arbora.core.a2a_errors import A2ATaskIdInvalid
     from arbora.security.session import use_session
 
     service = bound_service(context, "a2a", reason="the A2A service is not composed")
@@ -153,7 +154,7 @@ async def handle_door(
     with use_session(context.caller.session):
         try:
             return {"value": await _HANDLERS[op.id](service, context, params)}
-        except LookupError:
+        except (LookupError, A2ATaskIdInvalid):
             raise OperationRefused("NOT_FOUND") from None
 
 

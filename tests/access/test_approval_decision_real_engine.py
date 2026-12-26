@@ -26,6 +26,7 @@ from arbora.api.ops.approval_ports import (
     compose_approval_authority,
 )
 from arbora.identity.engine_admin import EngineIdentityAdmin
+from arbora.semantic_provisioning import ensure_tenant_graph
 from tests.fleet.test_run_pause_real_engine import _engine_process
 from tests.test_real_boot import (
     AUDIENCE,
@@ -98,17 +99,8 @@ class Runtime:
 
 async def _prepare(runtime: Runtime, signer_key: str) -> None:
     """The graph, and read and write access to it for two ordinary principals."""
-    from medulla.generated import send_by_id
-
     async with runtime.as_principal(PROCESS_SUBJECT, "kg:admin", "kg:write") as client:
-        with contextlib.suppress(Exception):  # the bootstrap may own the graph already
-            await send_by_id(
-                client,
-                "CreateGraph",
-                {"graph_name": TENANT_GRAPH, "graph_type": "Team"},
-                TENANT_GRAPH,
-                idempotency_key=uuid.uuid4().hex,
-            )
+        await ensure_tenant_graph(client, TENANT_GRAPH)
         for access in ("Read", "Write"):
             await client.rbac.add_grant(
                 f"tenant:{TENANT}", {"Graph": TENANT_GRAPH}, access

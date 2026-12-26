@@ -156,6 +156,10 @@ class LateFleetGateway:
         with _caller_session(caller):
             return await self._bound().with_capability(caller, capability)
 
+    async def tool_set(self, caller: Any) -> Any:
+        with _caller_session(caller):
+            return await self._bound().tool_set(caller)
+
     async def catalog_item(self, caller: Any, item_id: str) -> Any:
         with _caller_session(caller):
             return await self._bound().catalog_item(caller, item_id)
