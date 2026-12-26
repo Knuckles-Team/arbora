@@ -948,9 +948,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Outcome: The memory must hold the text with owner, author, source and time, or nothing.
   - Refusal triggers: MEMORY_NOT_ALLOWED.
   - Accept: `pytest tests/test_ecosystem_memory_served.py::test_a_protected_answer_and_a_secret_are_not_kept -q`.
-- [ ] T9238 [US1] ARBORA-FLEET-R170.8 Owner, author and level of a memory are three things.
+- [ ] T9238 [US1] ARBORA-FLEET-R170.8 A memory of one agent is absent for every other agent.
   - Files: `arbora/agent_host/ecosystem_ports.py`.
-  - Outcome: An answer must show who stated it, and no agent must read the level of another one.
+  - Outcome: No agent must read the level of another one.
   - Refusal triggers: MEMORY_NOT_ALLOWED.
   - Accept: `pytest tests/test_ecosystem_memory_served.py::test_content_can_not_make_an_agent_read_the_level_of_another -q`.
 - [ ] T9239 [US1] ARBORA-FLEET-R170.9 The person sees, corrects, moves, deletes and switches off.
@@ -983,3 +983,13 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Outcome: The export must hold only runs whose person allowed it.
   - Refusal triggers: SCOPE_REQUIRED.
   - Accept: `pytest tests/ecosystem/test_training_export.py::test_a_run_without_consent_is_absent -q`.
+- [ ] T9245 [US1] ARBORA-FLEET-R170.15 A memory shows who stated it.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: An answer must show the true author of each memory.
+  - Refusal triggers: MEMORY_NOT_ALLOWED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.
+- [ ] T9246 [US1] ARBORA-FLEET-R170.16 A memory can be linked to what it is about.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The recall must find what belongs to the record, and show no foreign one.
+  - Refusal triggers: NOT_FOUND.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.

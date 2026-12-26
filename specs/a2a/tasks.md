@@ -237,3 +237,13 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Files: `arbora/api/contracts/agent_control_plane.py`, `arbora/api/ops/agents.py`.
 - [ ] T9739 [US1] ARBORA-A2A-R043.12 The engine plans how a program reads a large text. Bound to tests/scenarios/test_program_real_boot.py::test_the_engine_plans_the_parts_of_a_large_text. Size: M, 1 PR, 8 hours.
   - Release: the release after the current one.
+- [ ] T9720 [US1] ARBORA-A2A-R050 Private data leaves by an address only with the word of the person.
+  - Files: `arbora/agent_host/`, new: `tests/agent_runs/test_private_addresses.py`.
+  - Outcome: No address that the run made after a private read must be opened without the word of the person.
+  - Refusal triggers: APPROVAL_DENIED, PLAN_MISMATCH.
+  - Accept: `pytest tests/agent_runs/test_private_addresses.py -q`.
+- [ ] T9721 [US1] ARBORA-A2A-R051 Each second way of arbora is declared or gone.
+  - Files: the listed places, new: `tests/agent_runs/test_declared_ways.py`.
+  - Outcome: The answer must come from the asked source, or name the declared way and its loss.
+  - Refusal triggers: ALTERNATIVE_NOT_DECLARED, ALTERNATIVE_NOT_ALLOWED.
+  - Accept: `pytest tests/agent_runs/test_declared_ways.py -q`.
