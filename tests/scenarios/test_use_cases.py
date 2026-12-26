@@ -118,6 +118,8 @@ _FREE = bool(os.environ.get("USE_CASE_MODELS"))
 _SERVER_LOG = "servers.log"
 _ENDED = {"done", "open_questions", "needs_check", "failed"}
 _PART_LIMIT_S = 1500.0
+#: How many agents work at the same time in a round: the places of the steered model.
+PLACES = 12
 #: How long a run that the suite stopped may need to end.
 _STOP_LIMIT_S = 60.0
 #: The first test waits for the start and for all rounds; a part has its own limit.
@@ -581,7 +583,7 @@ class _Round:
 def _steered(port: int) -> list[dict[str, Any]]:
     entry = {"id": MODEL, "base_url": f"http://127.0.0.1:{port}/v1"}
     keys = ("initial", "ceiling", "cell_ceiling", "group_slots")
-    capacity = {"group": "steered", "min": 1, **dict.fromkeys(keys, 4)}
+    capacity = {"group": "steered", "min": 1, **dict.fromkeys(keys, PLACES)}
     return [{**entry, "api_key_env": "ARBORA_BOOT_MODEL_KEY", "capacity": capacity}]
 
 
