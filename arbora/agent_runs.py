@@ -301,6 +301,11 @@ def _client_of(owner: NativeRunContext) -> ClientSide | None:
     return scope.client
 
 
+def client_of_run(owner: Any) -> ClientSide | None:
+    """The client side of a run that a person works with in a session, for its questions."""
+    return None if owner is None else _client_of(owner)
+
+
 def _is_the_watched_run(scope: Any, owner: NativeRunContext) -> bool:
     """Whether ``owner`` is the run that the scope was opened for.
 

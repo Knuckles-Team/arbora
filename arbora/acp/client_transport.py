@@ -238,8 +238,6 @@ class ClientTransport:
 
     async def _ask(self, effect: Effect, call_id: str) -> str:
         """Ask the person; a question that is closed without an answer is a no."""
-        client = self._agent._client
-        assert client is not None
         question = schema.ToolCallUpdate(
             tool_call_id=call_id,
             title=f"Permission: {effect.method}",
@@ -248,20 +246,15 @@ class ClientTransport:
             content=_preview(effect),
             raw_input=_command(effect),
         )
-        self._agent.charge_question(self._session_id, question)
-        response = await client.request_permission(
-            session_id=self._session_id,
-            options=_options(effect),
-            tool_call=question,
-            arbora={
-                "digest": effect.digest,
-                "folder": effect.root,
-                "dangers": list(effect.dangers),
-            },
+        about = {
+            "digest": effect.digest,
+            "folder": effect.root,
+            "dangers": list(effect.dangers),
+        }
+        chosen = await self._agent.ask_person(
+            self._session_id, question, _options(effect), about
         )
-        if getattr(response.outcome, "outcome", None) != "selected":
-            return "reject"
-        return str(getattr(response.outcome, "option_id", "reject"))
+        return chosen or "reject"
 
     async def _forward(self, effect: Effect) -> str:
         client: Any = self._agent._client

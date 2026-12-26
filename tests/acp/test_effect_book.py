@@ -73,10 +73,10 @@ async def test_the_record_names_each_effect_without_its_content():
     assert records.states == ["happened"] * 3 + ["did not happen"]
     first, deletes = records.said[0], records.said[4]
     assert (first["person"], first["session"]) == ("ann", session.id)
-    assert first["folder"] == "/work" and first["digest"].startswith("sha256:")
+    assert first["digest"].startswith("sha256:")
     assert first["at_ms"] > 0 and deletes["dangers"] == ["deletes files"]
     text = json.dumps(records.kept)
-    for content in ("the new text", "leftovers", "a.py", "make", "hello"):
+    for content in ("the new text", "leftovers", "/work", "a.py", "make", "hello"):
         assert content not in text
 
 

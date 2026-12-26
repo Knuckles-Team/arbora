@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from arbora.builtin_agents.catalog import FOLDER_TOOLS
+
 __all__ = [
     "FOLDER_KEY",
-    "FOLDER_TOOLS",
     "SESSION_KEY",
     "ClientSide",
     "FolderNeeded",
@@ -22,16 +23,6 @@ __all__ = [
 #: Where the durable item of a folder run keeps its session and its folder label. The
 #: label is a path of a person: only the owner of the session reads it.
 SESSION_KEY, FOLDER_KEY = "a2a_folder_session", "a2a_folder_label"
-
-#: The tools of a folder run. The client does each step; arbora has none of them itself.
-FOLDER_TOOLS = (
-    "read_file",
-    "list_files",
-    "search_files",
-    "edit_file",
-    "write_file",
-    "run_command",
-)
 
 
 class FolderNeeded(RuntimeError):
@@ -47,8 +38,14 @@ class ClientSide(Protocol):
     """What the host of a folder run binds to it."""
 
     #: The session of the person, and the folder as the person's machine names it.
-    session: str
-    label: str
+    @property
+    def session(self) -> str: ...
+
+    @property
+    def label(self) -> str: ...
+
+    async def show_question(self, approval_id: str) -> None:
+        """Show the person a call of the run that arbora holds for their decision."""
 
     def bound(self, request: Any, plan: Any) -> Any:
         """``plan`` with the tools that the client serves, and no tool of arbora."""

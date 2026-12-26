@@ -20,12 +20,19 @@ from meristem.host_ports import ClientCapabilityRefused
 
 __all__ = ["Effect", "absolute_path", "text_digest"]
 
+#: No list of names is complete: a program can open a connection by itself. So every command
+#: is asked for each time, and this only makes the plain cases visible.
+_NETWORK = "reaches the network"
+_ADDRESS = re.compile(r"\b(?:https?|ftp|wss?|ssh|git)://|/dev/(?:tcp|udp)/")
 #: Commands by what they can do, matched against each command of a line.
 _DANGERS: tuple[tuple[str, str], ...] = (
     ("deletes files", r"rm|rmdir|unlink|shred|truncate|find\b.*\s-delete|git\s+clean"),
     (
-        "reaches the network",
-        r"curl|wget|ssh|scp|sftp|rsync|nc|telnet|ftp|git\s+(?:clone|fetch|pull|push)"
+        _NETWORK,
+        r"curl|wget|aria2c|ssh|scp|sftp|rsync|nc|ncat|netcat|socat|telnet|ftp|dig|host"
+        r"|nslookup|ping|openssl\s+s_client|gh|glab|aws|gcloud|az|kubectl|mail|sendmail"
+        r"|(?:docker|podman)\s+(?:.*\s)?(?:push|pull|login)"
+        r"|git\s+(?:.*\s)?(?:clone|fetch|pull|push|ls-remote|send-email)"
         r"|(?:pip3?|npm|pnpm|yarn|cargo|uv|apt|apt-get|brew)\s+.*(?:install|add|publish)",
     ),
     ("changes a remote repository", r"git\s+(?:.*\s)?push|gh\s"),
@@ -59,13 +66,21 @@ def absolute_path(path: Any, root: str) -> str:
     return absolute
 
 
-def _command_dangers(line: str, root: str) -> list[str]:
+def _known_dangers(line: str) -> list[str]:
+    """What the commands of the line are known to do, and an address that it names."""
     starts = [match.end() for match in _COMMAND.finditer(line)]
     found = [
         words
         for words, pattern in _DANGERS
         if any(re.match(rf"(?:{pattern})(?=$|\s|[;&|)])", line[at:]) for at in starts)
     ]
+    if _ADDRESS.search(line) and _NETWORK not in found:
+        found.append(_NETWORK)
+    return found
+
+
+def _command_dangers(line: str, root: str) -> list[str]:
+    found = _known_dangers(line)
     if _SECRETS.search(line):
         found.append("names a file with secrets")
     outside = (match[1].strip() for match in _OUTSIDE.finditer(line))

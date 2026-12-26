@@ -77,6 +77,14 @@ def declared(said: schema.ClientCapabilities | None) -> frozenset[ClientCapabili
     return frozenset(capability for capability, there in offered.items() if there)
 
 
+def wants_folder_only(said: Any) -> bool:
+    """Whether the person wants this session without the connectors and the graph."""
+    only = said.get("folderOnly", False) if isinstance(said, dict) else False
+    if not isinstance(only, bool):
+        raise acp.RequestError.invalid_params({"reason": "folder_only_is_yes_or_no"})
+    return only
+
+
 def folder_kind(said: Any) -> FolderKind:
     """The kind of folder that a client names; without a word it is one of the server."""
     kind = said.get("folder", "server") if isinstance(said, dict) else "server"

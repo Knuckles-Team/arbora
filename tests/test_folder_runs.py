@@ -11,8 +11,9 @@ import pytest
 
 from arbora import agent_runs
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
+from arbora.builtin_agents.catalog import FOLDER_TOOLS
 from arbora.core.settings import RuntimeConfig
-from arbora.folder_runs import FOLDER_KEY, FOLDER_TOOLS, SESSION_KEY, FolderNeeded
+from arbora.folder_runs import FOLDER_KEY, SESSION_KEY, FolderNeeded
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
 from tests._checked_agent import checked_agent

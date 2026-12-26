@@ -143,6 +143,12 @@ _TOOLS = MappingProxyType(
         "find": "Find operations, connector tools, skills and agents",
         "ask": "Read data; changes nothing",
         "act": "Run an operation or a connector tool, after a preview when it changes data",
+        "read_file": "Read a file in the folder of the person",
+        "list_files": "List the files in the folder of the person",
+        "search_files": "Search the files in the folder of the person",
+        "edit_file": "Change a part of a file in the folder of the person",
+        "write_file": "Write a file in the folder of the person",
+        "run_command": "Run a command in the folder of the person",
     }
 )
 

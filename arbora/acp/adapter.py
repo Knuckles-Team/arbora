@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any, NoReturn
+from typing import Any
 from uuid import uuid4
 
 import acp
@@ -26,12 +26,14 @@ from .client_words import (
     prompt_text,
     refusal_error,
     validate_session_options,
+    wants_folder_only,
 )
 from .coding_session import (
     ClientCapability,
     CodingSessionAdmission,
     CodingSessionAdmitted,
     CodingSessionRequest,
+    FolderKind,
     no_client_folders,
 )
 from .limits import AcpLimits
@@ -43,6 +45,7 @@ from .session_policy import (
     AcpSessionPolicy,
     PrincipalContext,
 )
+from .stored_sessions import SessionRequests, session_capabilities
 from .trace import AcpTraceRecord, emit_acp_record
 
 logger = logging.getLogger(__name__)
@@ -63,9 +66,11 @@ class _Session:
     output_bytes: int = 0
     #: The limit that ended the turn, when one did.
     ended: acp.RequestError | None = None
+    #: Whether its runs have the tools of the folder only.
+    folder_only: bool = False
 
 
-class HostedACPAgent:
+class HostedACPAgent(SessionRequests):
     """Connection-local protocol state, never an agent loop or durable store.
 
     ``principal`` must resolve host-verified authority, not ACP payload fields.
@@ -80,10 +85,7 @@ class HostedACPAgent:
         policy: AcpSessionPolicy,
         trusted_roots: frozenset[str],
         request_factory: RequestFactory | None = None,
-        hosted_turn: Callable[
-            [str, str, Callable[[Any], Awaitable[None]]], Awaitable[None]
-        ]
-        | None = None,
+        hosted_turn: Callable[[str, str, RunUpdates], Awaitable[None]] | None = None,
         completed: Callable[[RunRequest, dict[str, Any]], Awaitable[None]]
         | None = None,
         closed: Callable[[str], Awaitable[None]] | None = None,
@@ -132,6 +134,8 @@ class HostedACPAgent:
         self._max_question_bytes = max_question_bytes
         self._show_thinking = show_thinking
         self._sessions: dict[str, _Session] = {}
+        #: The sessions that another window of the person took over from this one.
+        self._taken: set[str] = set()
         self._client: acp.Client | None = None
         self._capabilities: frozenset[ClientCapability] = frozenset()
         self._initialized = False
@@ -149,6 +153,20 @@ class HostedACPAgent:
         return tuple(
             tool for tool, needed in CLIENT_TOOLS if needed <= self._capabilities
         )
+
+    def in_client_folder(self, session_id: str) -> bool:
+        """Whether the session works in a folder of the person (R001.11.1)."""
+        session = self._session(session_id, touch=False)
+        return session.admission.request.folder is FolderKind.CLIENT
+
+    def folder_only(self, session_id: str) -> bool:
+        """Whether the person wants the tools of the folder only in this session."""
+        return self._session(session_id, touch=False).folder_only
+
+    def label_of(self, session_id: str) -> str:
+        """The folder of the session, as the machine of the person names it."""
+        session = self._session(session_id, touch=False)
+        return session.admission.request.workspace_root
 
     async def admit_transport_message(self, request: Any, authority: Any) -> None:
         """Trusted carrier hook; protocol bodies never establish HTTP identity."""
@@ -178,10 +196,8 @@ class HostedACPAgent:
             protocol_version=1,
             agent_info=schema.Implementation(name="arbora", version="experimental"),
             agent_capabilities=schema.AgentCapabilities(
-                load_session=False,
-                session_capabilities=schema.SessionCapabilities(
-                    close=schema.SessionCloseCapabilities()
-                ),
+                load_session=self.stored is not None,
+                session_capabilities=session_capabilities(self.stored),
             ),
         )
 
@@ -192,50 +208,56 @@ class HostedACPAgent:
         mcp_servers: list[Any] | None = None,
         **kwargs: Any,
     ) -> schema.NewSessionResponse:
+        self._require_ready()
+        validate_session_options(cwd, additional_directories, mcp_servers)
+        folder, session_id = folder_kind(kwargs.get("arbora")), uuid4().hex
+        alone = wants_folder_only(kwargs.get("arbora"))
+        self._open(session_id, cwd, folder)
+        self._sessions[session_id].folder_only = alone
+        if folder is FolderKind.CLIENT and self.stored is not None:
+            await self.stored.hold(session_id)
+        return schema.NewSessionResponse(session_id=session_id)
+
+    def _require_ready(self) -> None:
         if not self._initialized or self._client is None or self._closing:
             raise acp.RequestError.invalid_request({"reason": "not_initialized"})
-        validate_session_options(cwd, additional_directories, mcp_servers)
+
+    async def reopen(self, session_id: str, folder: str, *, alone: bool) -> None:
+        """Open a stored session here; what was allowed in it before is gone."""
+        if session_id in self._sessions:
+            raise acp.RequestError(-32001, "Session open", {"reason": "session_open"})
+        self._open(session_id, folder, FolderKind.CLIENT)
+        self._sessions[session_id].folder_only = alone
+
+    def _open(self, session_id: str, cwd: str, folder: FolderKind) -> None:
+        """Admit one session with the rights of this moment."""
         if len(self._sessions) >= self._max_sessions:
             raise acp.RequestError(-32001, "Session limit reached")
-        asked = CodingSessionRequest(
-            cwd, self._capabilities, folder_kind(kwargs.get("arbora"))
+        asked = CodingSessionRequest(cwd, self._capabilities, folder)
+        principal = self._principal()
+        record = AcpTraceRecord(
+            session_id="",
+            principal_id=principal.principal_id if principal else "",
+            tenant=principal.tenant if principal else "",
+            workspace_root=asked.traced_root,
         )
         try:
             admitted = self._admission.admit(
-                self._principal(),
-                asked,
-                chat_adapter_available=self.available,
+                principal, asked, chat_adapter_available=self.available
             )
         except AcpRefusal as exc:
-            principal = self._principal()
-            emit_acp_record(
-                AcpTraceRecord(
-                    session_id="",
-                    principal_id=principal.principal_id if principal else "",
-                    tenant=principal.tenant if principal else "",
-                    workspace_root=asked.traced_root,
-                    refusal_reason=exc.reason.value,
-                )
-            )
+            emit_acp_record(replace(record, refusal_reason=exc.reason.value))
             raise refusal_error(exc) from None
-        session_id = uuid4().hex
+        self._taken.discard(session_id)
         self._sessions[session_id] = _Session(admitted)
-        emit_acp_record(
-            AcpTraceRecord(
-                session_id=session_id,
-                principal_id=admitted.snapshot.principal.principal_id,
-                tenant=admitted.snapshot.principal.tenant,
-                workspace_root=asked.traced_root,
-            )
-        )
-        return schema.NewSessionResponse(session_id=session_id)
+        emit_acp_record(replace(record, session_id=session_id))
 
     def _session(
         self, session_id: str, *, teardown: bool = False, touch: bool = True
     ) -> _Session:
         session = self._sessions.get(session_id)
         if session is None:
-            raise acp.RequestError.invalid_params({"reason": "unknown_session"})
+            raise self._missing(session_id)
         if teardown:
             if self._principal() != session.admission.snapshot.principal:
                 raise acp.RequestError.auth_required()
@@ -256,6 +278,12 @@ class HostedACPAgent:
             session.admission = replace(session.admission, snapshot=snapshot)
         return session
 
+    def _missing(self, session_id: str) -> acp.RequestError:
+        if session_id in self._taken:
+            said = {"reason": "session_open_elsewhere"}
+            return acp.RequestError(-32001, "Session open elsewhere", said)
+        return acp.RequestError.invalid_params({"reason": "unknown_session"})
+
     async def prompt(
         self,
         session_id: str,
@@ -264,7 +292,9 @@ class HostedACPAgent:
     ) -> schema.PromptResponse:
         session = self._session(session_id, touch=False)
         if session.active is not None:
-            raise acp.RequestError(-32001, "Session already running")
+            raise acp.RequestError(
+                -32001, "Session already running", {"reason": "session_busy"}
+            )
         text = prompt_text(prompt, self._max_prompt_bytes)
         self._session(session_id)
         session.output_bytes, session.ended = 0, None
@@ -294,10 +324,7 @@ class HostedACPAgent:
         )
 
         if self._hosted_turn is not None:
-            self._session(session_id, touch=False)
-            await self._hosted_turn(session_id, text, updates.observe)
-            self._session(session_id, touch=False)
-            return schema.PromptResponse(stop_reason="end_turn")
+            return await self._hosted(self._hosted_turn, session_id, text, updates)
 
         request = await self._request(session_id, session, text)
         transport = ClientTransport(self, session_id, updates)
@@ -310,6 +337,20 @@ class HostedACPAgent:
                 if event["type"] in _RUN_ENDS:
                     return await self._run_ended(session_id, session, request, event)
         raise acp.RequestError(-32001, "Run incomplete")
+
+    async def _hosted(
+        self, turn: Any, session_id: str, text: str, updates: RunUpdates
+    ) -> schema.PromptResponse:
+        """One turn that the host runs; a limit that ended it is the reason."""
+        session = self._session(session_id, touch=False)
+        try:
+            await turn(session_id, text, updates)
+        except Exception:
+            if session.ended is not None:
+                raise session.ended from None
+            raise
+        self._session(session_id, touch=False)
+        return schema.PromptResponse(stop_reason="end_turn")
 
     async def _request(
         self, session_id: str, session: _Session, text: str
@@ -365,6 +406,23 @@ class HostedACPAgent:
             limit = AcpLimits.setting("turn_bytes")
             raise ClientCapabilityRefused("request_limit", limit=limit) from None
 
+    async def ask_person(
+        self, session_id: str, call: Any, options: Any, about: Mapping[str, Any]
+    ) -> str | None:
+        """Put one question to the person; the option that they chose, or nothing."""
+        self.charge_question(session_id, call)
+        if self._client is None:
+            raise ClientCapabilityRefused("client_disconnected")
+        answer = await self._client.request_permission(
+            session_id=session_id, options=options, tool_call=call, arbora=dict(about)
+        )
+        if getattr(answer.outcome, "outcome", None) != "selected":
+            return None
+        return str(getattr(answer.outcome, "option_id", "reject"))
+
+    async def tell_person(self, session_id: str, update: Any) -> None:
+        await self._send_update(session_id, update)
+
     async def cancel(self, session_id: str, **kwargs: Any) -> None:
         session = self._session(session_id, teardown=True)
         if session.active is not None:
@@ -373,18 +431,24 @@ class HostedACPAgent:
     async def close_session(
         self, session_id: str, **kwargs: Any
     ) -> schema.CloseSessionResponse:
-        session = self._session(session_id, teardown=True)
-        self._sessions.pop(session_id)
+        self._session(session_id, teardown=True)
+        await self._end(session_id)
+        return schema.CloseSessionResponse()
+
+    async def let_go(self, session_id: str) -> None:
+        """Another window of this person has the session now."""
+        if session_id in self._sessions:
+            self._taken.add(session_id)
+            await self._end(session_id)
+
+    async def _end(self, session_id: str) -> None:
+        session = self._sessions.pop(session_id)
         self._admission.withdraw(session.admission)
         if session.active is not None:
             session.active.cancel()
             await asyncio.gather(session.active, return_exceptions=True)
-        try:
-            if self._closed is not None:
-                await self._closed(session_id)
-        finally:
-            self._sessions.pop(session_id, None)
-        return schema.CloseSessionResponse()
+        if self._closed is not None:
+            await self._closed(session_id)
 
     async def aclose(self) -> None:
         self._closing = True
@@ -406,37 +470,28 @@ class HostedACPAgent:
             self._sessions.clear()
             self._client = None
 
-    async def load_session(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise acp.RequestError.method_not_found("session/load")
-
-    async def list_sessions(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise acp.RequestError.method_not_found("session/list")
-
-    async def authenticate(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise acp.RequestError.method_not_found("authenticate")
-
-    async def set_session_mode(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise acp.RequestError.method_not_found("session/set_mode")
-
-    async def set_config_option(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise acp.RequestError.method_not_found("session/set_config_option")
-
-    async def fork_session(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise acp.RequestError.method_not_found("session/fork")
-
-    async def resume_session(self, *args: Any, **kwargs: Any) -> NoReturn:
-        raise acp.RequestError.method_not_found("session/resume")
-
     async def ext_method(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        return self._allowed(method, params)
+        return await self._extension(method)(str(params.get("sessionId")))
 
-    def _allowed(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        """List or withdraw what a person allowed for the session (R001.11.7)."""
-        if method not in ("session/standing", "session/withdraw"):
+    def _extension(self, method: str) -> Callable[[str], Awaitable[dict[str, Any]]]:
+        known = {
+            "session/delete": self._delete,
+            "session/standing": self._standing,
+            "session/withdraw": self._withdraw,
+        }
+        if method not in known:
             raise acp.RequestError.method_not_found(method)
-        session = self._session(str(params.get("sessionId")), teardown=True)
-        if method == "session/withdraw":
-            self._admission.withdraw(session.admission)
+        return known[method]
+
+    async def _withdraw(self, session_id: str) -> dict[str, Any]:
+        """End every yes that a person gave for the session (R001.11.7)."""
+        session = self._session(session_id, teardown=True)
+        self._admission.withdraw(session.admission)
+        return await self._standing(session_id)
+
+    async def _standing(self, session_id: str) -> dict[str, Any]:
+        """What a person allowed for the session (R001.11.7)."""
+        session = self._session(session_id, teardown=True)
         return {
             "folder": session.admission.request.workspace_root,
             "allowed": list(self._admission.standing(session.admission)),

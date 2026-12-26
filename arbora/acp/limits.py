@@ -39,6 +39,7 @@ class AcpLimits:
     command_seconds: float
     run_seconds: float
     run_requests: int
+    notes_bytes: int
     history_turns: int
     history_bytes: int
     connections: int
@@ -73,6 +74,7 @@ class AcpLimits:
             command_seconds=read_env("ACP_COMMAND_SECONDS"),
             run_seconds=read_env("ACP_RUN_SECONDS"),
             run_requests=read_env("ACP_RUN_REQUESTS"),
+            notes_bytes=read_env("ACP_NOTES_BYTES"),
             history_turns=read_env("ACP_HISTORY_TURNS"),
             history_bytes=read_env("ACP_HISTORY_BYTES"),
             connections=read_env("ACP_CONNECTIONS"),
@@ -105,3 +107,8 @@ class AcpLimits:
 def show_thinking() -> bool:
     """Whether the person who started a run sees the thinking of its model."""
     return bool(read_env("ACP_SHOW_THINKING"))
+
+
+def folder_only() -> bool:
+    """Whether every coding session here has the tools of its folder only."""
+    return bool(read_env("ACP_FOLDER_ONLY"))

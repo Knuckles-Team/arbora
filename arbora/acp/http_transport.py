@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
+from arbora.security.anonymous import admitted_actor
 from arbora.security.session import GraphSession, ScopeError, resolve_session
 
 from .limits import AcpLimits
@@ -291,11 +292,16 @@ class _Connection:
                 await self.close()
 
 
+def _is_known(actor: Any) -> bool:
+    """A verified person, or the person at a local arbora without sign-in."""
+    return bool(actor.authenticated) or admitted_actor(actor)
+
+
 def _authority(request: Request) -> GraphSession:
     if request.query_params or request.headers.get("last-event-id") is not None:
         raise _CarrierRefusal("query_and_replay_not_supported")
     session = resolve_session(required_scope=OWN_WORK_SCOPE)
-    if not session.actor.authenticated:
+    if not _is_known(session.actor):
         raise PermissionError("verified identity required")
     return session
 
@@ -543,7 +549,7 @@ class _Gateway:
 
 
 def register_acp_routes(
-    app: Any, prefix: str = "/api", *, limits: AcpHttpLimits | None = None
+    app: Any, prefix: str = "/api/acp", *, limits: AcpHttpLimits | None = None
 ) -> None:
     """Register the experimental carrier with fail-closed host composition.
 
@@ -568,9 +574,9 @@ def register_acp_routes(
                 await gateway.close()
 
     app.router.lifespan_context = lifespan
-    app.add_route(f"{prefix}/acp/connections", gateway.endpoint, methods=["POST"])
+    app.add_route(f"{prefix}/connections", gateway.endpoint, methods=["POST"])
     app.add_route(
-        f"{prefix}/acp/connections/{{connection_id}}",
+        f"{prefix}/connections/{{connection_id}}",
         gateway.endpoint,
         methods=["GET", "POST", "DELETE"],
     )

@@ -1,7 +1,8 @@
 """What a run did in the folder of a person, in the record of the run (ARBORA-ACP-R001.11.8).
 
 An effect is on record before it is sent: without the record it does not start. An entry
-has no content and no command, only the kind, the digest and the class of danger. After a
+has no content and no command, only the kind, the digest and the class of danger. The
+folder label stands once, on the item of the run, so that it can be deleted. After a
 break the record is the one source for what happened (ARBORA-ACP-R001.11.6).
 """
 
@@ -60,7 +61,6 @@ class EffectBook:
         return {
             "person": self._person,
             "session": self._session,
-            "folder": effect.root,
             "kind": _KINDS[effect.method],
             "digest": effect.digest,
             "dangers": list(effect.dangers),

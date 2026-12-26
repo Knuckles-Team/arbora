@@ -1090,6 +1090,7 @@ def _register_graph_tool_surface(
             task_plan_config=invocation.task_plan_config,
             hosted_invocation=invocation if invocation.task_plan_config else None,
         )
+        invocation.mount_acp_on_mcp(mcp, host)
         from arbora.api.domain.a2a.team import bind_team_coordination
 
         # ARBORA-OPS-R877: admission writes team records and applies the decision.

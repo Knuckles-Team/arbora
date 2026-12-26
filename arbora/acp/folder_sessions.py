@@ -1,0 +1,266 @@
+"""The sessions of a person in their folders, read from the runs of that person.
+
+There is no second store: a session is the runs of one conversation, and its folder label
+stands on their items. Every read names the owner that the verified session gives, so the
+session of somebody else is like one that does not exist (ARBORA-ACP-R001.11.5).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from arbora.folder_runs import FOLDER_KEY, SESSION_KEY
+from arbora.run_records import read_run_records
+from arbora.security.session import use_session
+from arbora.work_items import RUN_ITEM
+
+from .effect_book import EFFECT_KIND, states_of
+
+__all__ = [
+    "CallerSessions",
+    "FolderSessions",
+    "Holder",
+    "SessionElsewhere",
+    "SessionUnknown",
+    "Stored",
+]
+
+_PAGE = 100
+#: The engine looks through its rows a page at a time, and a page can be empty.
+_MAX_PAGES = 256
+_SHOWN = 100
+_TITLE = 80
+_MAX_EFFECTS = 5_000
+
+
+#: What the person asked, and what the run answered.
+Turn = tuple[str, str]
+
+
+class SessionUnknown(LookupError):
+    """No session of this person has this id."""
+
+
+class SessionElsewhere(RuntimeError):
+    """Another connection of the same person holds the session."""
+
+
+class Holder(Protocol):
+    """A connection that can hold the client side of a session."""
+
+    async def let_go(self, session_id: str) -> None:
+        """End the turn of the session here and forget it."""
+
+
+@dataclass(frozen=True)
+class Stored:
+    """One session as its runs tell it."""
+
+    id: str
+    label: str
+    items: Sequence[Mapping[str, Any]]
+
+    @property
+    def title(self) -> str:
+        said = str(self.items[0]["metadata"].get("description") or "").split()
+        words = " ".join(said)
+        return words if len(words) <= _TITLE else f"{words[:_TITLE]}..."
+
+    @property
+    def updated_at(self) -> str:
+        moment = max(_changed(item) for item in self.items) / 1000
+        return datetime.fromtimestamp(moment, UTC).isoformat()
+
+
+#: The one connection of each open session with its loop, by the owner and the session.
+Holders = dict[tuple[str, str], tuple[Holder, asyncio.AbstractEventLoop]]
+
+
+async def _ask_to_let_go(
+    held: tuple[Holder, asyncio.AbstractEventLoop], session_id: str
+) -> None:
+    """Each listener has a loop of its own, and a connection ends in its own one."""
+    holder, loop = held
+    if loop is asyncio.get_running_loop():
+        await holder.let_go(session_id)
+    elif loop.is_running():
+        asked = asyncio.run_coroutine_threadsafe(holder.let_go(session_id), loop)
+        await asyncio.wrap_future(asked)
+
+
+def _changed(item: Mapping[str, Any]) -> int:
+    return int(item.get("updated_at_ms") or 0)
+
+
+def _began(item: Mapping[str, Any]) -> int:
+    return int(item.get("created_at_ms") or _changed(item))
+
+
+def _sessions(items: Sequence[Mapping[str, Any]]) -> list[Stored]:
+    """The items by session; in each the first turn first, and the newest session first."""
+    held: dict[str, list[Mapping[str, Any]]] = {}
+    for item in items:
+        name = item["metadata"].get(SESSION_KEY)
+        if name:
+            held.setdefault(str(name), []).append(item)
+    found = []
+    for name, turns in held.items():
+        turns.sort(key=_began)
+        found.append(Stored(name, str(turns[-1]["metadata"][FOLDER_KEY]), turns))
+    return sorted(found, key=lambda one: one.updated_at, reverse=True)
+
+
+class FolderSessions:
+    """Lists, loads and deletes the sessions of the caller, and knows who holds one."""
+
+    def __init__(self, authority: Any, holders: Holders | None = None) -> None:
+        """``holders`` is one table for all listeners of the process."""
+        self._authority = authority
+        self._holders: Holders = {} if holders is None else holders
+
+    def _owner(self, session: Any) -> str:
+        return str(self._authority._owner_ref(session))
+
+    def _pages(self, session: Any, match: Mapping[str, str]) -> Iterator[Any]:
+        works = self._authority._engine()[1].work_items
+        cursor = None
+        for _ in range(_MAX_PAGES):
+            page = works.list(
+                tenant=session.tenant,
+                kind="orchestrator_task",
+                metadata_match={"a2a_owner_ref": self._owner(session), **match},
+                cursor=cursor,
+                limit=_PAGE,
+            )
+            yield from page["items"]
+            cursor = page.get("next_cursor")
+            if cursor is None:
+                return
+
+    def _owned(self, session: Any, match: Mapping[str, str]) -> list[Mapping[str, Any]]:
+        """The items that the engine found, checked once more against their owner."""
+        owner = self._owner(session)
+        found = list(self._pages(session, match))
+        return [item for item in found if self._authority._owned(item, owner)]
+
+    async def listed(self, session: Any, folder: str | None) -> list[Stored]:
+        """The newest sessions of the caller, of one folder when it is named."""
+        match = {"host_transport_protocol": "acp"}
+        if folder is not None:
+            match[FOLDER_KEY] = folder
+        items = await asyncio.to_thread(self._owned, session, match)
+        return _sessions(items)[:_SHOWN]
+
+    async def stored(self, session: Any, session_id: str) -> Stored:
+        items = await asyncio.to_thread(self._owned, session, {SESSION_KEY: session_id})
+        for one in _sessions(items):
+            return one
+        raise SessionUnknown(session_id)
+
+    async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
+        """The newest turns that fit in ``most`` bytes, and how many are left out."""
+        told: list[Turn] = []
+        for item in reversed(stored.items):
+            asked = str(item["metadata"].get("description") or "")
+            turn = asked, await self._answer(item)
+            most -= sum(len(text.encode()) for text in turn)
+            if most < 0:
+                break
+            told.append(turn)
+        return told[::-1], len(stored.items) - len(told)
+
+    async def _answer(self, item: Mapping[str, Any]) -> str:
+        name = str(item["work_item_id"]).removeprefix(RUN_ITEM)
+        task = await self._authority.get(name)
+        parts = [part for one in (task and task.artifacts) or () for part in one.parts]
+        return "\n".join(part.text for part in parts if part.text)
+
+    async def effects(self, stored: Stored) -> list[dict[str, str]]:
+        """What became of each effect of the last turn (ARBORA-ACP-R001.11.6)."""
+        from arbora.work_items import run_id_of
+
+        last = stored.items[-1]
+        engine = self._authority._engine()[0]
+        rows, _reader = await asyncio.to_thread(
+            read_run_records,
+            engine,
+            last,
+            f"e.event_type = '{EFFECT_KIND}'",
+            "e.payload AS payload LIMIT $limit",
+            {"run_id": run_id_of(last), "limit": _MAX_EFFECTS},
+        )
+        if rows is None:
+            raise RuntimeError("the engine has no answer about the effects of a run")
+        return states_of(str(row["payload"]) for row in rows)
+
+    async def delete(self, session: Any, session_id: str) -> None:
+        """Take the session and its folder label off every run of it."""
+        from arbora.work_items import cas_work_item_metadata
+
+        stored = await self.stored(session, session_id)
+        engine = self._authority._engine()[1]
+        for item in stored.items:
+            gone = (SESSION_KEY, FOLDER_KEY)
+            left = {k: v for k, v in item["metadata"].items() if k not in gone}
+            if not await asyncio.to_thread(
+                cas_work_item_metadata, engine, item, metadata=left
+            ):
+                raise RuntimeError("the session changed while it was deleted")
+
+    async def hold(
+        self, session: Any, session_id: str, holder: Holder, *, take: bool
+    ) -> None:
+        """Make ``holder`` the one connection of the session (ARBORA-ACP-R001.11.6)."""
+        key = self._owner(session), session_id
+        before = self._holders.get(key)
+        if before is not None and before[0] is not holder:
+            if not take:
+                raise SessionElsewhere(session_id)
+            await _ask_to_let_go(before, session_id)
+            if self._holders.get(key) not in (None, before):
+                raise SessionElsewhere(session_id)
+        self._holders[key] = holder, asyncio.get_running_loop()
+
+    def let_go(self, session_id: str, holder: Holder) -> None:
+        """Free a session; a caller whose rights have ended can still do this."""
+        for key, held in tuple(self._holders.items()):
+            if key[1] == session_id and held[0] is holder:
+                del self._holders[key]
+
+
+@dataclass(frozen=True)
+class CallerSessions:
+    """The sessions of the person behind one connection, with their rights of now."""
+
+    sessions: FolderSessions
+    caller: Callable[[], Any]
+
+    async def listed(self, folder: str | None) -> list[Stored]:
+        with use_session(session := self.caller()):
+            return await self.sessions.listed(session, folder)
+
+    async def stored(self, session_id: str) -> Stored:
+        with use_session(session := self.caller()):
+            return await self.sessions.stored(session, session_id)
+
+    async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
+        with use_session(self.caller()):
+            return await self.sessions.turns(stored, most)
+
+    async def effects(self, stored: Stored) -> list[dict[str, str]]:
+        with use_session(self.caller()):
+            return await self.sessions.effects(stored)
+
+    async def delete(self, session_id: str) -> None:
+        with use_session(session := self.caller()):
+            await self.sessions.delete(session, session_id)
+
+    async def hold(self, session_id: str, holder: Holder, *, take: bool) -> None:
+        await self.sessions.hold(self.caller(), session_id, holder, take=take)
+
+    def let_go(self, session_id: str, holder: Holder) -> None:
+        self.sessions.let_go(session_id, holder)
