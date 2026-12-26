@@ -8,9 +8,13 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T002 [US1] ARBORA-ACP-R001.3 Define the frozen coding-session request, grant and admitted types in `arbora/acp/coding_session.py`.
 - [x] T003 [US1] ARBORA-ACP-R001.4 Add `decide_effect` with the workspace trust and permission rules.
 - [ ] T004 [US1] ARBORA-ACP-R001.6 Add `PERMISSION_DENIED` and return every typed reason as ACP error -32001 before any forwarded request.
-- [ ] T005 [US1] ARBORA-ACP-R001.5 Add `_EffectTransport` so the effect path reaches the session policy.
+- [ ] T005 [US1] ARBORA-ACP-R001.5 Add `ClientTransport` so the effect path reaches the session policy.
 - [ ] T006 [US1] ARBORA-ACP-R001.7 Emit one trace record per admission and capability request.
 - [ ] T007 [US1] ARBORA-ACP-R001.8 Prove the coding session over the registered route with a fake connected client.
 - [x] T008 [US2] ARBORA-ACP-R001.9.1 Project admitted AU runs through the ACP SDK over stdio.
 - [x] T009 [US2] ARBORA-ACP-R001.9.2 Mount the authenticated, bounded HTTP/SSE profile on the gateway.
 - [x] T010 [US3] ARBORA-ACP-R001.9.3 Project the governed central final answer through `agents.run`.
+- [x] T011 [US2] ARBORA-ACP-R001.10.1 One question for one effect.
+- [x] T012 [US2] ARBORA-ACP-R001.10.2 A model gets the tools that the client can serve.
+- [x] T013 [US2] ARBORA-ACP-R001.10.3 A person sees each step of a run.
+- [x] T014 [US2] ARBORA-ACP-R001.10.4 Each limit of a coding session is a setting.
