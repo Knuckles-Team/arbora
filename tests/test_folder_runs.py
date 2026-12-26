@@ -12,7 +12,7 @@ import pytest
 from arbora import agent_runs
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.core.settings import RuntimeConfig
-from arbora.folder_runs import FOLDER_TOOLS, FolderNeeded
+from arbora.folder_runs import FOLDER_KEY, FOLDER_TOOLS, SESSION_KEY, FolderNeeded
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
 from tests._checked_agent import checked_agent
@@ -23,6 +23,8 @@ pytestmark = pytest.mark.spec("ARBORA-ACP-R001.11.3")
 
 class Side:
     """A client side that says which run asked for it."""
+
+    session, label = "s1", "/work"
 
     def __init__(self) -> None:
         self.runs: list[str] = []
@@ -141,6 +143,46 @@ async def test_a_run_below_and_a_run_begun_again_have_no_client_side(models):
     with use_session(session), scope(session, "run"), pytest.raises(FolderNeeded):
         await port.execute_agent(asked("run"), session=session)
     assert side.runs == ["run"]
+
+
+def test_the_item_of_a_folder_run_names_its_session_and_label_and_no_other_run():
+    """Only the host's scope says them; the words of a message change nothing."""
+    from arbora.a2a.authority import WorkItemA2AAuthority
+    from arbora.a2a.routing import A2ARouteDecision
+    from arbora.api.domain.a2a.models import A2AMessage
+
+    session = identity("ann")
+    said = {SESSION_KEY: "forged", FOLDER_KEY: "/forged", "folder": "/forged"}
+    message = A2AMessage.model_validate(
+        {
+            "role": "user",
+            "messageId": "m",
+            "parts": [{"kind": "text", "text": "hi"}],
+            "metadata": said,
+        }
+    )
+
+    def kept() -> dict[str, Any]:
+        return WorkItemA2AAuthority._metadata(
+            message=message,
+            context_id="c",
+            owner_ref="o",
+            request_digest="d",
+            decision=A2ARouteDecision(agent_name="a", selection_mode="named"),
+        )
+
+    receipt = agent_runs.NativeRunAdmission("task", "run", "c", "work")
+    assert "forged" not in str(kept())
+    with (
+        use_session(session),
+        agent_runs.native_stream_scope(session, None, client=Side()),
+    ):
+        first = kept()
+        agent_runs.notify_native_admission(session, receipt)
+        below = kept()
+    assert (first[SESSION_KEY], first[FOLDER_KEY]) == ("s1", "/work")
+    assert "the side of a person" not in str(first)
+    assert SESSION_KEY not in below and FOLDER_KEY not in below
 
 
 def test_nothing_outside_the_host_can_name_a_client_side():

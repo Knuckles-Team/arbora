@@ -9,7 +9,19 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-__all__ = ["FOLDER_TOOLS", "ClientSide", "FolderNeeded", "folder_plan"]
+__all__ = [
+    "FOLDER_KEY",
+    "FOLDER_TOOLS",
+    "SESSION_KEY",
+    "ClientSide",
+    "FolderNeeded",
+    "folder_metadata",
+    "folder_plan",
+]
+
+#: Where the durable item of a folder run keeps its session and its folder label. The
+#: label is a path of a person: only the owner of the session reads it.
+SESSION_KEY, FOLDER_KEY = "a2a_folder_session", "a2a_folder_label"
 
 #: The tools of a folder run. The client does each step; arbora has none of them itself.
 FOLDER_TOOLS = (
@@ -34,9 +46,20 @@ class FolderNeeded(RuntimeError):
 class ClientSide(Protocol):
     """What the host of a folder run binds to it."""
 
+    #: The session of the person, and the folder as the person's machine names it.
+    session: str
+    label: str
+
     def bound(self, request: Any, plan: Any) -> Any:
         """``plan`` with the tools that the client serves, and no tool of arbora."""
         ...
+
+
+def folder_metadata(client: ClientSide | None) -> dict[str, str]:
+    """What the durable item of a folder run says about it; never the client itself."""
+    if client is None:
+        return {}
+    return {SESSION_KEY: client.session, FOLDER_KEY: client.label}
 
 
 def folder_plan(request: Any, plan: Any, client: ClientSide | None) -> Any:

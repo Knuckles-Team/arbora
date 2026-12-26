@@ -49,7 +49,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import current_tool_work, waited_time
 from arbora.core.tree_budget import ModelPrice
 from arbora.core.trust_store import trusted_certificates
-from arbora.folder_runs import ClientSide, folder_plan
+from arbora.folder_runs import ClientSide, folder_metadata, folder_plan
 from arbora.graph_runs import admitted_plan, asker_of, follows_plan, with_missing
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.run_limits import NO_LIMITS, bind_run_limits
@@ -217,6 +217,18 @@ def native_stream_protocol() -> str | None:
     """Trusted transport provenance, never parsed from caller message metadata."""
     scope = _NATIVE_STREAM.get()
     return scope.protocol if scope is not None and scope.active else None
+
+
+def native_folder() -> dict[str, str]:
+    """The session and the folder label of the run that is being admitted.
+
+    Only the host's scope says them, never a message, and only for the watched run itself:
+    a run that is admitted below it says nothing.
+    """
+    scope = _NATIVE_STREAM.get()
+    if scope is None or not scope.active or scope.admission is not None:
+        return {}
+    return folder_metadata(scope.client)
 
 
 def _validate_admission_identity(receipt: NativeRunAdmission) -> None:
