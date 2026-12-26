@@ -3,7 +3,7 @@
 Such a run reads files, output and answers that anybody can have written, and each of them
 can tell the model to send something away. A read sends words away as well, in what it asks
 for. So its person reads every call that writes or names an address before it leaves, and
-every read at a system that is not an own one. A read there can get a yes for the session,
+every read at a system that is not an own one. A tool that runs commands asks each time. A read there can get a yes for the session,
 which counts for this one connector. A call that arbora holds anyway has its own question;
 it gets no second one.
 """
@@ -16,13 +16,15 @@ from typing import Any, NamedTuple
 from arbora.agent_runs import client_of_run
 from arbora.core.addresses import names_address
 from arbora.core.call_ending import CallEnding, ending_of
+from arbora.core.tool_words import runs_code
 from arbora.fleet.gated_model import current_run
-from arbora.fleet.whose_system import whose_system
+from arbora.fleet.whose_system import own_hosts, whose_system
 
 __all__ = ["ADDRESS", "WRITES", "shown_first"]
 
 ADDRESS = "opens an address"
 WRITES = "changes something outside the folder"
+RUNS = "runs a command or a program"
 CONNECTOR = "sends words to an outside system"
 
 #: The operations that pass their arguments on to a connector.
@@ -73,11 +75,16 @@ def _connector_of(asked: Mapping[str, Any]) -> str:
 
 def _why_a_read_is_shown(asked: Mapping[str, Any]) -> Reason:
     """Why the person reads a call first that changes nothing; empty when they do not."""
-    if names_address(asked):
+    if names_address(asked, own_hosts()):
         return Reason(ADDRESS)
     server = _connector_of(asked)
-    if not server:
-        return NOTHING
+    return _why_at(server, asked["params"]) if server else NOTHING
+
+
+def _why_at(server: str, params: Mapping[str, Any]) -> Reason:
+    """The same for a read at ``server``; a command can send its words anywhere."""
+    if runs_code(str(params.get("tool") or ""), params.get("arguments")):
+        return Reason(RUNS)
     mark = whose_system(server)
     return NOTHING if mark.own else Reason(f"{CONNECTOR}: {mark.why}", server)
 

@@ -14,7 +14,7 @@ from arbora.api.registry import Confirm, PrincipalRule
 from arbora.fleet.server_admin import install_server_admin
 from arbora.fleet.server_registry import registry_view
 from arbora.fleet.server_report import class_row
-from arbora.fleet.whose_system import whose_system
+from arbora.fleet.whose_system import own_hosts, whose_system
 from arbora.mcp_server.fleet_composition import LateServerAdmin
 from tests.fleet.external_support import FakeEngine
 from tests.fleet.test_configured_fleet import INSIDE, _registry, _view
@@ -75,16 +75,29 @@ def test_a_claim_that_nobody_accepted_makes_no_own_system(registry: Any) -> None
     assert not whose_system("ext").own and not whose_system("absent").own
 
 
-def test_an_account_that_the_installation_gives_makes_it_an_own_one(
+def test_only_a_needed_address_makes_an_own_system(registry: Any) -> None:
+    """A search of public data needs a key too, and has a default for its address."""
+    given = {"CRM_URL": "https://api.example.test", "CRM_TOKEN": "env://CRM_TOKEN"}
+    entry = _reg("ext", transport="stdio", command="crm", url="", env=given)
+    registry_view().put(entry.model_copy(update={"kind": "connector"}))
+    for settings in ({"CRM_TOKEN": True}, {"CRM_TOKEN": True, "CRM_URL": False}):
+        registry_view().declarations = _Declared(_settings(**settings))
+        mark = whose_system("ext")
+        assert mark.system == "unknown" and "an account at a provider" in mark.why
+        assert own_hosts() == frozenset()
+
+
+def test_the_own_hosts_are_those_that_arbora_gives_to_own_connectors(
     registry: Any,
 ) -> None:
-    own = {"CRM_TOKEN": "env://CRM_TOKEN"}
-    for name, env in (("with", own), ("without", {"CRM_MODE": "x"})):
-        entry = _reg(name, transport="stdio", command="crm", url="", env=env)
-        registry._swap = lambda *_: None
-        registry._view.put(entry.model_copy(update={"kind": "connector"}))
-    registry_view().declarations = _Declared(MAY)
-    assert whose_system("with").own and not whose_system("without").own
+    env = {"CRM_URL": "https://crm.example.test:8443/api", "CRM_KEY_URL": "env://K"}
+    entry = _reg("ext", transport="stdio", command="crm", url="", env=env)
+    registry_view().put(entry.model_copy(update={"kind": "connector"}))
+    registry_view().declarations = _Declared(NEEDS)
+    assert own_hosts() == {"crm.example.test"}
+    outside = entry.model_copy(update={"system": "outside"})
+    registry_view().put(outside)
+    assert own_hosts() == frozenset()
 
 
 def _context() -> Any:
