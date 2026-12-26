@@ -741,7 +741,7 @@ async def test_calls_during_restart_fail_fast_with_typed_error():
     connector = GenerationConnector([DeadPipeSession(), "hang"])
     runtime = ChildRuntime(
         "limbo",
-        {"max_concurrency": 2, "queue_timeout": 0.05},
+        {"max_concurrency": 2, "queue_timeout": 0.05, "timeout": 0.5},
         connect=connector,
         restart_backoff_base=0.01,
         restart_backoff_cap=0.02,
@@ -828,6 +828,7 @@ async def test_a_failed_child_is_tried_again_with_one_new_budget():
     assert (runtime.state, runtime.retry()) == ("closed", False)
 
 
+@pytest.mark.spec("ARBORA-FLEET-R091.2")
 async def test_zero_max_restarts_disables_auto_restart():
     connector = GenerationConnector([DeadPipeSession(), EchoSession()])
     runtime = ChildRuntime(
@@ -843,9 +844,11 @@ async def test_zero_max_restarts_disables_auto_restart():
     # immediately (no reconnect attempt); ChildRuntime.call_tool's one retry
     # then hits that failed state and surfaces the typed unavailable error,
     # not the raw transport exception.
+    # It is refused at once: nobody waits for a child that does not come back.
     with pytest.raises(MCPChildUnavailableError) as exc:
-        await runtime.call_tool("t", {})
+        await asyncio.wait_for(runtime.call_tool("t", {}), 5)
     assert exc.value.state == "failed"
+    assert "fleet.server.enable" in str(exc.value)
 
     assert runtime.state == "failed"
     assert connector.connects == 1  # never reconnected

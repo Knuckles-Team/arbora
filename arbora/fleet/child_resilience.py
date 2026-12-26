@@ -534,6 +534,8 @@ class ChildRuntime:
         self.restart_count = 0
         self._restart_times: deque[float] = deque()
         self._ready = asyncio.Event()
+        #: Set while no restart is going to bring the child back.
+        self._over = asyncio.Event()
         self._stop_generation: asyncio.Event | None = None
         self._supervisor: asyncio.Task | None = None
         # Recycle this generation before its bearer expires (None = never): a
@@ -788,6 +790,26 @@ class ChildRuntime:
         if target != self.state:
             logger.info("Child server '%s': %s -> %s", self.name, self.state, target)
         self.state = target
+        self._note_end()
+
+    def _note_end(self) -> None:
+        if self.state in (ChildState.FAILED, ChildState.CLOSED):
+            self._over.set()
+        else:
+            self._over.clear()
+
+    async def _await_recovery(self) -> None:
+        """Wait a bounded time for the next generation, and not at all for a failed child."""
+        ends = [asyncio.ensure_future(one.wait()) for one in (self._ready, self._over)]
+        try:
+            await asyncio.wait(
+                ends,
+                timeout=min(self.connect_timeout, _RECOVERY_WAIT),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            for end in ends:
+                end.cancel()
 
     async def _notify_generation(self, tools: list[Any]) -> None:
         """Refresh owner metadata after a successful non-initial generation.
@@ -844,11 +866,7 @@ class ChildRuntime:
             return False
         generation = self._generation
         self.request_restart(reason=reason)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(
-                self._ready.wait(),
-                timeout=min(self.connect_timeout, _RECOVERY_WAIT),
-            )
+        await self._await_recovery()
         return self._ready.is_set() and self._generation != generation
 
     def retry(self) -> bool:
@@ -1030,10 +1048,7 @@ class ChildRuntime:
         if (time.monotonic() - self._generation_started_at) < self.session_max_age:
             return
         self.request_recycle()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(
-                self._ready.wait(), timeout=min(self.connect_timeout, _RECOVERY_WAIT)
-            )
+        await self._await_recovery()
 
     async def call_tool(
         self,
@@ -1089,11 +1104,7 @@ class ChildRuntime:
         self.request_restart(reason="transient_child_death")
         if not retry_on_transient or attempt != 0:
             return False
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(
-                self._ready.wait(),
-                timeout=min(self.connect_timeout, _RECOVERY_WAIT),
-            )
+        await self._await_recovery()
         return True
 
     async def call_request(
@@ -1141,11 +1152,7 @@ class ChildRuntime:
                     and is_transient_child_death(exc)
                 ):
                     self.request_restart(reason="transient_child_death")
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(
-                            self._ready.wait(),
-                            timeout=min(self.connect_timeout, _RECOVERY_WAIT),
-                        )
+                    await self._await_recovery()
                     attempt += 1
                     continue
                 raise

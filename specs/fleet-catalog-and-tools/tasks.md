@@ -589,6 +589,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T290 [US1] ARBORA-FLEET-R024.20 The scale authority execution record is an explicit state machine. Size: S, 1 PR, 2 hours.
 - [x] T291 [US1] ARBORA-FLEET-R090 The fleet serves each connector's classes and capabilities
 - [ ] T292 [US1] ARBORA-FLEET-R091 A multiplexer child connection is an explicit state machine. Size: M, 1 PR, 3 hours.
+- [x] T9740 [US1] ARBORA-FLEET-R091.2 Refuse a call at once when its connector does not come back. Size: S, 1 PR, 1 hour.
+  - Files: `arbora/fleet/child_resilience.py`.
 - [ ] T293 [US1] ARBORA-FLEET-R091.1 The child transport circuit breaker is an explicit state machine. Size: S, 1 PR, 2 hours.
 - [x] T282 [US1] ARBORA-FLEET-R085.2 The sandbox fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.
 - [x] T294 [US1] ARBORA-FLEET-R092 Every ecosystem capability runs correctly on the first try from a small model (rollup). Size: S, 1 PR, 2 hours.
