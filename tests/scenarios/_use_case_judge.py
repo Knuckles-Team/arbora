@@ -83,6 +83,8 @@ class Asked:
     agents: list[dict[str, Any]] | None = None
     #: How many calls the run made that only leads such a case.
     lead_calls: int = 0
+    #: Who arbora chose for the request, and why, as the record of the run says it.
+    choice: dict[str, Any] | None = None
 
 
 @dataclass(slots=True)
@@ -741,7 +743,7 @@ def judge(
 
 
 def _judge_agents(ran: Ran, found: Judged) -> None:
-    """Each step of a case that was started by its name is done by its own agent."""
+    """Each step of a case that ran as a graph is done by its own agent."""
     for _, asked in ran.done:
         if asked.agents is not None:
             found.failures += agents_missing(ran.case, asked.agents, asked.lead_calls)

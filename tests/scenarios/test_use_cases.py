@@ -107,7 +107,11 @@ _ROUNDS = int(os.environ.get("USE_CASE_ROUNDS", "1"))
 _BARE = os.environ.get("USE_CASE_BARE") == "1"
 #: ``1`` starts each case by its name, so that its agents do its steps.
 _NAMED = os.environ.get("USE_CASE_BY_NAME") == "1"
-_WHOLE = _BARE or _NAMED
+#: ``1`` starts each case by its question alone; the engine has to find its workflow.
+_FOUND = os.environ.get("USE_CASE_BY_QUESTION") == "1"
+#: Whether each case has to run as the graph of its agents.
+_LED = _NAMED or _FOUND
+_WHOLE = _BARE or _LED
 _split = split_by(_WHOLE)
 #: Whether the model of an installation answers, and not the steered one.
 _FREE = bool(os.environ.get("USE_CASE_MODELS"))
@@ -190,6 +194,12 @@ class _Person:
         asked = {"id": f"usecase/{case.id}", "inputs": inputs_of(case, own)}
         params = {"message": message, "blocking": False, "workflow": asked}
         return dict(self._keyed(self.asks, "agents.run", params)["value"])
+
+    def start_led(self, part: Part, text: str, own: str) -> dict[str, Any]:
+        """Start the graph of a case: by its question alone, or by its name."""
+        if _FOUND:
+            return self.start(part, text, None)
+        return self.start_named(part.case, text, own)
 
     def child(self, run: str) -> dict[str, Any] | None:
         """The record of the run of one step; ``None`` when the step never started."""
@@ -346,14 +356,15 @@ def _turn(
 def _led_turn(
     person: _Person, part: Part, text: str, held: Asked, room: Courtesy, way: _Way
 ) -> None:
-    """The case started by its name, to its end; its agents wait for the answers."""
+    """The graph of a case, to its end; its agents wait for the answers."""
     began = time.time()
     with room.turn():
-        task = person.start_named(part.case, text, way.own)
+        task = person.start_led(part, text, way.own)
         held.tasks.append(task["id"])
         held.began.append(began)
         first = _first_state(person, task["id"], held.again)
-        steps = [step for step in first["graph"]["steps"] if step["run_id"]]
+        held.choice = first["choice"]
+        steps = _led_steps(first)
         runs = [step["run_id"] for step in steps]
         state = _answered_until_its_end(person, task["id"], runs, room, held, way)
     failed = state["state"] == "failed"
@@ -370,6 +381,12 @@ def _led_turn(
         row["parent_step"] = (child["parent"] or {}).get("task_id")
         held.agents.append(row)
         held.calls += _since(began, person.calls(step["run_id"], step["run_id"]))
+
+
+def _led_steps(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The steps that agents do; none when the question got no graph."""
+    graph = state["graph"] or {"steps": []}
+    return [step for step in graph["steps"] if step["run_id"]]
 
 
 def _first_state(person: _Person, task: str, again: list[str]) -> dict[str, Any]:
@@ -447,13 +464,25 @@ def _its_steps(part: Part, before: list[str]) -> str:
     return f"Your part now: {'; '.join(step.label for step in part.steps)}."
 
 
+def _mark(case: UsecaseCase) -> str:
+    """How the steered model knows the case; a question must not tell its name."""
+    return f"c{_CASES.index(case)}" if _FOUND else case.id
+
+
+def _marked(orders: dict[str, Any]) -> dict[str, Any]:
+    """The orders of the steered model under the marks of the cases."""
+    marks = {case.id: _mark(case) for case in _CASES}
+    split = ((*key.partition("/"), calls) for key, calls in orders.items())
+    return {f"{marks[case]}/{rest}": calls for case, _, rest, calls in split}
+
+
 def _spoken(part: Part, own: str, number: int, before: list[str]) -> str:
     """What the person says: the question, their own words and what is known by now."""
     case = part.case
     said = [case.question, own, _its_steps(part, before)]
     if before:
         said.append("What is known by now:\n" + "\n".join(before))
-    said.append(f"({PART}{case.id}/{number})")
+    said.append(f"({PART}{_mark(case)}/{number})")
     return "\n\n".join(filter(None, said))
 
 
@@ -492,6 +521,7 @@ class _Round:
             "began": self._began,
             "question_only": _WHOLE,
             "by_name": _NAMED,
+            "by_question": _FOUND,
             "effect_marks": os.environ.get("USE_CASE_MARKS", "of the packs"),
             # With the seed and the time, anybody can make the values again.
             "seed": self._systems.seed,
@@ -522,8 +552,8 @@ class _Round:
     def _work(
         self, part: Part, text: str, context: Any, way: _Way
     ) -> tuple[Asked, Any]:
-        """One part of a case, by its name or by its question."""
-        if _NAMED:
+        """One part of a case, as the graph of its agents or by one of them."""
+        if _LED:
             return _work_named(self._person, part, text, self._room, way), None
         return _work(self._person, part, text, context, self._room, way.decider)
 
@@ -600,8 +630,8 @@ def _room(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module", autouse=True)
 def named() -> Iterator[None]:
-    """The catalogue in the arbora under test, when the cases are started by name."""
-    with bundled(_CASES) if _NAMED else nullcontext():
+    """The catalogue in the arbora under test, when its graphs have to run."""
+    with bundled(_CASES) if _LED else nullcontext():
         yield
 
 
@@ -621,7 +651,7 @@ def rounds(named: None, tmp_path_factory: pytest.TempPathFactory) -> Iterator[_R
         (room / "seed").write_text(seed)
         systems = Systems(seed)
         sources.fill(room, systems)
-        orders.write_text(json.dumps(ordered(_CASES, systems, _PACKS)))
+        orders.write_text(json.dumps(_marked(ordered(_CASES, systems, _PACKS))))
         return systems
 
     def before_serve(setup: dict[str, Any]) -> None:

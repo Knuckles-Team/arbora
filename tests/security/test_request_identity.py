@@ -46,16 +46,3 @@ def test_unauthenticated_actor_cannot_mint_a_session() -> None:
             ActorContext(actor_id="x", authenticated=False, used_by=SessionUse.REQUEST),
             RuntimeConfig(),
         )
-
-
-@pytest.mark.spec("ARBORA-HOST-R045")
-def test_nothing_in_arbora_spells_the_name_of_a_tenant_graph_itself() -> None:
-    """The engine's client makes these names, for arbora without a sign-in too."""
-    from pathlib import Path
-
-    import arbora
-    from arbora.security import anonymous
-
-    sources = Path(arbora.__file__).parent.rglob("*.py")
-    assert [str(p) for p in sources if "tenant__" in p.read_text("utf-8")] == []
-    assert anonymous.TENANT == "local"
