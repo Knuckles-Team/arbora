@@ -1,4 +1,8 @@
-"""A pause is the run's durable record: it survives restarts and ends with the run (ARBORA-CAPACITY-R756)."""
+"""A pause is the run's durable record: it survives restarts and ends with the run (ARBORA-CAPACITY-R756).
+
+The sessions here are stand-ins and no engine judges them: these tests prove the sequence and
+no right. The rights are proven in ``tests/scenarios/test_agent_graph_real_boot.py``.
+"""
 
 from __future__ import annotations
 

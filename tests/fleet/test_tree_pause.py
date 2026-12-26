@@ -1,4 +1,8 @@
-"""A pause of a run holds everything below it (ARBORA-CAPACITY-R756.1)."""
+"""A pause of a run holds everything below it (ARBORA-CAPACITY-R756.1).
+
+The sessions here are stand-ins and no engine judges them: these tests prove the sequence and
+no right. The rights are proven in ``tests/scenarios/test_agent_graph_real_boot.py``.
+"""
 
 from __future__ import annotations
 

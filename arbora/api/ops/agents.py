@@ -11,7 +11,11 @@ from typing import Any, Literal
 from pydantic import Field, field_validator
 
 from arbora.api.contracts.provisioning_capacity import ProvisionRequest
-from arbora.api.contracts.running_agents import RunControlParams, RunControlResult
+from arbora.api.contracts.running_agents import (
+    WHERE_THE_RUN_ID_STANDS,
+    RunControlParams,
+    RunControlResult,
+)
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision
 from arbora.api.invoke.certification_gate import MAX_RUN_SKILLS, SkillRef
 from arbora.api.ops._common import Params, bound_service
@@ -83,6 +87,12 @@ class AgentRunParams(Params):
 
 class TaskRefParams(Params):
     task_id: str = Field(min_length=1, max_length=80)
+
+
+class TaskCancelParams(Params):
+    task_id: str = Field(
+        min_length=1, max_length=80, description=WHERE_THE_RUN_ID_STANDS
+    )
 
 
 class TaskListParams(Params):
@@ -888,7 +898,7 @@ def operations() -> tuple[OpSpec, ...]:
             verb=Verb.ACT,
             summary="Cancel an owned agent task",
             examples=("cancel this agent task",),
-            params=TaskRefParams,
+            params=TaskCancelParams,
             result=AgentResult,
             binding=handler,
             scopes=frozenset({OWN_WORK_SCOPE}),

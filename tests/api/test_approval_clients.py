@@ -351,7 +351,7 @@ NOTHING_PERSONAL_INSIDE = {
     "eg.coordination.Participant": "add_member complete_derivation put put_scope set_observation",
     "eg.coordination.SkillTelemetry": "ingest measures peers rank traces_by_eval",
     "eg.coordination.Usage": "append put_price read",
-    "eg.coordination.WorkflowRegistry": "read register",
+    "eg.coordination.WorkflowRegistry": "read register timetable",
     "eg.graph.DomainPack": "preview run",
     "eg.graph.PolicyEvolution": "commit_capture commit_policy_evaluation commit_training_run get"
     " put_capability register_model_policy_version",

@@ -99,10 +99,20 @@ __all__ = [
 ]
 
 
+#: What an administrator needs to control the run of somebody else (ARBORA-CAPACITY-R756.6).
+WHERE_THE_RUN_ID_STANDS = (
+    "The id of the run. Its person finds it with capacity.agents.running or "
+    "agents.tasks.list. An administrator who controls the run of somebody else needs the "
+    "id from that person, or from the audit event of its start (agents.run, run_id)."
+)
+
+
 class RunControlParams(_Model):
     """Name one running agent by the run id the running-agents read lists."""
 
-    run_id: str = Field(min_length=1, max_length=256)
+    run_id: str = Field(
+        min_length=1, max_length=256, description=WHERE_THE_RUN_ID_STANDS
+    )
 
 
 class RunControlResult(_Model):

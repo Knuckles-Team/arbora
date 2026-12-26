@@ -106,7 +106,9 @@ is still paused after a restart of arbora, and a resume goes on with the steps t
 
 An administrator (`ops:admin`) can stop, pause and resume the run of another person. They
 see only its state, and the run never works with their rights. So a paused run that no
-arbora process holds any more is resumed only by its own person.
+arbora process holds any more is resumed only by its own person. The administrator needs the
+id of the run. The person reads it in `capacity.agents.running` or `agents.tasks.list`, and
+the audit event of the start (`agents.run`) holds it as `run_id`.
 
 - A paused agent finishes the model request in flight, then waits before asking for its
   next model slot. It holds no slot while paused, so other runs use it.

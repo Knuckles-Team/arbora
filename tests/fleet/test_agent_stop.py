@@ -1,6 +1,9 @@
 """One act stops all agents, and a stop reaches a run in another process.
 
 ARBORA-OPS-R022.2.36 and ARBORA-CAPACITY-R756.5.
+
+The sessions here are stand-ins and no engine judges them: these tests prove the sequence and
+no right. The rights are proven in ``tests/scenarios/test_agent_graph_real_boot.py``.
 """
 
 from __future__ import annotations

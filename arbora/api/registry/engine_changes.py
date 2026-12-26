@@ -387,7 +387,7 @@ _BY_ARGUMENT: Mapping[str, EngineChange] = MappingProxyType(
         "WorkflowRegistry": _judged(
             "registers a workflow, or withdraws it from everybody",
             first_of(
-                inner("register read"),
+                inner("register read timetable"),
                 empty("op.registration.lifecycle", "withdrawn", "stale"),
             ),
         ),
