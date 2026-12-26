@@ -992,6 +992,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.PLAN_MISMATCH: _typed_reason,
         ArboraErrorCode.PLAN_STALE: _stale_details,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
+        ArboraErrorCode.CLIENT_SESSION_MISSING: _policy_details,
         ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,
         ArboraErrorCode.SELF_APPROVAL: _approval_details,
         ArboraErrorCode.PLAN_EXPIRED: _approval_details,

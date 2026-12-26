@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 __all__ = ["choice_of_agents", "workflow_refresh"]
@@ -26,6 +27,19 @@ def choice_of_agents(invocation: Any) -> Any:
         feature_schema=invocation.decision_feature_schema,
         principal=invocation.decision_principal,
         workflows=run_graphs_of(invocation),
+        propose=_split_of(invocation.services),
+    )
+
+
+def _split_of(services: Any) -> Any:
+    """Asks the model of this host for the parts of a question."""
+    from arbora.fleet.gated_model import model_resolver
+    from arbora.mcp_server.harness_ports import bound_service
+    from arbora.mcp_server.question_split import question_split
+
+    config = services.config
+    return question_split(
+        model_resolver(partial(bound_service, services), config), config
     )
 
 

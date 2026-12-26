@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from arbora.api.errors import ArboraErrorCode, _projected_details
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.agents import _with_client_session
 from arbora.security.people import sign_in_of
@@ -22,7 +23,12 @@ def test_run_record_shows_opening_session_id() -> None:
     assert message["metadata"]["k"] == "v"
     with pytest.raises(OperationRefused) as refused:
         _with_client_session(context(caller()), {})
+    # The caller reads which claim is missing and what works today.
     assert refused.value.code == "CLIENT_SESSION_MISSING"
+    code = ArboraErrorCode.CLIENT_SESSION_MISSING
+    told = _projected_details(code, refused.value.details)
+    assert "claim session_ref" in told["next_step"]
+    assert "a person has signed in" in told["next_step"]
     assert asyncio.iscoroutinefunction(
         __import__("arbora.api.ops.agents", fromlist=["x"]).handle_agent
     )

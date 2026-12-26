@@ -23,6 +23,8 @@ class ChoosingEngine:
     def __init__(self) -> None:
         self.workflows: dict[str, float] = {}
         self.agents: dict[str, float] = {}
+        #: Who takes a part of a split question, by the text of the part.
+        self.takes: dict[str, str] = {}
         self.fault: Exception | None = None
         self.asked: list[str] = []
 
@@ -33,7 +35,8 @@ class ChoosingEngine:
         asked = params["request"]
         [name] = {item["name"] for item in asked["params"]} - {"graph"}
         self.asked.append(name)
-        answer = self._workflow() if name == "workflow_query" else self._agent()
+        parts = _parts_of(asked)
+        answer = self._doers(parts) if parts else self._workflow()
         return {"records": [{**answer, "inputs": {"params": self._read(asked)}}]}
 
     def _read(self, asked: dict[str, Any]) -> list[dict[str, Any]]:
@@ -78,7 +81,27 @@ class ChoosingEngine:
             choice |= {"next_agent_id": other, "next_relevance_q32": _q32(less)}
         return {"answer": {"type": "task_plan", "value": {"agent_choices": [choice]}}}
 
-    def choice(self, workflows: Any = None) -> AgentChoice:
+    def _doers(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
+        return self._agent() if len(parts) == 1 else self._parts(parts)
+
+    def _found(self, parts: list[dict[str, Any]]) -> dict[str, str]:
+        asked = (part for part in parts if part.get("agent") is None)
+        return {part["id"]: self.takes.get(part["text"], "") for part in asked}
+
+    def _parts(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
+        """The engine names the parts without an agent first, then the tied ones."""
+        self.parts = parts
+        found = self._found(parts)
+        none = [name for name, agents in found.items() if not agents]
+        tied = [f"{name}: {to}" for name, to in found.items() if "," in to]
+        if none or tied:
+            code = "NO_AGENT_FOR_STEP" if none else "AGENT_TIE"
+            return _abstained(code, _named(none or tied))
+        return {
+            "answer": {"type": "task_plan", "value": {"agent_choices": _rows(found)}}
+        }
+
+    def choice(self, workflows: Any = None, propose: Any = None) -> AgentChoice:
         pin = {"component_id": "s", "kind": "feature_schema"}
         return AgentChoice(
             self.send,
@@ -89,7 +112,25 @@ class ChoosingEngine:
             },
             principal=lambda: "arbora-process",
             workflows=workflows,
+            propose=propose,
         )
+
+
+def _parts_of(asked: dict[str, Any]) -> list[dict[str, Any]]:
+    """The parts of a question for agents; none of one for workflows."""
+    values = {item["name"]: item["value"]["value"] for item in asked["params"]}
+    return list(values.get("agent_query", {}).get("parts", ()))
+
+
+def _rows(found: dict[str, str]) -> list[dict[str, Any]]:
+    row = {"relevance_q32": _q32(0.6), "words": ["one"]}
+    return [{"task_id": name, "agent_id": to, **row} for name, to in found.items()]
+
+
+def _named(parts: list[str]) -> str:
+    """The engine names 16 parts and counts the others."""
+    more = [f"and {len(parts) - 16} more"] if len(parts) > 16 else []
+    return "; ".join([*parts[:16], *more])
 
 
 def _abstained(code: str, detail: str) -> dict[str, Any]:

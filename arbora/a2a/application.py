@@ -50,9 +50,11 @@ _NO_TASK = (-32001, 404)
 _CONFIRM_HERE = "A plan is confirmed by a person on the page of arbora, never over A2A"
 #: What helps where another door would say how to send the plan back.
 _NOT_CONFIRMED = (
-    "Nothing has run, and nothing sent over A2A confirms it. Do it on the page of arbora. "
-    "The operator can name a program in which a person writes the messages in "
-    "AUTH_PERSON_CLIENTS, or give a service a standing authorization."
+    "Nothing has run, and nothing sent over A2A confirms it. A person with the right to do "
+    "this can do it on the page of arbora, after signing in. The operator can let a program "
+    "do it: one in which a person writes the messages by its client name in the setting "
+    "AUTH_PERSON_CLIENTS, a service by a row in standing_authorizations.json in the folder "
+    "of arbora's configuration."
 )
 #: How many refused fields one answer and one log line name.
 _MAX_NAMED_FIELDS = 16

@@ -66,7 +66,7 @@ def _unavailable_details(exc: BaseException) -> dict[str, Any]:
     when the task-plan schema is not in force, that this is why.
     """
     details: dict[str, Any] = {"reason": REASON_UNAVAILABLE}
-    cause = getattr(exc, "details", {}).get("cause")
+    cause = str(getattr(exc, "details", {}).get("cause"))
     if cause in _CAUSES:
         details |= {"cause": cause, **_CAUSES[cause]}
     return details

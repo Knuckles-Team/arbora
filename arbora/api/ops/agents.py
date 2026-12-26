@@ -210,7 +210,8 @@ class FollowedGraph(Params):
     """The graph that a run follows; each step with an agent is a run of its own."""
 
     workflow_id: str = Field(min_length=1, max_length=256)
-    steps: list[StepInGraph] = Field(max_length=64)
+    #: The room of the durable record bounds a graph, long before this number.
+    steps: list[StepInGraph] = Field(max_length=1_000)
 
 
 class ComparedWith(Params):
@@ -224,7 +225,7 @@ class ComparedWith(Params):
 class ChoiceMade(Params):
     """Who does a request, and why (ARBORA-A2A-R045.1)."""
 
-    way: Literal["name", "workflow", "agent", "assistant"]
+    way: Literal["name", "workflow", "parts", "agent", "assistant"]
     #: The workflow or the agent.
     id: str = Field(min_length=1, max_length=256)
     reason: str = Field(min_length=1, max_length=1024)
@@ -499,6 +500,17 @@ def client_session_id(caller: Any) -> str:
     return _mcp_session_id(mcp_request_ref()) or _provider_sign_in(caller)
 
 
+#: What a client of a provider reads whose token names no session (ARBORA-IDENTITY-R026.11).
+_NO_SESSION = MappingProxyType(
+    {
+        "reason": "token_names_no_session",
+        "next_step": "Nothing was started. The token has no claim session_ref, which names "
+        "a session. Arbora can not start agents for a service client yet. Start the agent "
+        "in a program that a person has signed in to. Other operations take this token.",
+    }
+)
+
+
 def _with_client_session(context: Any, message: Mapping[str, Any]) -> Mapping[str, Any]:
     """Attribute a run to the session that opened it (ARBORA-IDENTITY-R026.3)."""
     caller = context.caller
@@ -508,7 +520,7 @@ def _with_client_session(context: Any, message: Mapping[str, Any]) -> Mapping[st
     if not session_id:
         from arbora.api.invoke.pipeline import OperationRefused
 
-        raise OperationRefused("CLIENT_SESSION_MISSING")
+        raise OperationRefused("CLIENT_SESSION_MISSING", dict(_NO_SESSION))
     return {
         **message,
         "metadata": {

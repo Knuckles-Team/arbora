@@ -379,7 +379,7 @@ class IntentResolver:
         supplied: dict[str, Any],
     ) -> Resolution:
         """The winner's resolution, or the ranked candidates when none leads."""
-        unclear = _unclear(winner, ranked, self._margin)
+        unclear = _unclear(winner, _able(verb, ranked, supplied), self._margin)
         if unclear is not None:
             return unclear
         selected = winner.descriptor
@@ -415,6 +415,24 @@ class IntentResolver:
         return self.resolve(
             verb, intent, descriptors, scope_ref=scope_ref, params=params
         )
+
+
+def _able(
+    verb: str, ranked: Sequence[Candidate], supplied: Mapping[str, Any]
+) -> Sequence[Candidate]:
+    """The candidates that the question can run as it is; all of them when none can.
+
+    One that lacks a required parameter can not win `ask` (ARBORA-FLEET-R014.1), so it
+    does not make the choice unclear either.
+    """
+    if verb != "ask":
+        return ranked
+    able = [
+        candidate
+        for candidate in ranked
+        if not _missing_required(candidate.descriptor.params_schema, supplied)
+    ]
+    return able or ranked
 
 
 def _unclear(

@@ -6,6 +6,10 @@ asks in their own words, sees the plan, and starts exactly it.
 
 from __future__ import annotations
 
+import collections
+import json
+import threading
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -94,6 +98,69 @@ def test_a_plain_question_runs_the_graph_that_was_shown(tmp_path: Path) -> None:
         )
         hello = _asked(person, "Hello there!")
         assert (hello["choice"]["way"], hello["agent_id"]) == ("assistant", "arbora")
+
+
+_REVIEW = "Review the change set and report code quality"
+_JOBS = "Scout open job postings that fit my resume"
+_NOBODY = "Qwertz zyxwvu"
+
+
+class _Splits(tree._Model):
+    """Proposes three parts, and lets the two that wait for nobody go on only together."""
+
+    asked: collections.Counter[str] = collections.Counter()
+    may_go_on = threading.Event()
+    together = threading.Barrier(2)
+
+    def said(self, request: dict[str, Any]) -> dict[str, Any]:
+        offered = [tool["function"]["name"] for tool in request.get("tools") or ()]
+        if "final_result" in offered:
+            self.asked["split"] += 1
+            parts = [
+                {"id": "code", "text": _REVIEW},
+                {"id": "jobs", "text": _JOBS},
+                {"id": "both", "text": _NOBODY, "needs": ["code", "jobs"]},
+            ]
+            function = {
+                "name": "final_result",
+                "arguments": json.dumps({"parts": parts}),
+            }
+            made = {"id": "call-split", "type": "function", "function": function}
+            return {"role": "assistant", "content": None, "tool_calls": [made]}
+        told = json.dumps(request["messages"])
+        for text in (_REVIEW, _JOBS, _NOBODY):
+            if f"part of a larger request: {text}" in told:
+                self.asked[text] += 1
+                if text != _NOBODY:
+                    self.together.wait(60)
+        return {"role": "assistant", "content": "done"}
+
+
+@pytest.mark.spec("ARBORA-A2A-R045.3")
+def test_a_question_without_a_workflow_is_done_by_the_agents_of_its_parts(
+    tmp_path: Path,
+) -> None:
+    stack = template._served(tmp_path, partial(tree._gated, model=_Splits))
+    with stack as (person, _fleet, _stack):
+        question = f"{_REVIEW}. {_JOBS}. {_NOBODY}."
+        plan = _plan(person, question)
+        assert plan["choice"]["way"] == "parts" and plan["missing"] == []
+        steps = {step["step_id"]: step for step in plan["graph"]["steps"]}
+        assert steps["part-1"]["agent_id"] == "code-cartographer"
+        assert steps["part-2"]["agent_id"] == "job-scout"
+        assert steps["part-3"]["agent_id"] == "arbora"
+        assert "the assistant does part-3" in plan["choice"]["reason"]
+        assert tree._running(person) == {} and _Splits.asked == {"split": 1}
+
+        ended = _asked(person, question)
+        assert (ended["state"], ended["choice"]) == ("done", plan["choice"])
+        did = {step["step_id"]: step["agent_id"] for step in ended["graph"]["steps"]}
+        assert did == {name: step["agent_id"] for name, step in steps.items()}
+        assert _Splits.asked == {"split": 2, _REVIEW: 1, _JOBS: 1, _NOBODY: 1}
+
+        # Nobody but the assistant speaks of a greeting, so no model is asked for parts.
+        hello = _asked(person, "Hello there!")
+        assert hello["choice"]["way"] == "assistant" and _Splits.asked["split"] == 2
 
 
 @pytest.mark.spec("ARBORA-A2A-R045")

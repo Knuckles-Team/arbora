@@ -210,7 +210,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9687 ARBORA-A2A-R045 One place decides which agents a request needs. Bound to tests/a2a/test_choice_of_agents.py::test_a_question_gets_its_workflow_or_one_agent_or_the_assistant. Size: M, 2 PRs, 16 hours.
 - [x] T9688 ARBORA-A2A-R045.1 The record says why these agents were chosen. Bound to tests/a2a/test_choice_of_agents.py::test_the_record_holds_the_way_the_scores_and_the_reason. Size: S, 1 PR, 4 hours.
 - [x] T9689 ARBORA-A2A-R045.2 A tie is never settled by chance. Bound to tests/a2a/test_choice_of_agents.py::test_a_tie_is_never_settled_by_chance. Size: S, 1 PR, 4 hours.
-- [ ] T9728 ARBORA-A2A-R045.3 A question for several agents is split when no workflow fits. Bound to tests/a2a/test_split_question.py::test_a_question_for_two_agents_gets_two_steps. Size: M, 1 PR, 8 hours.
+- [x] T9728 ARBORA-A2A-R045.3 A question for several agents is split when no workflow fits. Bound to tests/a2a/test_split_question.py::test_a_question_for_two_agents_gets_two_steps. Size: M, 1 PR, 8 hours.
 - [ ] T9729 ARBORA-A2A-R045.4 A tie becomes a question to the person. Bound to tests/a2a/test_choice_question.py::test_a_tie_asks_only_when_a_step_changes_something. Size: S, 1 PR, 4 hours.
 - [ ] T9690 ARBORA-A2A-R046 Each statement of an answer names its step and its call. Bound to tests/a2a/test_answer_sources.py::test_each_fact_names_a_call_that_came_back. Size: M, 1 PR, 8 hours.
 - [ ] T9691 ARBORA-A2A-R046.1 Arbora itself says what an answer does not have. Bound to tests/a2a/test_missing_data.py::test_each_call_without_data_has_its_line_and_the_end_says_so. Size: M, 1 PR, 6 hours.

@@ -13,8 +13,10 @@ is installed.
 
 After signing in, `agent/getAuthenticatedExtendedCard` answers the same card with the agents
 that you may start. A message starts one of them with `"metadata": {"agent_template": "<id>"}`.
-Without a name, arbora looks for the
-agents that fit the question; the task says in `metadata.arbora.choice` who was chosen and why.
+Without a name, arbora looks for a stored workflow that answers the question. When there is
+none, a question for several agents is split: each part goes to the agent that fits it, and the
+assistant takes a part that no agent fits. The task says in `metadata.arbora.choice` who was
+chosen and why.
 
 ## Sign in
 
@@ -48,11 +50,14 @@ once with the task. `message/stream` sends the events of the task as they happen
 Only a person decides on a question of a run, on the page of arbora. Nothing that a program
 sends over A2A confirms a plan or answers for the person.
 
-A new arbora asks for a confirmation before a program starts an agent. A program in which a
-person writes the messages, for example a terminal, starts it at once when
-`AUTH_PERSON_CLIENTS` names its client. For a service, the operator writes a row for
-`agents.run` in `standing_authorizations.json`. Any other program is refused with
-`CONFIRMATION_REQUIRED`.
+A new arbora asks for a confirmation before a program starts an agent, and refuses the call
+with `CONFIRMATION_REQUIRED`. Whoever is signed in on the page of arbora with the right to run
+agents can start the agent there. The operator can let a program start agents itself:
+
+- For a program in which a person writes the messages, for example a terminal, name its client
+  in the setting `AUTH_PERSON_CLIENTS`.
+- For a service, write a row for `agents.run` in `standing_authorizations.json`, in the
+  folder of the configuration of arbora.
 
 Arbora does not check the text of a reply before you read it. Only the caller that started a
 run can read its reply.

@@ -1,8 +1,10 @@
 """Which agents a request needs that names none (ARBORA-A2A-R045).
 
-The engine decides. It first looks for a registered workflow that answers the question, then
-for the one agent that speaks of it. When neither fits, or two agents fit equally well, the
-assistant of the person takes the request. The run keeps why.
+The engine decides. It first looks for a registered workflow that answers the question. When
+none does and an agent speaks of it, a model says once which parts the question has, and the
+engine gives each part its agent. A question of one part goes to the one agent that speaks of
+it. When nobody fits, or two agents fit equally well, the assistant of the person takes the
+request. The run keeps why.
 """
 
 from __future__ import annotations
@@ -26,7 +28,18 @@ from arbora.core.run_graph import (
 
 from .agent_start import AgentStartRefused
 from .agent_steps import GRAPH_KEY, shown_graph
-from .template_start import TEMPLATE_MODE, require_person
+from .question_parts import (
+    ASSISTANT,
+    PartsUnusable,
+    Propose,
+    ProposedParts,
+    graph_of_parts,
+    only_step,
+    parts_query,
+    step_agent,
+    with_part_agents,
+)
+from .template_start import require_person
 
 __all__ = [
     "CHOICE_KEY",
@@ -45,8 +58,19 @@ _QUESTION = "arbora.agents.choice"
 _PART = "request"
 _Q32 = 1 << 32
 _MOST_NAMED = 8
-#: The graph of a registration names an agent that has moved since.
-_MOVED = frozenset({"AGENT_UNKNOWN", "AGENT_DIGEST_CHANGED", "AGENT_TAKES_NO_NEW_WORK"})
+#: Parts whose reason the record says; the graph shows the agent of each one.
+_MOST_LEFT = 4
+#: The abstentions that name the parts they are about.
+_NAMES_PARTS = frozenset({"NO_AGENT_FOR_STEP", "AGENT_TIE"})
+#: The graph of a registration names an agent that can not do its step now.
+_MOVED = MappingProxyType(
+    {
+        "AGENT_UNKNOWN": "an agent of the plan that fits is gone",
+        "AGENT_DIGEST_CHANGED": "an agent of the plan that fits has changed",
+        "AGENT_TAKES_NO_NEW_WORK": "an agent of the plan that fits takes no new work",
+        "AGENT_AMBIGUOUS": "an agent of the plan that fits shares its name with another one",
+    }
+)
 _NO_WORKFLOW = MappingProxyType(
     {
         "WORKFLOW_TIE": "two workflows fit equally well",
@@ -80,12 +104,12 @@ class Candidate:
 class Chosen:
     """Who does a request, and why."""
 
-    #: ``name``, ``workflow``, ``agent`` or ``assistant``.
+    #: ``name``, ``workflow``, ``parts``, ``agent`` or ``assistant``.
     way: str
     reason: str
     id: str = FLEET_AGENT_NAME
     candidates: tuple[Candidate, ...] = ()
-    #: The graph of a workflow, its agents not pinned yet.
+    #: The graph of a workflow or of the parts, its agents not pinned yet.
     graph: RunGraph | None = None
 
     def record(self) -> dict[str, Any]:
@@ -100,7 +124,7 @@ class Chosen:
         """``asked`` with the chosen agent; a graph and the assistant keep it as it is."""
         if self.way != "agent":
             return asked
-        mode = TEMPLATE_MODE if "/" in self.id else "named-agent"
+        mode = step_agent(self.id).mode
         return asked.model_copy(update={"agent_name": self.id, "selection_mode": mode})
 
 
@@ -132,9 +156,21 @@ def _speakers(choice: Mapping[str, Any]) -> tuple[Candidate, ...]:
 class _NotIt(Exception):
     """Why this way of the choice gives nobody."""
 
-    def __init__(self, reason: str, candidates: tuple[Candidate, ...] = ()) -> None:
+    def __init__(
+        self,
+        reason: str,
+        candidates: tuple[Candidate, ...] = (),
+        parts: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
+    ) -> None:
         super().__init__(reason)
         self.reason, self.candidates = reason, candidates
+        #: The parts without a doer, each with the agents that are tied for it.
+        self.parts = parts
+
+    @property
+    def ties_agents(self) -> bool:
+        """Whether agents other than the assistant speak of it."""
+        return any(set(tied) - set(DEFAULT_AGENT_IDS) for tied in self.parts.values())
 
 
 class AgentChoice:
@@ -148,32 +184,98 @@ class AgentChoice:
         feature_schema: Callable[[str], Mapping[str, Any]],
         principal: Callable[[], str],
         workflows: Any = None,
+        propose: Propose | None = None,
     ) -> None:
         self._send, self._graph = send, graph
         self._schema, self._principal = feature_schema, principal
         #: The graphs of the use cases; ``None`` when no catalogue is bundled.
         self._workflows = workflows
+        #: Asks a model for the parts of a question; ``None`` where no question is split.
+        self._propose = propose
 
-    async def choose(self, text: str, session: Any) -> Chosen:
-        """Who does the request ``text`` of this person."""
+    async def choose(self, text: str, session: Any, agents: Any) -> Chosen:
+        """Who does the request ``text`` of this person; ``agents`` knows who may start."""
         try:
             require_person(session)
         except AgentStartRefused:
             return Chosen("assistant", "no person asked for this run")
         if not text.strip():
             return Chosen("assistant", "the request has no words to choose by")
-        return await self._best(text.strip(), str(session.tenant))
+        return await self._best(text.strip(), session, agents)
 
-    async def _best(self, text: str, tenant: str) -> Chosen:
+    async def _best(self, text: str, session: Any, agents: Any) -> Chosen:
         try:
-            return await self._workflow(text, tenant)
+            return await self._workflow(text, str(session.tenant))
         except _NotIt as none:
-            first = none
+            found = await self._without_workflow(text, session, agents)
+            return replace(found, reason=f"{none.reason}; {found.reason}")
+
+    async def _without_workflow(self, text: str, session: Any, agents: Any) -> Chosen:
+        """The agents of the parts, or the one doer of the whole.
+
+        A model is asked only when an agent speaks of the question at all, so a greeting
+        costs no request.
+        """
         try:
-            found = await self._agent(text, tenant)
+            one = await self._agent(text, str(session.tenant))
+            split = one.way == "agent"
         except _NotIt as none:
-            found = Chosen("assistant", none.reason, candidates=none.candidates)
-        return replace(found, reason=f"{first.reason}; {found.reason}")
+            one = Chosen("assistant", none.reason, candidates=none.candidates)
+            split = none.ties_agents
+        if not split or self._propose is None:
+            return one
+        await agents.require_allowed(session)
+        try:
+            return await self._parts(text, self._propose, str(session.tenant), agents)
+        except PartsUnusable as why:
+            return replace(one, reason=f"{why.reason}; {one.reason}")
+
+    async def _parts(
+        self, text: str, propose: Propose, tenant: str, agents: Any
+    ) -> Chosen:
+        proposed = await propose(text)
+        graph = graph_of_parts(text, proposed)
+        ours = await agents.now(only_step(ASSISTANT), tenant)
+        chosen, left = await self._doers(graph, proposed, ours.agents[0], tenant)
+        doers = {row["task_id"]: row["agent_id"] for row in chosen}
+        if not set(doers.values()) - set(DEFAULT_AGENT_IDS):
+            raise PartsUnusable("no part has an agent of its own")
+        return Chosen(
+            "parts",
+            "; ".join([f"it has {len(proposed.parts)} parts", *_left_to_us(left)]),
+            candidates=tuple(
+                Candidate(row["agent_id"], _score(row["relevance_q32"]))
+                for row in chosen
+            ),
+            graph=with_part_agents(graph, doers),
+        )
+
+    async def _doers(
+        self, graph: RunGraph, proposed: ProposedParts, ours: StepAgent, tenant: str
+    ) -> tuple[list[Mapping[str, Any]], dict[str, str]]:
+        """The engine's choice for each part, and why the assistant has the others."""
+        from medulla.decision_client import agent_plan_request
+
+        left: dict[str, str] = {}
+        while True:
+            query = parts_query(graph, proposed, ours, frozenset(left))
+            schema = dict(self._schema(tenant))
+            asked = agent_plan_request(tenant, _QUESTION, query, schema)
+            try:
+                record = await self._answered(asked, tenant, _NO_AGENT)
+            except _NotIt as none:
+                # The engine names the first of many and counts the others, so it is asked
+                # again. Each round names at least one more part, so this ends.
+                more = {
+                    step.step_id: _why_left(none.parts[step.step_id])
+                    for step in graph.steps
+                    if step.step_id in none.parts.keys() - left.keys()
+                }
+                if not more:
+                    raise PartsUnusable(none.reason) from none
+                left |= more
+                continue
+            return list(record["answer"]["value"].get("agent_choices") or ()), left
 
     async def _workflow(self, text: str, tenant: str) -> Chosen:
         from medulla.decision_client import workflow_question_request
@@ -222,7 +324,7 @@ class AgentChoice:
         except Exception as refused:
             if _error_code(refused) not in _MOVED:
                 raise
-            raise _NotIt("an agent of the workflow that fits has changed") from refused
+            raise _NotIt(_MOVED[_error_code(refused)]) from refused
         body = answer if isinstance(answer, Mapping) else answer.model_dump(mode="json")
         [record] = body["records"]
         if record.get("answer") is None:
@@ -241,12 +343,34 @@ def _abstained(record: Mapping[str, Any], reasons: Mapping[str, str]) -> _NotIt:
     [reason, *_more] = (record.get("outcome") or {}).get("reasons") or [{}]
     code = str(reason.get("code") or "")
     if code in _MOVED:
-        return _NotIt("an agent of the workflow that fits has changed")
+        return _NotIt(_MOVED[code])
     if code not in reasons:
         raise RuntimeError(f"the engine did not choose: {code or 'no reason'}")
     detail = str(reason.get("detail") or "")
     tied = f" ({detail})" if code.endswith("_TIE") and detail else ""
-    return _NotIt(reasons[code] + tied, _ranked(record))
+    return _NotIt(reasons[code] + tied, _ranked(record), _parts_without(code, detail))
+
+
+def _parts_without(code: str, detail: str) -> dict[str, tuple[str, ...]]:
+    """The parts that the engine names, ``a; b`` or ``a: one, two``, with the tied agents."""
+    if code not in _NAMES_PARTS:
+        return {}
+    rows = (row.partition(": ") for row in detail.split("; ") if row)
+    return {part: tuple(filter(None, tied.split(", "))) for part, _, tied in rows}
+
+
+def _why_left(tied: tuple[str, ...]) -> str:
+    return f"{' and '.join(tied)} fit equally well" if tied else "no agent speaks of it"
+
+
+def _left_to_us(left: Mapping[str, str]) -> list[str]:
+    """What the record says about the parts that the assistant does itself."""
+    told = [
+        f"the assistant does {part}, because {why}"
+        for part, why in list(left.items())[:_MOST_LEFT]
+    ]
+    more = len(left) - len(told)
+    return [*told, f"and {more} more"] if more else told
 
 
 def choice_part(choice: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -277,9 +401,20 @@ async def start_of(
     choice = getattr(authority, "choice", None)
     if choice is None or message.metadata.get("assistant_profile_ref"):
         return Start(route)
-    return await _earlier(authority, key) or await _chosen(
-        authority, choice, message, route
+    return await _earlier(authority, key) or await _chosen_once(
+        authority, choice, message, route, key
     )
+
+
+async def _chosen_once(
+    authority: Any, choice: AgentChoice, message: Any, route: A2ARouteDecision, key: str
+) -> Start:
+    start = await _chosen(authority, choice, message, route)
+    if start.choice["way"] != "parts":
+        return start
+    # A model takes its time and proposes something else each time. When the same request
+    # came again meanwhile, the run that it started has the parts.
+    return await _earlier(authority, key) or start
 
 
 async def _chosen(
@@ -288,7 +423,7 @@ async def _chosen(
     from arbora.security.session import current_session
 
     session = current_session()
-    chosen = await choice.choose(message.task_text(), session)
+    chosen = await choice.choose(message.task_text(), session, authority.agents)
     graph = chosen.graph
     if graph is not None:
         graph = await authority.agents.pinned(graph, session)
@@ -325,7 +460,7 @@ async def plan_shown(authority: Any, text: str) -> dict[str, Any]:
         details = {"reason": "the choice of agents is not composed"}
         raise OperationRefused("UNAVAILABLE", details)
     session = current_session()
-    chosen = await choice.choose(text, session)
+    chosen = await choice.choose(text, session, authority.agents)
     graph = chosen.graph or _alone(chosen)
     missing = await _missing(authority, graph, session)
     return {
@@ -348,9 +483,8 @@ async def _missing(authority: Any, graph: RunGraph, session: Any) -> list[str]:
     """What keeps an agent of ``graph`` from starting now, one sentence for each."""
     found = []
     for agent in graph.agents:
-        alone = RunGraph("", (GraphStep(ANSWER_STEP, "", "", agent=agent),))
         try:
-            await authority.agents.now(alone, str(session.tenant))
+            await authority.agents.now(only_step(agent), str(session.tenant))
         except AgentStartRefused as refused:
             found.append(refused.text)
     return found

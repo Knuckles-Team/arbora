@@ -124,6 +124,24 @@ def test_a_question_that_names_an_op_still_routes_to_it(
     assert resolution.op == op
 
 
+@pytest.mark.spec("ARBORA-FLEET-R014.1")
+def test_an_op_that_lacks_its_value_is_no_rival_and_is_found_with_it(
+    ask_descriptors,
+) -> None:
+    def asked(question: str, params: dict[str, str] | None) -> str | None:
+        resolver = IntentResolver()
+        return resolver.resolve(
+            "ask", question, ask_descriptors, scope_ref=None, params=params
+        ).op
+
+    task = {"task_id": "t-1"}
+    assert asked("list my agent tasks", None) == "agents.tasks.list"
+    # With the value, the operation that needs it can win, and it can be a rival again.
+    addresses = asked("list the notification addresses of this agent task", task)
+    assert addresses == "agents.tasks.push.list"
+    assert asked("list my agent tasks", task) is None
+
+
 @pytest.mark.spec("ARBORA-FLEET-R014.3")
 def test_a_plain_question_never_resolves_to_a_generated_engine_method(
     ask_descriptors,

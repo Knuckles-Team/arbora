@@ -38,6 +38,9 @@ class Authority:
     async def run_of_key(self, key: str) -> dict[str, Any] | None:
         return self.runs.get(key)
 
+    async def require_allowed(self, _session: Any) -> None:
+        """Nobody has stopped all agents."""
+
     async def pinned(self, graph: RunGraph, _session: Any) -> RunGraph:
         return graph
 
@@ -151,6 +154,25 @@ async def test_an_engine_that_does_not_answer_starts_nothing(
     engine.fault = RuntimeError("PLAN_BOUNDS: too many")
     with pytest.raises(RuntimeError, match="PLAN_BOUNDS"):
         await _start(authority, "Which project?")
+
+
+@pytest.mark.spec("ARBORA-A2A-R045")
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [
+        ("AGENT_UNKNOWN", "is gone"),
+        ("AGENT_DIGEST_CHANGED", "has changed"),
+        ("AGENT_TAKES_NO_NEW_WORK", "takes no new work"),
+        ("AGENT_AMBIGUOUS", "shares its name with another one"),
+    ],
+)
+async def test_an_agent_that_can_not_do_its_step_is_said_in_words(
+    engine: ChoosingEngine, authority: Authority, code: str, said: str
+) -> None:
+    engine.fault = RuntimeError(f"{code}: writer")
+    start = await _start(authority, "Which project?")
+    assert (start.route, start.graph) == (ASSISTANT, None)
+    assert said in start.choice["reason"] and code not in start.choice["reason"]
 
 
 @pytest.mark.spec("ARBORA-A2A-R045.1")

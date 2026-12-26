@@ -171,7 +171,7 @@ class AgentStarts:
         """Ask ``stops`` whether agents may start at all."""
         self._stops = stops
 
-    async def _require_allowed(self, session: Any) -> None:
+    async def require_allowed(self, session: Any) -> None:
         """Refuse a start while the person, or an administrator, stopped all agents."""
         if self._stops is None:
             return
@@ -220,7 +220,7 @@ class AgentStarts:
         ``step`` is a step of a graph that a person started. Its agent must still be the
         one that the graph pins, and nobody is asked a second time.
         """
-        await self._require_allowed(session)
+        await self.require_allowed(session)
         if _starts_template(route, step):
             require_person(session)
         return await self.check_route(
