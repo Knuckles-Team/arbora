@@ -31,3 +31,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T025 [US2] ARBORA-ACP-R001.11.11 A held call is asked for in the session.
 - [x] T026 [US2] ARBORA-ACP-R001.11.12 What a folder run sends out is asked for first.
 - [ ] T027 [US2] ARBORA-ACP-R001.11.13 The engine knows which process holds a session.
+- [x] T028 [US2] ARBORA-ACP-R001.11.14 A yes for the session can cover the reads at one connector.
