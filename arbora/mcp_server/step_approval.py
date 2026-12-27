@@ -1,5 +1,8 @@
 """The agent of a step waits for the decision of its person (ARBORA-A2A-R043.1).
 
+So does a run in a coding session: its person is there and reads the question in place
+(ARBORA-ACP-R001.11.11).
+
 A run that a person started alone ends with its open question, and the person starts the
 next one. The step of a graph can not do that: other steps need its result. So the call
 waits, and with the approval arbora sends exactly the approved plan, once. The wait counts
@@ -9,11 +12,13 @@ neither for the step nor for the run around it, and the end of the question ends
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from types import MappingProxyType
 from typing import Any
 
-from arbora.agent_runs import require_run_effect
+from arbora.agent_runs import client_of_run, require_run_effect
 from arbora.api.invoke.asked_questions import QuestionState, plan_ref_of
 from arbora.core.call_ending import CallEnding, ending_of
 from arbora.core.tool_work import only_waits
@@ -21,6 +26,8 @@ from arbora.fleet.gated_model import current_run
 from arbora.security.proposer import proposer_of
 
 __all__ = ["after_decision"]
+
+logger = logging.getLogger(__name__)
 
 #: After how many seconds the engine is asked for the decision again. A person who looks at
 #: the question answers soon. One who is away finds a run that asks seldom: many agents of
@@ -44,11 +51,41 @@ _NOT_APPROVED: Mapping[QuestionState, tuple[str, str]] = MappingProxyType(
 Call = Callable[[Mapping[str, Any]], Awaitable[Any]]
 
 
+def _can_wait(run: Any) -> bool:
+    """Whether a person is asked in place: for the step of a graph and in a session."""
+    is_step = getattr(getattr(run, "definition", None), "is_step", False)
+    return is_step or client_of_run(run) is not None
+
+
 def _waiting_step() -> Any:
-    """The run that works here when it is the step of a graph, else ``None``."""
+    """The run that works here when its call can wait for a person, else ``None``."""
     run = current_run()
-    definition = getattr(run, "definition", None)
-    return run if getattr(definition, "is_step", False) else None
+    return run if _can_wait(run) else None
+
+
+async def _show(client: Any, approval_id: str, asked: Mapping[str, Any]) -> None:
+    """Show the question; without it the person still finds it on the approvals page."""
+    try:
+        await client.show_question(approval_id, asked)
+    except Exception:
+        logger.warning("a question was not shown in its session", exc_info=True)
+
+
+@asynccontextmanager
+async def _shown(
+    run: Any, approval_id: str, asked: Mapping[str, Any]
+) -> AsyncIterator[None]:
+    """The question stands in the person's session until it is decided, wherever that is."""
+    client = client_of_run(run)
+    if client is None:
+        yield
+        return
+    showing = asyncio.create_task(_show(client, approval_id, asked))
+    try:
+        yield
+    finally:
+        showing.cancel()
+        await asyncio.gather(showing, return_exceptions=True)
 
 
 async def _decided(run: Any, approval_id: str) -> QuestionState | None:
@@ -78,6 +115,10 @@ def _refused(state: QuestionState | None, approval_id: str, payload: Any) -> Any
     return {"ok": False, "error": {**error, "retryable": False}}
 
 
+#: A plan that exists because the call asked for one is used under the same word.
+_KEPT = ("op", "idempotency_key", "require_plan")
+
+
 async def after_decision(call: Call, asked: Mapping[str, Any], payload: Any) -> Any:
     """``payload``, or what became of the held call once its person decided.
 
@@ -90,9 +131,10 @@ async def after_decision(call: Call, asked: Mapping[str, Any], payload: Any) -> 
         return payload
     if asked.get("plan_ref"):
         return payload
-    state = await _decided(run, approval_id)
+    async with _shown(run, approval_id, asked):
+        state = await _decided(run, approval_id)
     if state is not QuestionState.APPROVED:
         return _refused(state, approval_id, payload)
     plan = {"plan_ref": plan_ref_of(approval_id), "execute": True}
-    kept = {key: asked[key] for key in ("op", "idempotency_key") if asked.get(key)}
+    kept = {key: asked[key] for key in _KEPT if asked.get(key)}
     return await call({**kept, **plan})

@@ -51,6 +51,7 @@ from arbora.core.stored_run_event import stored_event
 from arbora.core.tool_work import current_tool_work, waited_time
 from arbora.core.tree_budget import ModelPrice
 from arbora.core.trust_store import trusted_certificates
+from arbora.folder_runs import ClientSide, folder_metadata, folder_plan
 from arbora.graph_runs import admitted_plan, asker_of, follows_plan, with_missing
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.run_limits import NO_LIMITS, bind_run_limits
@@ -161,6 +162,8 @@ class _NativeStreamScope:
     protocol: Literal["acp"] | None = None
     run_id: str | None = None
     active: bool = True
+    #: The client of a folder run; only the host sets it (ARBORA-ACP-R001.11.3).
+    client: ClientSide | None = field(default=None, repr=False)
 
 
 _NATIVE_STREAM: ContextVar[_NativeStreamScope | None] = ContextVar(
@@ -175,8 +178,12 @@ def native_stream_scope(
     *,
     on_admitted: Callable[[NativeRunAdmission], None] | None = None,
     protocol: Literal["acp"] | None = None,
+    client: ClientSide | None = None,
 ) -> Iterator[None]:
-    """Observe one admitted run, never confer execution or client-tool authority.
+    """Observe one admitted run, and with ``client`` let it work in a person's folder.
+
+    ``client`` reaches exactly this run and no run below it. Each of its steps still needs
+    the right of the run and the yes of the person.
 
     Raw native events are trusted host plumbing, not public transcript data.
     The protocol projection must filter thinking and tool secrets. Copied
@@ -187,7 +194,9 @@ def native_stream_scope(
     if protocol not in (None, "acp"):
         raise ValueError("unsupported native transport protocol")
     admitted = resolve_session(session, required_scope=OWN_WORK_SCOPE)
-    scope = _NativeStreamScope(admitted, observer, on_admitted, protocol=protocol)
+    scope = _NativeStreamScope(
+        admitted, observer, on_admitted, protocol=protocol, client=client
+    )
     token = _NATIVE_STREAM.set(scope)
     try:
         yield
@@ -211,6 +220,18 @@ def native_stream_protocol() -> str | None:
     """Trusted transport provenance, never parsed from caller message metadata."""
     scope = _NATIVE_STREAM.get()
     return scope.protocol if scope is not None and scope.active else None
+
+
+def native_folder() -> dict[str, str]:
+    """The session and the folder label of the run that is being admitted.
+
+    Only the host's scope says them, never a message, and only for the watched run itself:
+    a run that is admitted below it says nothing.
+    """
+    scope = _NATIVE_STREAM.get()
+    if scope is None or not scope.active or scope.admission is not None:
+        return {}
+    return folder_metadata(scope.client)
 
 
 def _validate_admission_identity(receipt: NativeRunAdmission) -> None:
@@ -267,7 +288,25 @@ def _observer_of(scope: Any, owner: NativeRunContext) -> Any:
     The harness executes such a plan and streams only a run without one, so the answer
     comes whole when the run ends.
     """
-    return None if follows_plan(owner) else scope.observer
+    return scope.observer if _works_alone(scope, owner) else None
+
+
+def _works_alone(scope: Any, owner: NativeRunContext) -> bool:
+    """Whether the model works without a plan above it; in a client folder it always does."""
+    return scope.client is not None or not follows_plan(owner)
+
+
+def _client_of(owner: NativeRunContext) -> ClientSide | None:
+    """The client side of exactly the watched run, while its host still waits for it."""
+    scope = _NATIVE_STREAM.get()
+    if scope is None or not scope.active or scope.run_id != owner.run_id:
+        return None
+    return scope.client
+
+
+def client_of_run(owner: Any) -> ClientSide | None:
+    """The client side of a run that a person works with in a session, for its questions."""
+    return None if owner is None else _client_of(owner)
 
 
 def _is_the_watched_run(scope: Any, owner: NativeRunContext) -> bool:
@@ -623,7 +662,14 @@ def decide_run(
         ),
     )
     plan = shape_plan(plan, owner)
-    if owner is None:
+    return plan if owner is None else _followed(request, plan, owner)
+
+
+def _followed(request: Any, plan: Any, owner: NativeRunContext) -> Any:
+    """The plan of a person's run: in their folder, by a graph, or by the engine's plan."""
+    client = _client_of(owner)
+    plan = folder_plan(request, plan, client)
+    if client is not None:
         return plan
     return admitted_plan(request, plan, owner, current_native_run)
 

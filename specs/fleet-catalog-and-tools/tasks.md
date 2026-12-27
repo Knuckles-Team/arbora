@@ -490,6 +490,10 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T9645 ARBORA-FLEET-R077.1 A `confirm` argument of the caller approves nothing. Bound to tests/fleet/test_confirm_argument.py. Size: S.
 - [x] T9648 ARBORA-FLEET-R077.2 A call that goes past `fleet.call` never does what a person decides. Bound to tests/fleet/test_unasked_call.py. Size: S.
 - [x] T9649 ARBORA-FLEET-R101.57 Each outward connection goes to the address that was judged. Bound to tests/fleet/test_address_at_registration.py and tests/fleet/test_outward_addresses.py. Size: M.
+- [x] T9740 ARBORA-FLEET-R101.58 Each server has a mark that says whose system it works at. Bound to tests/fleet/test_whose_system.py. Size: S.
+- [ ] T9741 ARBORA-FLEET-R101.59 A graph query reads the mark of each source it reaches.
+  - Files: `arbora/mcp_server/folder_calls.py`, `arbora/fleet/whose_system.py`.
+  - Release: the release after the current one.
 - [x] T9497 ARBORA-FLEET-R041.17.11 A connector counts as served only when a read of the catalog held it.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.

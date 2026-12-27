@@ -28,6 +28,9 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> HostOperations:
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", SECRET)
     monkeypatch.setenv("LANGFUSE_SECRET_KEY_REF", "env://LANGFUSE_SECRET_KEY")
     monkeypatch.setenv("TOOL_GUARD_MODE", "strict")
+    # A saved setting reaches the environment of the process; this takes it away again.
+    monkeypatch.setenv("FLEET_PINNED_CAP", "32")
+    monkeypatch.delenv("FLEET_PINNED_CAP")
     return HostOperations(RuntimeConfig(), None)
 
 

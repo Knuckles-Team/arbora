@@ -1,5 +1,6 @@
 """Explicit shared invocation dependencies for the native serving lifecycle."""
 
+import logging
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -11,6 +12,8 @@ from arbora.api.invoke.steps import RequestCaller
 from arbora.core.task_plan_config import TaskPlanConfig
 from arbora.mcp_server.task_plan import evaluate_task_plan
 from arbora.observability.start_machine import ArboraStart
+
+logger = logging.getLogger(__name__)
 
 
 def _provider_return(page: Any) -> Any:
@@ -74,6 +77,8 @@ class HostedInvocation:
     #: The signed code-host delivery admitter, or ``None`` when no source is declared;
     #: the host binds it into its ingress slot.
     signed_ingress: Any = None
+    #: Which connection holds each open coding session, for all listeners of the process.
+    session_holders: dict[Any, Any] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.services, InvokeServices) or not isinstance(
@@ -112,6 +117,39 @@ class HostedInvocation:
         if trusted_roots is None:
             trusted_roots = trusted_roots_from_config()
         configure_central_acp(app, self, trusted_roots=trusted_roots)
+
+    def serve_acp(self, app: Any) -> None:
+        """Compose the door for coding sessions, or say why there is none.
+
+        Without the native owner of runs the route stays closed, with its reason in the
+        log (ARBORA-ACP-R001.11.10).
+        """
+        try:
+            self.configure_acp(app)
+        except RuntimeError as missing:
+            logger.warning("no door for coding sessions: %s", missing)
+
+    def mount_acp_on_mcp(self, mcp: Any, host: Any, *, prefix: str = "/api") -> None:
+        """Serve the coding sessions beside the MCP endpoint, on the same listener."""
+        from starlette.applications import Starlette
+        from starlette.routing import Mount
+
+        from arbora.acp.http_transport import register_acp_routes
+        from arbora.security.request_identity import ActorIdentityMiddleware
+
+        app = Starlette()
+        app.state.host = host
+        # The routes of this listener have no identity of their own: the door reads its
+        # caller like the web application does.
+        app.add_middleware(
+            ActorIdentityMiddleware,
+            keys=host.caches.jwks,
+            ingress=host.policy.ingress,
+        )
+        register_acp_routes(app, prefix="")
+        self.serve_acp(app)
+        path = (prefix.rstrip("/") or "/api") + "/acp"
+        mcp._additional_http_routes.append(Mount(path, app=app))
 
     def http_application(self) -> Any:
         """The operation-invoke API application over these shared services."""

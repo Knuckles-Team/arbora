@@ -463,6 +463,7 @@ async def _call_native_intent(
     arbora hold for the wait at a connector that is not ready.
     """
     from arbora.core.bypass_answers import bypass_answers
+    from arbora.mcp_server.folder_calls import shown_first
     from arbora.mcp_server.patient_calls import require_ready, settled
     from arbora.mcp_server.step_approval import after_decision
 
@@ -470,18 +471,19 @@ async def _call_native_intent(
         return await _native_intent_answer(name, verb, run_id, dict(asked))
 
     with bypass_answers() as bypass_of:
-        payload = await settled(once, kwargs, bounds)
+        send = partial(settled, once, bounds=bounds)
+        payload, sent = await shown_first(name, send, kwargs)
     if run_id:
         _emit_native_intent_event(name, run_id, kwargs, payload, emit, bypass_of)
 
     async def approved(plan: Mapping[str, Any]) -> Any:
         """Send the plan that the person approved; it is a call of its own on the record."""
-        sent = await once(plan)
+        answer = await once(plan)
         shown = {**dict(plan), "params": kwargs.get("params")}
-        _emit_native_intent_event(name, run_id, shown, sent, emit)
-        return sent
+        _emit_native_intent_event(name, run_id, shown, answer, emit)
+        return answer
 
-    payload = await after_decision(approved, kwargs, payload)
+    payload = await after_decision(approved, sent, payload)
     require_ready(kwargs, payload)
     return payload
 
@@ -1091,6 +1093,7 @@ def _register_graph_tool_surface(
             task_plan_config=invocation.task_plan_config,
             hosted_invocation=invocation if invocation.task_plan_config else None,
         )
+        invocation.mount_acp_on_mcp(mcp, host)
         from arbora.api.domain.a2a.team import bind_team_coordination
 
         # ARBORA-OPS-R877: admission writes team records and applies the decision.

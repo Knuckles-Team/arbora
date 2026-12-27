@@ -1,4 +1,8 @@
-"""Opt-in final-answer ACP projection over the governed dependency-run owner."""
+"""The turns of ACP sessions as governed runs of the person (ARBORA-ACP-R001.11.3).
+
+A session in a folder of the server shows only the committed answer of one run. A session
+in a folder of the person has many turns, and its run is shown while it works.
+"""
 
 from __future__ import annotations
 
@@ -6,8 +10,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from dataclasses import replace
-from datetime import timedelta
+from functools import partial
 from typing import Any
 from uuid import uuid4
 
@@ -19,17 +22,32 @@ from arbora.agent_runs import native_stream_scope
 from arbora.api.domain.a2a.models import A2ATask, A2ATaskState
 from arbora.api.invoke import OpError, invoke
 from arbora.api.registry import Surface
-from arbora.core.agent_names import OWN_WORK_SCOPE, with_own_work
 from arbora.security.session import use_session
 
 from .adapter import HostedACPAgent
-from .session_policy import AcpSessionPolicy, PrincipalContext
+from .central_connection import CentralConnection
+from .folder_door import FolderDoor
+from .session_policy import PrincipalContext
+from .turns import Admission, Turn
 
 logger = logging.getLogger(__name__)
 
+#: What the person of a session does themselves; anything else goes through a run.
+_OF_THE_PERSON = frozenset({"agents.tasks.cancel", "approvals.decide", "approvals.get"})
+#: The log tells each end at once; this is for an end that another process wrote.
+_LOOK_AGAIN_S = 5.0
+_ENDED = frozenset(
+    {
+        A2ATaskState.COMPLETED,
+        A2ATaskState.FAILED,
+        A2ATaskState.CANCELED,
+        A2ATaskState.REJECTED,
+    }
+)
 
-def _committed_answer(result: Any, receipt: Any) -> str:
-    value = A2ATask.model_validate(_task(result))
+
+def _committed_answer(task: dict[str, Any], receipt: Any) -> str:
+    value = A2ATask.model_validate(task)
     if receipt is None or value.id != receipt.task_id:
         raise RuntimeError("Central ACP task identity unavailable")
     if value.metadata.get("arbora", {}).get("runId") != receipt.run_id:
@@ -38,7 +56,11 @@ def _committed_answer(result: Any, receipt: Any) -> str:
         raise acp.RequestError(
             -32001,
             "Central task is not complete",
-            {"task_id": value.id, "state": value.status.state},
+            {
+                "task_id": value.id,
+                "state": value.status.state,
+                "reason": _reason_of(value),
+            },
         )
     if not value.artifacts:
         raise acp.RequestError(
@@ -52,6 +74,21 @@ def _committed_answer(result: Any, receipt: Any) -> str:
     return answer
 
 
+def _reason_of(value: A2ATask) -> str:
+    """Why a run did not complete, as the task itself says it."""
+    said = value.metadata.get("arbora", {}).get("errorCode")
+    return str(said or "run_not_complete")
+
+
+def _owns_runs(owner: Any, invocation: Any) -> bool:
+    """Whether ``owner`` admits the runs of exactly this invocation, with its plan config."""
+    planned = invocation.task_plan_config
+    if owner is None or getattr(owner, "task_plan_config", None) != planned:
+        return False
+    bound = getattr(owner, "hosted_invocation", None)
+    return bound is (None if planned is None else invocation)
+
+
 class CentralACPFactory:
     """Own bounded invocation tasks, not an agent loop, history or admission.
 
@@ -61,28 +98,32 @@ class CentralACPFactory:
     """
 
     def __init__(
-        self, invocation: Any, *, trusted_roots: frozenset[str], max_operations: int = 8
+        self,
+        invocation: Any,
+        *,
+        trusted_roots: frozenset[str],
+        max_operations: int = 64,
     ) -> None:
-        if invocation is None or invocation.task_plan_config is None:
-            raise RuntimeError("Native task-plan owner configuration required")
-        if not trusted_roots or type(max_operations) is not int or max_operations < 1:
-            raise ValueError("explicit trusted roots and positive capacity required")
+        if invocation is None:
+            raise RuntimeError("The invocation of the host is required")
+        if type(max_operations) is not int or max_operations < 1:
+            raise ValueError("positive capacity required")
         required = ("agents.run", "agents.tasks.cancel", "agents.tasks.get")
         if any(invocation.services.registry.get(op) is None for op in required):
             raise RuntimeError("Governed task operations unavailable")
         service = getattr(invocation.services.runtime, "bindings", {}).get("a2a")
         owner = getattr(service, "authority", None)
-        owner_invocation: Any = getattr(owner, "hosted_invocation", None)
-        if (
-            getattr(owner, "task_plan_config", None) != invocation.task_plan_config
-            or owner_invocation is not invocation
-        ):
+        if not _owns_runs(owner, invocation):
             raise RuntimeError("Matching configured native task owner required")
         self.invocation: Any = invocation
-        self.roots = trusted_roots
+        self.owner: Any = owner
+        # A run in a folder of the server follows a plan of the engine. A run in the
+        # folder of a person works alone, so it also starts where no plan is configured.
+        self.roots = trusted_roots if invocation.task_plan_config else frozenset[str]()
         self.capacity = max_operations
         self.operations: set[asyncio.Task[Any]] = set()
         self.closing = False
+        self.folders = FolderDoor(owner, invocation.session_holders)
 
     def _start(self, operation: Any) -> asyncio.Task[Any]:
         if self.closing or len(self.operations) >= self.capacity:
@@ -106,126 +147,137 @@ class CentralACPFactory:
         request: Any,
         authority: Any,
     ) -> HostedACPAgent:
-        from arbora.security.settings import security_settings
+        connection = CentralConnection(self, request.app.state.host.config, authority)
+        connection.require_sign_in()
+        await connection.admit(request, authority)
+        return connection.agent(principal)
 
-        from .http_transport import _authorization_profile
-
-        config = request.app.state.host.config
-        if not security_settings(config).auth_jwt_issuer:
-            raise PermissionError("Configured central bearer issuer required")
-        bound_profile = _authorization_profile(authority, config)
-        current: list[Any] = []
-
-        async def admit(request: Any, authority: Any) -> None:
-            caller = await self.invocation.authenticator.authenticate(request)
-            if _authorization_profile(authority, config) != bound_profile:
-                raise PermissionError("Connection authorization profile changed")
-            if caller.session != authority or not caller.authenticated:
-                raise PermissionError("Exact verified HTTP authority required")
-            if not {"kg:read", OWN_WORK_SCOPE} <= with_own_work(
-                caller.effective_scopes
-            ):
-                raise PermissionError("Task execution and readback scopes required")
-            if current and replace(caller, request_id="") != replace(
-                current[0], request_id=""
-            ):
-                raise PermissionError("Verified operation authority changed")
-            current[:] = [caller]
-
-        await admit(request, authority)
-        used: set[str] = set()
-
-        async def turn(session_id: str, text: str, observe: Any) -> None:
-            if session_id in used:
-                raise RuntimeError("Central ACP continuation unavailable")
-            used.add(session_id)
-            await self._turn(lambda: current[0], text, observe)
-
-        async def closed(session_id: str) -> None:
-            used.discard(session_id)
-
-        return HostedACPAgent(
-            principal,
-            policy=AcpSessionPolicy(timedelta(minutes=5), timedelta(minutes=10)),
-            trusted_roots=self.roots,
-            hosted_turn=turn,
-            closed=closed,
-            transport_admission=admit,
-            max_prompt_bytes=16384,
-            max_output_bytes=65536,
-        )
-
-    async def _turn(self, current: Callable[[], Any], text: str, observe: Any) -> None:
-        caller = current()
-        receipt: Any = None
-        admitted = asyncio.Event()
-        cancel_requested = False
-        key = "acp-" + uuid4().hex
-
-        def on_admitted(value: Any) -> None:
-            nonlocal receipt
-            receipt = value
-            admitted.set()
-            if cancel_requested:
-                raise asyncio.CancelledError()
-
+    async def run(self, current: Callable[[], Any], turn: Turn) -> None:
+        """Start the run of one turn and show it until its end is committed."""
+        session = current().session
+        admission = Admission()
         with (
-            use_session(caller.session),
+            use_session(session),
             native_stream_scope(
-                caller.session, None, on_admitted=on_admitted, protocol="acp"
+                session,
+                None if turn.client is None else turn.observe,
+                on_admitted=admission,
+                protocol="acp",
+                client=turn.client,
             ),
         ):
-            operation = self._start(
-                invoke(
-                    "agents.run",
-                    {
-                        "message": {
-                            "role": "user",
-                            "messageId": key,
-                            "parts": [{"kind": "text", "text": text}],
-                        }
-                    },
-                    caller,
-                    Surface.HTTP,
-                    services=self.invocation.services,
-                    idempotency_key=key,
-                )
-            )
-            waiting = asyncio.create_task(admitted.wait())
+            operation = self._start(self._worked(turn, current, admission))
+            waiting = asyncio.create_task(admission.arrived.wait())
             try:
                 # Waiting on this set never cancels an in-flight admission.
                 await asyncio.wait(
                     (operation, waiting), return_when=asyncio.FIRST_COMPLETED
                 )
-                result = await operation
-                answer = _committed_answer(result, receipt)
+                answer = _committed_answer(await operation, admission.receipt)
                 current().session.ensure_authority_current()
-                await observe(PartStartEvent(index=0, part=TextPart(answer)))
+                if turn.client is None:
+                    await turn.observe(PartStartEvent(index=0, part=TextPart(answer)))
             except asyncio.CancelledError:
-                cancel_requested = True
-                try:
-                    async with asyncio.timeout(5):
-                        if receipt is None:
-                            await admitted.wait()
-                        cancellation_caller = current()
-                        with use_session(cancellation_caller.session):
-                            await self._cancel(cancellation_caller, receipt.task_id)
-                        operation.cancel()
-                        await asyncio.gather(operation, return_exceptions=True)
-                except (Exception, asyncio.CancelledError):
-                    # An unfinished admission remains owned and bounded by the
-                    # factory. Its callback will request owner cancellation.
-                    logger.warning("central cancellation unconfirmed", exc_info=True)
-                    details = {"reason": "cancellation_unconfirmed"}
-                    if receipt is not None:
-                        details["task_id"] = receipt.task_id
-                    raise acp.RequestError(
-                        -32001, "Central cancellation outcome unknown", details
-                    ) from None
+                admission.stop()
+                await self._stopped(operation, current, turn, admission)
                 raise
             finally:
                 waiting.cancel()
                 await asyncio.gather(waiting, return_exceptions=True)
+
+    async def _stopped(
+        self,
+        operation: asyncio.Task[Any],
+        current: Callable[[], Any],
+        turn: Turn,
+        admission: Admission,
+    ) -> None:
+        """Stop the run of a turn, or say that nobody knows whether it has stopped."""
+        try:
+            async with asyncio.timeout(5):
+                task_id = await admission.task_id()
+                caller = current()
+                with use_session(caller.session):
+                    await self._cancel(caller, task_id)
+                if turn.client is None:
+                    operation.cancel()
+                # The run of a folder ends by itself after the stop, and until then its
+                # client side stays bound to it.
+                await asyncio.gather(operation, return_exceptions=True)
+        except (Exception, asyncio.CancelledError):
+            # An unfinished admission remains owned and bounded by the factory. Its
+            # callback will request owner cancellation.
+            logger.warning("central cancellation unconfirmed", exc_info=True)
+            said = "Central cancellation outcome unknown"
+            raise acp.RequestError(-32001, said, admission.unconfirmed()) from None
+
+    async def _worked(
+        self,
+        turn: Turn,
+        current: Callable[[], Any],
+        admission: Admission,
+    ) -> dict[str, Any]:
+        """Start the run and give its task when it has ended.
+
+        No call of arbora may last as long as a turn in a folder can: a person reads each
+        question. So that run is started, and its end is awaited here.
+        """
+        key = "acp-" + uuid4().hex
+        waits = {} if turn.client is None else {"blocking": False}
+        started = await invoke(
+            "agents.run",
+            {"message": turn.message(key), **waits},
+            current(),
+            Surface.HTTP,
+            services=self.invocation.services,
+            idempotency_key=key,
+        )
+        task = _task(started)
+        if turn.client is None:
+            return task
+        return await self._end_of(admission.receipt, current)
+
+    async def _end_of(self, receipt: Any, current: Callable[[], Any]) -> dict[str, Any]:
+        """The task of a started run once its end is committed."""
+        log = self.owner.events
+        signal = log.subscribe(receipt.work_item_id)
+        try:
+            while True:
+                signal.clear()
+                with use_session(current().session):
+                    task = await self.owner.get(receipt.task_id)
+                if task is None:
+                    raise RuntimeError("Central ACP task is gone")
+                if task.status.state in _ENDED:
+                    return dict(task.model_dump(mode="json", by_alias=True))
+                await log.clock.wait(signal, _LOOK_AGAIN_S)
+        finally:
+            log.unsubscribe(receipt.work_item_id, signal)
+
+    async def asked_by_person(
+        self, caller: Any, op: str, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """One operation as the person of the connection, outside of every run.
+
+        A preview is accepted once: the person has just seen exactly this and chose it. So
+        only the operations stand here that decide about a question of the session or end a
+        run. Every rule of the operation still holds, also those about money.
+        """
+        _require_of_the_person(op)
+        call = partial(
+            invoke,
+            op,
+            params,
+            caller,
+            Surface.HTTP,
+            services=self.invocation.services,
+            idempotency_key="acp-person-" + uuid4().hex,
+        )
+        with use_session(caller.session):
+            made = await call()
+            if isinstance(made, OpError) and made.code == "CONFIRMATION_REQUIRED":
+                made = await call(plan_ref=made.details.get("plan_ref"))
+        return _answered(made)
 
     async def _cancel(self, caller: Any, task_id: str) -> None:
         for op in ("agents.tasks.cancel", "agents.tasks.get"):
@@ -250,6 +302,11 @@ class CentralACPFactory:
             _, pending = await asyncio.wait(tasks, timeout=5)
             if pending:
                 raise RuntimeError("Central ACP shutdown outcome unknown")
+
+
+def _require_of_the_person(op: str) -> None:
+    if op not in _OF_THE_PERSON:
+        raise PermissionError("Not an operation of a coding session")
 
 
 def _cancelled(op: str, value: dict[str, Any], task_id: str) -> bool:
@@ -278,6 +335,13 @@ def _refused(refusal: OpError) -> acp.RequestError:
             f"the administrator to name this editor's client in {PERSON_CLIENTS_SETTING}."
         )
     return acp.RequestError(-32001, said, {"reason": refusal.code})
+
+
+def _answered(result: Any) -> dict[str, Any]:
+    """The answer of an operation as it is, or its refusal."""
+    if isinstance(result, OpError):
+        raise _refused(result)
+    return dict(result.value)
 
 
 def _task(result: Any) -> dict[str, Any]:

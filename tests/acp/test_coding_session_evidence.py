@@ -9,7 +9,7 @@ from dataclasses import fields
 import pytest
 from meristem.host_ports import ClientCapabilityRefused
 
-from arbora.acp.adapter import _EffectTransport
+from arbora.acp.client_transport import ClientTransport
 from arbora.acp.coding_session import ClientCapability
 from arbora.acp.trace import ACP_LOGGER, AcpTraceRecord
 from tests.acp.test_coding_session_refusal import _agent, _Forwarded
@@ -33,7 +33,7 @@ def test_record_fields_without_content(caplog: pytest.LogCaptureFixture) -> None
     granted = _agent(_CAPS)
     granted._client = _Forwarded("allow_once")
     asyncio.run(
-        _EffectTransport(granted, "s").call(
+        ClientTransport(granted, "s").call(
             "fs/write_text_file", {"path": "/workspace/a", "content": "SECRET BODY"}
         )
     )
@@ -41,7 +41,7 @@ def test_record_fields_without_content(caplog: pytest.LogCaptureFixture) -> None
     denied._client = _Forwarded("reject")
     with pytest.raises(ClientCapabilityRefused):
         asyncio.run(
-            _EffectTransport(denied, "s").call(
+            ClientTransport(denied, "s").call(
                 "terminal/create", {"command": "echo SECRET OUTPUT"}
             )
         )

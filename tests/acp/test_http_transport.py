@@ -21,7 +21,11 @@ from starlette.applications import Starlette
 from starlette.datastructures import Headers
 
 from arbora.acp.adapter import HostedACPAgent
-from arbora.acp.http_transport import AcpHttpLimits, register_acp_routes
+from arbora.acp.http_transport import (
+    _REMEMBERED_IDS,
+    AcpHttpLimits,
+    register_acp_routes,
+)
 from arbora.acp.session_policy import AcpSessionPolicy
 from arbora.core.settings import RuntimeConfig
 from arbora.security.actor_context import ActorContext, SessionUse
@@ -170,7 +174,14 @@ class _Client:
     async def read_text_file(self, session_id, path, **kwargs):
         target = Path(path)
         assert target.is_absolute() and target.is_relative_to(self.root)
-        return schema.ReadTextFileResponse(content=target.read_text())
+        return schema.ReadTextFileResponse(content=text_or_not_found(target))
+
+
+def text_or_not_found(target: Path) -> str:
+    try:
+        return target.read_text()
+    except FileNotFoundError:
+        raise acp.RequestError.resource_not_found(str(target)) from None
 
 
 class _HttpTransport(asyncio.Transport):
@@ -314,8 +325,24 @@ async def test_carrier_refuses_foreign_identity_replay_and_duplicate(http_server
         assert (await conn.new_session(cwd=str(root))).session_id
 
 
-async def test_missing_identity_factory_and_connection_bounds(http_server):
-    http, root, _, app = http_server
+@pytest.mark.parametrize(
+    ("factory", "reason"),
+    [
+        (None, "coding_door_not_composed"),
+        (lambda *_, **__: object(), "chat_adapter_unavailable"),
+    ],
+)
+async def test_the_refusal_says_whether_the_door_or_its_adapter_is_missing(
+    http_server, factory, reason
+):
+    http, _, _, app = http_server
+    app.state.acp_agent_factory = factory
+    refused = await http.post("/api/acp/connections")
+    assert (refused.status_code, reason in refused.text) == (503, True)
+
+
+async def test_missing_identity_and_connection_bounds(http_server):
+    http, root, _, _ = http_server
     assert (
         await http.post(
             "/api/acp/connections",
@@ -325,10 +352,6 @@ async def test_missing_identity_factory_and_connection_bounds(http_server):
     missing = http.build_request("POST", "/api/acp/connections")
     del missing.headers["x-test-user"]
     assert (await http.send(missing)).status_code == 401
-    factory = app.state.acp_agent_factory
-    app.state.acp_agent_factory = None
-    assert (await http.post("/api/acp/connections")).status_code == 503
-    app.state.acp_agent_factory = factory
     paths = []
     try:
         for _ in range(2):
@@ -411,6 +434,64 @@ async def test_inbound_message_count_and_malformed_frames_are_bounded(http_serve
         assert exceeded.json()["error"] == "message_limit"
 
 
+@pytest.mark.spec("ARBORA-ACP-R001.10.4")
+@pytest.mark.parametrize(
+    "http_server", [AcpHttpLimits(connections=3, person_connections=1)], indirect=True
+)
+async def test_one_person_can_not_take_every_connection(http_server):
+    http, _, _, _ = http_server
+    opened = await http.post("/api/acp/connections")
+    refused = await http.post("/api/acp/connections")
+    other = await http.post("/api/acp/connections", headers={"x-test-user": "bob"})
+    assert (opened.status_code, refused.status_code, other.status_code) == (
+        201,
+        429,
+        201,
+    )
+    assert refused.json() == {
+        "error": "person_connection_limit",
+        "setting": "ACP_PERSON_CONNECTIONS",
+    }
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.4")
+def test_the_carrier_takes_its_limits_from_the_settings(monkeypatch):
+    working_day = AcpHttpLimits.from_config()
+    assert working_day.idle_seconds >= 8 * 3600 and working_day.frame_bytes >= 2**22
+    monkeypatch.setenv("ACP_SESSION_IDLE_SECONDS", "7")
+    monkeypatch.setenv("ACP_TIMEOUT_SECONDS", "3")
+    changed = AcpHttpLimits.from_config()
+    # A body that never ends is no idle session: it has the short limit of one step.
+    assert (changed.idle_seconds, changed.body_seconds) == (7, 3)
+    with pytest.raises(ValueError, match="ACP_QUEUED_BYTES"):
+        AcpHttpLimits(frame_bytes=100, queued_bytes=99)
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.4")
+@pytest.mark.parametrize(
+    "http_server",
+    [AcpHttpLimits(frame_bytes=100, queued_bytes=250, queued_frames=9)],
+    indirect=True,
+)
+async def test_a_client_that_does_not_read_is_bounded_in_bytes_and_ids(http_server):
+    http, _, _, app = http_server
+    opened = (await http.post("/api/acp/connections")).json()
+    gateway = app.state.acp_close_connections.__self__
+    connection = gateway.connections[opened["connectionId"]]
+    for identifier in range(_REMEMBERED_IDS + 10):
+        connection.remember(identifier)
+    assert len(connection.seen) == _REMEMBERED_IDS
+    for again in (_REMEMBERED_IDS + 9, "x" * 1000):
+        with pytest.raises(ValueError, match="duplicate_request|invalid_id"):
+            connection.remember(again)
+    frame = b'"' + b"x" * 98 + b'"'
+    connection.transport.write(frame)
+    connection.transport.write(frame)
+    with pytest.raises(ConnectionError, match="queue limit"):
+        connection.transport.write(frame)
+    assert connection.transport.closed
+
+
 @pytest.mark.parametrize(
     "http_server", [AcpHttpLimits(lifetime_seconds=0.3, idle_seconds=2)], indirect=True
 )
@@ -434,7 +515,7 @@ async def test_connection_lifetime_cancels_without_further_messages(http_server)
 
 
 @pytest.mark.parametrize(
-    "http_server", [AcpHttpLimits(idle_seconds=0.1)], indirect=True
+    "http_server", [AcpHttpLimits(body_seconds=0.1)], indirect=True
 )
 async def test_request_body_has_a_reception_deadline(http_server):
     http, _, _, _ = http_server

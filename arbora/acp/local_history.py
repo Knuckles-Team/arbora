@@ -36,9 +36,9 @@ class LocalConversationHistory:
         self,
         model: str,
         *,
-        max_sessions: int = 16,
-        max_turns: int = 64,
-        max_bytes: int = 1_048_576,
+        max_sessions: int = 64,
+        max_turns: int = 1000,
+        max_bytes: int = 33_554_432,
     ) -> None:
         if any(
             type(n) is not int or n < 1 for n in (max_sessions, max_turns, max_bytes)

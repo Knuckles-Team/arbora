@@ -554,11 +554,12 @@ class WorkItemA2AAuthority:
         model_profile: Any = None,
     ) -> dict[str, Any]:
         from arbora.a2a.source_grant import work_item_grant_metadata
-        from arbora.agent_runs import native_stream_protocol
+        from arbora.agent_runs import native_folder, native_stream_protocol
 
         protocol = native_stream_protocol()
         return {
             **root_part(),
+            **native_folder(),
             # Only the grant the verified admission bound; never message text.
             **work_item_grant_metadata(),
             **(

@@ -36,8 +36,8 @@ __all__ = [
 
 #: The approval check judges the client of a decision itself; a denial needs none.
 DECISION_OPERATION = "approvals.decide"
-#: It tells the person whether they could decide now, so it has to see the same way.
-_SHOWS_DECISION = "approvals.get"
+#: The reads say whether the caller could decide here, so they judge the way as well.
+_ABOUT_DECISIONS = frozenset({DECISION_OPERATION, "approvals.get", "approvals.list"})
 #: Operations whose caller gets a connector's answer directly, or no value of it at all:
 #: ``secrets.sync`` copies between stores and answers with names only.
 _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
@@ -64,9 +64,8 @@ _LOCAL_PAGE = MappingProxyType(
 )
 
 
-def _is_personal(op_id: str, params: Any) -> bool:
-    named = op_id in {DECISION_OPERATION, _SHOWS_DECISION}
-    return named or is_personal(op_id, params)
+def _judges_the_way(op_id: str, params: Any) -> bool:
+    return op_id in _ABOUT_DECISIONS or is_personal(op_id, params)
 
 
 def _is_direct(op_id: str, caller: Any) -> bool:
@@ -110,7 +109,7 @@ def with_own_client(
         facts["direct"] = _is_direct(op_id, caller)
         facts["by_person"] = _is_asked_by_person(op_id, caller, clients)
         facts["in_person"] = _is_in_person(caller, clients)
-    if not (asked and _is_personal(op_id, params)):
+    if not (asked and _judges_the_way(op_id, params)):
         facts |= {"own_request": False, "client": "", "admission": ""}
     return replace(caller, **facts)
 

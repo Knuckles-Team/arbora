@@ -69,6 +69,16 @@ ALLOWED_REQUIRES = frozenset(
 #: The hosted intent tools an agent in a run can be given; its record names which.
 RUN_TOOLS = ("find", "act", "ask")
 
+#: The tools of a folder run. The client does each step; arbora has none of them itself.
+FOLDER_TOOLS = (
+    "read_file",
+    "list_files",
+    "search_files",
+    "edit_file",
+    "write_file",
+    "run_command",
+)
+
 _AGENT_KEYS = frozenset(
     {
         "agent_id",
@@ -180,8 +190,9 @@ def _requires(record: Mapping[str, Any], label: str) -> tuple[str, ...]:
 
 def _tools(record: Mapping[str, Any], label: str) -> tuple[str, ...]:
     tools = _strings(record, "tools", label)
-    if not tools or not set(tools) <= set(RUN_TOOLS):
-        raise CatalogError(f"{label}: tools must be some of {sorted(RUN_TOOLS)}")
+    known = {*RUN_TOOLS, *FOLDER_TOOLS}
+    if not tools or not set(tools) <= known:
+        raise CatalogError(f"{label}: tools must be some of {sorted(known)}")
     return tools
 
 

@@ -119,3 +119,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T9122 [US5] ARBORA-BUILTIN-R082 Build and prove: The catalog holds an `alert-triage` agent for alerts and warnings.
 - [ ] T9123 [US5] ARBORA-BUILTIN-R083 Build and prove: The `alert-triage` agent owns a served prompt document.
 - [ ] T9124 [US5] ARBORA-BUILTIN-R084 Build and prove: The `alert-triage` agent hands deep work to two other built-in agents.
+- [ ] T9564 ARBORA-BUILTIN-R097 One agent codes in the folder of a person.
+  - Files: `arbora/builtin_agents/catalog.json`, `arbora/prompts/builtin-folder-coder.json`, `tests/builtin_agents/test_folder_coder.py`.
+  - Outcome: The run must have the shipped instructions and only the client tools.
+  - Refusal triggers: `folder_needed`.
+  - Accept: `pytest tests/builtin_agents/test_folder_coder.py -q`.

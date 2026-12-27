@@ -139,7 +139,8 @@ def register_graph_routes(app, host, prefix: str = "/api") -> None:
 
     from arbora.acp.http_transport import register_acp_routes
 
-    register_acp_routes(app, prefix=prefix)
+    register_acp_routes(app, prefix=f"{prefix}/acp")
+    application.compose_coding_door(app)
 
     from arbora.messaging.webhook_ingress import register_inbound_route
 

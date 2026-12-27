@@ -148,10 +148,10 @@ async def test_real_stdio_refuses_effects_recovery_and_unknown_session(connected
         if u.session_update == "agent_message_chunk"
     )
     # A write is asked of the client once; a declined answer refuses it and
-    # nothing is written.
+    # nothing is written. The question starts from the present text of the file.
     assert "permission_denied" in text
     assert client.permission_requests == ["Permission: fs/write_text_file"]
-    assert not client.writes and not client.reads
+    assert not client.writes and client.reads == [str(Path(root) / "test.txt")]
     with pytest.raises(acp.RequestError):
         await conn.load_session(session_id=session.session_id, cwd=root, mcp_servers=[])
     with pytest.raises(acp.RequestError):
@@ -317,7 +317,9 @@ async def test_oversized_preview_is_not_sent_and_cannot_write(connected):
     await conn.prompt(
         session_id=session.session_id, prompt=[acp.text_block("bigwrite")]
     )
-    assert not [u for u in client.updates if u.session_update == "tool_call"]
+    assert (client.permission_requests, client.writes) == ([], [])
+    shown = repr(client.updates)
+    assert ("ACP_TURN_BYTES" in shown, "xxx" in shown) == (True, False)
     assert (Path(root) / "test.txt").read_text() == "client file text"
     assert sum(len(u.model_dump_json().encode()) for u in client.updates) <= 4096
 
@@ -463,30 +465,49 @@ async def test_closing_session_cannot_admit_new_work(admitted_agent, whole_adapt
         await agent.aclose()
 
 
-async def test_authority_rechecked_after_read_preview(admitted_agent):
-    from arbora.acp.adapter import _ReadTransport
+@pytest.fixture
+async def changing(admitted_agent):
+    """A session, and the moment in which another person takes the place of the first."""
+    from arbora.acp.client_transport import ClientTransport
+    from arbora.acp.run_updates import RunUpdates
     from arbora.acp.session_policy import PrincipalContext
 
     agent, principal, _ = admitted_agent
-    client = agent._client
+    files = schema.FileSystemCapabilities(read_text_file=True, write_text_file=True)
     await agent.initialize(
-        protocol_version=1,
-        client_capabilities=schema.ClientCapabilities(
-            fs=schema.FileSystemCapabilities(read_text_file=True)
-        ),
+        protocol_version=1, client_capabilities=schema.ClientCapabilities(fs=files)
     )
-    session = await agent.new_session(cwd="/workspace")
+    session = (await agent.new_session(cwd="/workspace")).session_id
 
-    async def update(*args, **kwargs):
+    async def other_person(*args, **kwargs):
         principal[0] = PrincipalContext("other", "tenant", frozenset({"kg:write"}))
+        yes = schema.AllowedOutcome(outcome="selected", option_id="allow_once")
+        return schema.RequestPermissionResponse(outcome=yes)
 
-    client.session_update = update
-    with pytest.raises(acp.RequestError):
-        await _ReadTransport(agent, session.session_id).call(
-            "fs/read_text_file", {"path": "test.txt"}
-        )
-    assert not client.reads
+    updates = RunUpdates(lambda u: agent._send_update(session, u), thinking=False)
+    yield agent._client, updates, ClientTransport(agent, session, updates), other_person
+    assert (agent._client.reads, agent._client.writes) == ([], [])
     await agent.aclose()
+
+
+async def test_authority_rechecked_after_read_preview(changing):
+    from pydantic_ai.messages import FunctionToolCallEvent, ToolCallPart
+
+    client, updates, transport, other_person = changing
+    client.session_update = other_person
+    step = {"path": "test.txt"}
+    await updates.observe(FunctionToolCallEvent(ToolCallPart("read_file", step)))
+    with pytest.raises(acp.RequestError):
+        await transport.call("fs/read_text_file", step)
+
+
+async def test_authority_rechecked_after_the_answer_of_a_person(changing):
+    client, _updates, transport, other_person = changing
+    client.request_permission = other_person
+    with pytest.raises(acp.RequestError):
+        await transport.call(
+            "fs/write_text_file", {"path": "test.txt", "content": "x", "oldText": None}
+        )
 
 
 async def test_real_stdio_close_refuses_subsequent_prompt(connected):

@@ -31,6 +31,7 @@ from arbora.fleet.server_admin import (
 )
 from arbora.fleet.server_class import held_items, stdio_notice
 from arbora.fleet.server_registry import registry_view
+from arbora.fleet.whose_system import whose_system
 
 __all__ = ["class_row", "no_probe", "registered_names", "what_to_confirm"]
 
@@ -80,6 +81,7 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
         **describe(registration, partial(_digests, name, probe)),
         **_refused_detail(registration),
         **_admission_detail(name),
+        "system": whose_system(name).shown(),
         **stdio_notice(registration),
         **launch_detail(registration),
         **endpoint_notice(registration),

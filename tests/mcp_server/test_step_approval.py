@@ -59,13 +59,18 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def call(
-    door: Door, questions: Questions, events: list[Any], *, is_step: bool = True
+    door: Door,
+    questions: Questions,
+    events: list[Any],
+    *,
+    is_step: bool = True,
+    asked: Any = CALL,
 ) -> Any:
     agent = replace(checked_agent("a"), is_step=is_step)
     history = SimpleNamespace(questions=questions)
     with scope(definition=agent, history=history):
         return await runtime._call_native_intent(
-            "act", door, "run", CALL, events.append
+            "act", door, "run", asked, events.append
         )
 
 
@@ -85,6 +90,13 @@ async def test_the_approved_plan_is_sent_once_and_its_answer_goes_to_the_model()
         ("asked", QUESTION, None, "restart"),
         ("ok", None, QUESTION, "restart"),
     ]
+
+
+async def test_a_plan_that_the_call_asked_for_is_sent_with_the_same_word() -> None:
+    """Without it arbora sees a call that needs no plan, and refuses the approved one."""
+    door, asked = Door(), {**CALL, "require_plan": True}
+    assert await call(door, Questions(QuestionState.APPROVED), [], asked=asked) == DONE
+    assert [one["require_plan"] for one in door.asked] == [True, True]
 
 
 @pytest.mark.parametrize(

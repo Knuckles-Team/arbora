@@ -686,6 +686,8 @@ def _confirmation(
             "approved",
             "approved_by",
             "definitions",
+            "readers",
+            "system",
             "proof_failed",
             "pack_release",
             "pack_digest",

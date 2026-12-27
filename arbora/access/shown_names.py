@@ -63,6 +63,8 @@ _DEFINED = MappingProxyType(
         "fleet.server.enable": "name",
         "fleet.server.remove": "name",
         "fleet.server.set_readers": "name readers replaces",
+        "fleet.server.approve_endpoint": "name endpoint endpoint_digest",
+        "fleet.server.set_system": "name system replaces",
         "fleet.servers.register": "name",
         "fleet.servers.remove": "name",
         "fleet.servers.update": "name",

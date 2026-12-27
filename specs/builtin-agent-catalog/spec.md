@@ -107,7 +107,7 @@ An operator wants an agent that reads alerts and warnings, gathers evidence and 
 
 ## Requirements
 
-- **FR-001**: The catalog module loads and validates 21 agent definitions (5 tier-1 core, 16 tier-2 domain) and 20 tier-3 forge template seeds from package data at import; malformed data fails closed. Rows: `ARBORA-BUILTIN-R001`.
+- **FR-001**: The catalog module loads and validates 22 agent definitions (5 tier-1 core, 17 tier-2 domain) and 20 tier-3 forge template seeds from package data at import; malformed data fails closed. Rows: `ARBORA-BUILTIN-R001`.
 - **FR-002**: A built-in agent runs only with exactly the content that arbora ships; arbora never rewrites a record. Rows: `ARBORA-BUILTIN-R002`.
 - **FR-003**: Arbora publishes the missing parts, entries and cards of its agents at start-up, in the tenant of the installation. Rows: `ARBORA-BUILTIN-R003`.
 - **FR-004**: Each catalog agent owns a prompt document served as a native MCP prompt under topic `builtin-agent`. Rows: `ARBORA-BUILTIN-R004`.

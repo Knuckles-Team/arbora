@@ -39,7 +39,9 @@ def _write_grants(config_dir: Path, rows: list[dict[str, str]]) -> None:
     )
 
 
-async def _audit(stack: dict[str, Any]) -> list[dict[str, str]]:
+async def _audit(
+    stack: dict[str, Any], operation: str = OPERATION
+) -> list[dict[str, str]]:
     """The fields of each engine audit record of the operation, oldest first."""
     from medulla import MedullaClient
 
@@ -60,7 +62,7 @@ async def _audit(stack: dict[str, Any]) -> list[dict[str, str]]:
         },
     )
     try:
-        page = await client.admin.audit_list(chain="graph", op=OPERATION)
+        page = await client.admin.audit_list(chain="graph", op=operation)
     finally:
         await client.close()
     return [

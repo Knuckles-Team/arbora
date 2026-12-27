@@ -44,6 +44,7 @@ from arbora.fleet.server_registry import (
     registry_view,
 )
 from arbora.fleet.shared_multiplexer import apply_where_served, run_where_served
+from arbora.fleet.whose_system import whose_system
 
 __all__ = ["ServerAdmin", "admit_call", "install_server_admin", "server_admin"]
 
@@ -366,6 +367,25 @@ class ServerAdmin:
         await self._apply(approved)
         await self._look_at(approved)
         return self._report(approved) | _only_after_a_sign_in(approved)
+
+    async def set_system(
+        self, caller: Any, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Record whose system this server works at; the running server stays as it is."""
+        name, wanted = str(params["name"]), str(params["system"])
+        current = await self.registration(name)
+        if current is None:
+            raise RegistryRefused("SERVER_UNKNOWN", name)
+        if whose_system(name).system != params["replaces"]:
+            raise RegistryRefused("REGISTRATION_CONFLICT", "the mark changed")
+        await self._write(
+            self._registry.set_system,
+            name,
+            "" if wanted == "declared" else wanted,
+            revision=current.revision,
+            actor=_actor(caller),
+        )
+        return {"name": name, "system": whose_system(name).shown()}
 
     async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """Approve what the server serves now, and its effects, as an external server.

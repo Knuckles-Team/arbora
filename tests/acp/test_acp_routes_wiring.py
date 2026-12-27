@@ -27,10 +27,10 @@ async def test_effect_path_reaches_decide_effect(coding_server, monkeypatch):  #
             session_id=session.session_id, prompt=[acp.text_block("write")]
         )
 
-    # The write asked the client first, and only then was forwarded.
+    # The write starts from what is there, asks the client, and only then is forwarded.
     assert ("fs/write_text_file", None) in decided
     assert ("fs/write_text_file", "allow_once") in decided
-    assert client.events == ["permission", "write"]
+    assert client.events == ["read", "permission", "write"]
     assert client.writes == [(str(root / "out.txt"), "written")]
 
 

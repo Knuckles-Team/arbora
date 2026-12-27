@@ -1264,6 +1264,11 @@ class NativeGatewayApplication:
     def ensure_tools_registered(self) -> None:
         runtime.ensure_tools_registered(self._caches)
 
+    def compose_coding_door(self, app: Any) -> None:
+        """Put the door for coding sessions behind the routes of ``app``."""
+        if self._invocation is not None:
+            self._invocation.serve_acp(app)
+
     def mount_rest_routes(
         self,
         app: Any,

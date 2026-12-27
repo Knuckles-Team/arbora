@@ -119,7 +119,6 @@ async def test_local_identity_renewal_keeps_same_binding(monkeypatch):
             workspace_root="/workspace",
             request_limit=4,
             timeout_seconds=10,
-            client_reads=False,
         )
     )
     agent.on_connect(Client())
@@ -176,7 +175,7 @@ async def test_stdio_eof_truncated_and_oversized_frames_are_bounded(
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env=dict(os.environ),
+        env={**os.environ, "ACP_FRAME_BYTES": "65536"},
     )
     # Readiness is not the behaviour under test: wait for it with a hang guard only.
     await asyncio.wait_for(_until_ready(process.stderr), 120)

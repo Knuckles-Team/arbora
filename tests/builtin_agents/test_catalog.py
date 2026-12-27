@@ -29,9 +29,9 @@ def _document() -> dict[str, Any]:
 @pytest.mark.spec("ARBORA-BUILTIN-R001")
 def test_the_catalog_loads_with_unique_valid_definitions() -> None:
     catalog = load_catalog()
-    assert len(catalog.agents) == 21
+    assert len(catalog.agents) == 22
     assert sum(1 for spec in catalog.agents if spec.tier == 1) == 5
-    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 16
+    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 17
     assert len(catalog.forge_templates) == 20
     agent_ids = [spec.agent_id for spec in catalog.agents]
     assert len(set(agent_ids)) == len(agent_ids)
@@ -105,7 +105,8 @@ def test_every_agent_definition_owns_a_prompt_document() -> None:
         assert document["identity"]["role"] and document["identity"]["goal"]
         directive = document["instructions"]["core_directive"]
         assert directive.strip()
-        assert any(tool in directive for tool in ("`ask`", "`find`", "`act`"))
+        words = (*spec.tools, "ask", "find", "act")
+        assert any(f"`{tool}`" in directive for tool in words)
         assert document["serves"] == f"Agent:{spec.agent_id}"
 
     # A catalog agent whose prompt document is missing fails the import check.

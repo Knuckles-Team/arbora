@@ -25,8 +25,8 @@ async def test_read_passes_write_waits_untrusted_root_refused(coding_server):  #
         await conn.prompt(
             session_id=session.session_id, prompt=[acp.text_block("write")]
         )
-        # The write waits for session/request_permission, then is forwarded.
-        assert client.events == ["read", "permission", "write"]
+        # The write reads what it starts from, waits for session/request_permission, then is forwarded.
+        assert client.events == ["read", "read", "permission", "write"]
 
     # A foreign principal never reaches the connection (tenant-scoped carrier).
     async with coding_connection(http, root, "allow_once"):

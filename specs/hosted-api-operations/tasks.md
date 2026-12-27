@@ -689,11 +689,31 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9750 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
 - [ ] T9751 [US1] ARBORA-OPS-R918.28 A connector call that needs a person can always be asked for. Bound to tests/api/test_built_in_rule.py. Size: M, 1 PR, 6 hours.
 - [ ] T9200 [US1] ARBORA-OPS-R918.29 One person can let arbora approve in their place. Bound to tests/api/test_bypass_approvals.py. Size: M, 1 PR, 6 hours.
+- [ ] T9742 [US1] ARBORA-OPS-R918.29.1 A person switches the bypass on at arbora's own page only. Size: M.
+  - Files: new `arbora/access/bypass_switch.py`, new `arbora/api/ops/bypass.py`.
+- [ ] T9743 [US1] ARBORA-OPS-R918.29.2 A person sees the bypass everywhere and ends it everywhere. Size: S.
+  - Files: new `arbora/api/ops/bypass.py`, `arbora/api/ops/approvals.py`.
+- [ ] T9744 [US1] ARBORA-OPS-R918.29.3 One judgement says for every door whether the bypass covers something. Size: M.
+  - Files: new `arbora/access/bypass_judgement.py`, `arbora/access/bypass_approvals.py`.
+- [ ] T9745 [US1] ARBORA-OPS-R918.29.4 The bypass covers the work in the folder of a person. Size: M.
+  - Files: `arbora/acp/coding_session.py`, `arbora/acp/effects.py`.
+- [ ] T9746 [US1] ARBORA-OPS-R918.29.5 The bypass covers calls that leave, with one combination that still asks. Size: S.
+  - Files: `arbora/mcp_server/folder_calls.py`.
+- [ ] T9747 [US1] ARBORA-OPS-R918.29.6 The local person switches the bypass on at the local page. Size: S.
+  - Files: `arbora/webui_host/confirm_page.py`, `arbora/access/local_approval.py`.
+- [ ] T9748 [US1] ARBORA-OPS-R918.29.7 A message channel shows the bypass, ends it and links to the page. Size: S.
+  - Files: `arbora/messaging/`.
+- [ ] T9749 [US1] ARBORA-OPS-R918.29.8 The bypass accepts the named tools of arbora's own page. Size: S.
+  - Files: `arbora/browser_control/browser_control_proposals.py`.
+- [ ] T9750 [US1] ARBORA-OPS-R918.29.9 On a foreign site the bypass covers only sites that the person named. Size: M.
+  - Release: with the first tool that drives a foreign site.
 - [ ] T9202 [US1] ARBORA-OPS-R918.34 A stored action rule that cannot be read holds what it may cover. Bound to tests/access/test_action_rules_real_engine.py. Size: M, 1 PR, 6 hours.
 - [ ] T9204 [US1] ARBORA-OPS-R918.51 An approver reads exactly what they approve, and whether they can decide now. Bound to tests/api/test_approval_content.py. Size: S, 1 PR, 3 hours.
 - [x] T9241 [US1] ARBORA-OPS-R918.35 What a run asked for ends with a run that did not finish. Bound to tests/access/test_asking_run.py. Size: S, 1 PR, 3 hours.
 - [ ] T9484 [US1] ARBORA-OPS-R918.54 An approval counts for the tool as it was when the person was asked. Size: S, 1 PR, 2 hours.
-- [ ] T9555 [US1] ARBORA-OPS-R918.55 The bypass covers scheduled and triggered runs. Bound to tests/access/test_bypass_runs.py. Size: M, 1 PR, 6 hours
+- [ ] T9555 [US1] ARBORA-OPS-R918.55 The bypass covers the runs that a covered person starts. Bound to tests/access/test_bypass_runs.py. Size: S, 1 PR, 2 hours.
+- [ ] T9751 [US1] ARBORA-OPS-R918.55.1 The bypass covers the schedules that its person made.
+  - Release: the release after the current one.
 - [ ] T9556 [US1] ARBORA-OPS-R918.56 Money asks its person with payee and amount. Bound to tests/access/test_money_asks.py. Size: M, 1 PR, 6 hours
 - [ ] T9557 [US1] ARBORA-OPS-R918.57 A bounded second switch for money. Bound to tests/access/test_bypass_danger.py. Size: L, 2 PRs, 12 hours
 - [x] T9519 [US1] ARBORA-OPS-R918.58 The bypass does not repeat a call whose end nobody knows. Bound to tests/api/test_open_calls.py. Size: S, 1 PR, 4 hours.

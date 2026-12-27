@@ -545,6 +545,7 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     if fault:
         view.faults["fleet_file"] = fault
     view.private_hosts = tuple(multiplexer.fleet.config.mcp_http_allowed_private_hosts)
+    view.declarations = getattr(multiplexer.fleet, "declarations", None)
     install_registry_view(view)
     _name_refused_addresses()
     bind_configured_servers(is_configured)

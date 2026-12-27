@@ -40,6 +40,7 @@ __all__ = [
     "passes_on",
     "reads_and_spends",
     "runs_anything",
+    "runs_code",
     "statements_of",
 ]
 
@@ -479,6 +480,11 @@ def runs_anything(tool: str) -> bool:
     runs = _set(spaced) & _RUNS or _RUNS_PHRASE.search(spaced)
     looks = _looks(tool) and _ACTS.isdisjoint(_words(tool))
     return bool(runs) and not looks
+
+
+def runs_code(tool: str, arguments: Any) -> bool:
+    """The same, also for a tool whose arguments choose what it does: ``action: exec``."""
+    return any(map(runs_anything, (tool, *_chosen(tool, arguments))))
 
 
 def statements_of(tool: str, arguments: Any) -> list[str]:

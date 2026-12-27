@@ -133,6 +133,10 @@ def test_what_an_agent_run_asks_for_never_carries_the_client_of_the_page() -> No
     ("op_id", "nested", "client"),
     [
         ("approvals.decide", False, "page"),
+        # They say whether this person could decide over this client.
+        ("approvals.get", False, "page"),
+        ("approvals.list", False, "page"),
+        ("approvals.get", True, ""),
         (TOGGLE, False, "page"),
         # It tells the person whether they could decide.
         ("approvals.get", False, "page"),
@@ -147,6 +151,18 @@ def test_only_the_asked_operation_sees_the_client(
 ) -> None:
     asked = caller(client="page")
     assert with_own_client(op_id, {}, asked, nested=nested).client == client
+
+
+def test_no_other_read_learns_which_program_asks() -> None:
+    """Only the reads about approvals say whether this person can decide here."""
+    asked, seen = caller(client="page"), set()
+    assert asked.own_request
+    reads = [op.id for op in get_registry() if op.effect == Effect.READ]
+    for op_id in reads:
+        inside = with_own_client(op_id, {}, asked, nested=False)
+        if inside.client or inside.own_request:
+            seen.add(op_id)
+    assert seen == {"approvals.get", "approvals.list"} and len(reads) > 100
 
 
 #: A second factor entered just now; the test fills in the time when it runs.
