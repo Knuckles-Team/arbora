@@ -23,7 +23,10 @@ from tests.identity.test_provider_sign_in_real_boot import (
     installation,
 )
 from tests.identity.test_restart_real_boot import _kill
-from tests.identity.test_sessions_end_real_boot import _is_up
+from tests.identity.test_sessions_end_real_boot import (
+    _is_up,
+    _sent_with_its_plan,
+)
 from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _wait
 from tests.test_real_boot_everyday_person import _entries
 
@@ -98,20 +101,6 @@ def _done(provider: Any, person: Any, operation: str, body: dict[str, Any]) -> A
     status, answer = _confirm(person, plan_ref)
     assert status == 200, f"{operation} {json.dumps(answer)}"
     return answer["result"]
-
-
-def _sent_with_its_plan(person: Any, operation: str, body: dict[str, Any]) -> Any:
-    """The answer to a change that comes back with the plan which the person saw."""
-    answer = call(person, operation, body)[1]
-    if not (reference := answer["error"]["details"].get("plan_ref")):
-        body = {**body, "require_plan": True}
-        reference = call(person, operation, body)[1]["error"]["details"]["plan_ref"]
-    headers = {
-        "Idempotency-Key": secrets.token_hex(8),
-        "Arbora-Plan-Ref": reference,
-    }
-    path = f"/api/v1/ops/{operation}"
-    return person.send("POST", path, json=body, headers=headers)
 
 
 def _person(person: Any, name: str) -> dict[str, Any]:

@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ from typing import Any
 import httpx
 import pytest
 
+from arbora.api.invoke.asked_questions import plan_ref_of
 from tests._boot_model import REPLY, SLOW_REPLY_TRIGGER, TOOL_CALL_TRIGGER
 from tests.identity.test_host_commands_real_boot import run_command
 from tests.identity.test_provider_sign_in_real_boot import (
@@ -97,10 +99,31 @@ def _ended(
         status, answer = call(person, "agents.tasks.get", {"task_id": task})
         assert status == 200, answer
         seen[:] = [answer["result"]["value"]]
-        return seen[0]["state"] not in ("queued", "active")
+        return seen[0]["state"] not in ("queued", "active", "pending_approval")
 
     _wait(ended, timeout=within, what="the end of the run", logs=stack["logs"])
     return f"{seen[0]['state']} {seen[0]['error_code']}"
+
+
+def _sent_with_its_plan(person: Any, operation: str, body: dict[str, Any]) -> Any:
+    """The answer to a change that comes back with the plan which the person saw."""
+    answer = call(person, operation, body)[1]
+    if not (reference := answer["error"]["details"].get("plan_ref")):
+        body = {**body, "require_plan": True}
+        reference = call(person, operation, body)[1]["error"]["details"]["plan_ref"]
+    headers = {
+        "Idempotency-Key": secrets.token_hex(8),
+        "Arbora-Plan-Ref": reference,
+    }
+    path = f"/api/v1/ops/{operation}"
+    return person.send("POST", path, json=body, headers=headers)
+
+
+def _question(said: str) -> str:
+    """The plan behind the page that a waiting run names to its person."""
+    found = re.search(r"/console/approve/(action_approval:[0-9a-f]+)", said)
+    assert found, said[-3000:]
+    return plan_ref_of(found[1])
 
 
 def _slow() -> str:
@@ -153,13 +176,14 @@ def test_the_basic_role_stops_a_run_and_reads_its_events() -> None:
     with _set_up() as (stack, _env, provider, browser):
         ada, bob = enter(provider, browser, "ada"), enter(provider, browser, "bob")
         assert REPLY in _ask(ada, "Hello.")[1]
-        [done] = _tasks(ada)
-        status, answer = call(ada, "runs.events", {"run_id": done})
+        [(done, row)] = _tasks(ada).items()
+        named = {"run_id": row["run_id"], "task_id": done}
+        status, answer = call(ada, "runs.events", named)
         assert status == 200, answer
         page = answer["result"]["value"]
         assert (page["availability"], page["terminal"]) == ("available", True), page
         assert page["events"][-1]["type"] == "graph_complete", page
-        foreign = call(bob, "runs.events", {"run_id": done})[1]
+        foreign = call(bob, "runs.events", named)[1]
         assert "graph_complete" not in json.dumps(foreign), foreign
         with ThreadPoolExecutor(1) as other:
             asked = other.submit(_ask, ada, _slow())
@@ -290,12 +314,11 @@ def test_a_run_can_not_confirm_its_own_plan_and_its_person_can() -> None:
     with _set_up() as (stack, _env, provider, browser):
         ada = enter(provider, browser, "ada")
         _status, asked = _ask(ada, order())
-        plan = re.search(r"arbora_plan:[0-9a-f]+", asked)
-        assert plan is not None, f"{asked[-6000:]}\n{stack['logs']()[-8000:]}"
-        _status, sent_back = _ask(ada, order(plan_ref=plan[0]))
+        plan_ref = _question(asked)
+        _status, sent_back = _ask(ada, order(plan_ref=plan_ref))
         assert "approval_pending" in sent_back, sent_back[-6000:]
         assert "dark" not in json.dumps(call(ada, "preferences.get", {}))
-        headers = {"Arbora-Plan-Ref": plan[0], "Idempotency-Key": "ada-says-yes"}
+        headers = {"Arbora-Plan-Ref": plan_ref, "Idempotency-Key": "ada-says-yes"}
         path = "/api/v1/ops/preferences.set"
         done = ada.send("POST", path, json=wish["params"], headers=headers)
         assert done.status_code == 200, f"{done.text}\n{stack['logs']()[-8000:]}"

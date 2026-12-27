@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import time
 from collections.abc import (
@@ -48,6 +49,7 @@ from arbora.fleet.release_proof import (
     is_replaced,
     known_facts,
 )
+from arbora.fleet.server_class import policy_for
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
@@ -126,6 +128,12 @@ def _good(info: Mapping[str, Any] | None) -> bool:
     return isinstance(info, Mapping) and info.get("error") is None
 
 
+def _record_of(server: str) -> int | None:
+    """The revision of the record under which a server is asked now."""
+    registration = policy_for(server).registration
+    return None if registration is None else registration.revision
+
+
 def _still_counts(server: str, info: Mapping[str, Any] | None) -> bool:
     """Whether an earlier answer is good, and of the release that is served now."""
     return info is not None and _good(info) and not is_replaced(server, info)
@@ -155,6 +163,11 @@ def _asks_as_the_person(mux: Any, server: str) -> bool:
     return asks is not None and asks(server)
 
 
+#: When a server was asked, and the revision of its record at that time.
+_Asked = tuple[float, int | None]
+_NEVER: _Asked = (-math.inf, None)
+
+
 class ProbePrimer:
     """Keep the probed half of the fleet catalog current.
 
@@ -181,14 +194,23 @@ class ProbePrimer:
         self._retry_s = retry_s
         self._timeout_s = timeout_s
         self._clock = clock
-        self._attempted: dict[str, float] = {}
-        self._refreshed: dict[str, float] = {}
+        self._attempted: dict[str, _Asked] = {}
+        self._refreshed: dict[str, _Asked] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._background: dict[str, asyncio.Task[Any]] = {}
 
-    def _throttled(self, stamps: Mapping[str, float], server: str) -> bool:
-        last = stamps.get(server)
-        return last is not None and self._clock() - last < self._retry_s
+    def _throttled(self, stamps: Mapping[str, _Asked], server: str) -> bool:
+        """Whether the server was asked just now, under the record that it has now.
+
+        A person who approves its address or its tools changes the record. What it
+        answered before says nothing about it then (ARBORA-FLEET-R101.10).
+        """
+        last_s, record = stamps.get(server, _NEVER)
+        recent = self._clock() - last_s < self._retry_s
+        return recent and record == _record_of(server)
+
+    def _asked_now(self, server: str) -> _Asked:
+        return self._clock(), _record_of(server)
 
     def _fresh(self, server: str) -> bool:
         if not _good(self._mux._probe_cache.get(server)):
@@ -222,7 +244,7 @@ class ProbePrimer:
         """Probe one server; a good cached result clears its retry window."""
         probe = cast(Callable[..., Awaitable[Any]], self._probe)
         previous = self._mux._probe_cache.get(server)
-        self._attempted[server] = self._clock()
+        self._attempted[server] = self._asked_now(server)
         run = probe(server, force=True) if force else probe(server)
         try:
             info = await asyncio.wait_for(run, timeout=self._timeout_s)
@@ -288,7 +310,7 @@ class ProbePrimer:
         """The new answer; within the retry window the kept one."""
         if self._throttled(self._refreshed, server):
             return self._mux._probe_cache.get(server)
-        self._refreshed[server] = self._clock()
+        self._refreshed[server] = self._asked_now(server)
         info = await self._probe_once(server, force=True)
         return self._mux._probe_cache.get(server, info)
 

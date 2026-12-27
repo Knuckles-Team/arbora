@@ -12,7 +12,6 @@ import json
 import os
 import tempfile
 import uuid
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +21,12 @@ from fastmcp import FastMCP
 
 from tests import test_real_boot as real_boot
 from tests.fleet.external_support import mcp_app, serve
+from tests.identity.test_console_confirm_real_boot import (
+    _done,
+    _root,
+    _sent_with_its_plan,
+)
+from tests.identity.test_provider_sign_in_real_boot import call
 from tests.test_real_boot import (  # noqa: F401
     _booted_stack,
     _mcp_session,
@@ -37,19 +42,6 @@ def _boot_root() -> Path:
     root = Path(os.environ.get("ARBORA_BOOT_ROOT", tempfile.gettempdir()))
     root.mkdir(parents=True, exist_ok=True)
     return root
-
-
-@pytest.fixture(scope="module")
-def stack() -> Iterator[dict[str, Any]]:
-    """A booted stack whose operator holds the fleet control scope."""
-    # The boot bound is wall-clock; a loaded build host needs a longer one.
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(real_boot, "BOOT_TIMEOUT_S", 480.0)
-        with _booted_stack(
-            extra_token_roles=("fleet:control", "mcp:admin"), private_root=_boot_root()
-        ) as booted:
-            asyncio.run(_registry_bound(booted))
-            yield booted
 
 
 def _tiny_server(calls: list[str]) -> FastMCP:
@@ -167,110 +159,97 @@ async def _registry_bound(stack: dict[str, Any]) -> None:
         await asyncio.sleep(2.0)
 
 
-async def _address_approved(
-    stack: dict[str, Any], row: dict[str, Any]
-) -> dict[str, Any]:
-    """A person approves the private address in ``row``; the server is first asked then."""
-    assert row["reachable"] is False, row
-    step = row["approve_endpoint"]
-    approved = await _manage(stack, step["op"], step["params"])
-    assert approved["ok"] is True, json.dumps(approved)
-    return dict(_payload(approved))
+class _Admin:
+    """An administrator, signed in at arbora's page."""
+
+    def __init__(self, provider: Any, person: Any, logs: Any) -> None:
+        self.provider, self.person, self.logs = provider, person, logs
+
+    def sent(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
+        """One operation, with its plan where arbora asks for one."""
+        status, answer = call(self.person, op, params)
+        if status == 428:
+            sent = _sent_with_its_plan(self.person, op, params)
+            answer = sent.json()
+        return dict(answer)
+
+    def done(self, op: str, params: dict[str, Any]) -> Any:
+        answer = self.sent(op, params)
+        assert answer["ok"] is True, f"{op}: {answer}\n{self.logs()}"
+        return _payload(answer)
+
+    def server(self) -> dict[str, Any]:
+        rows = self.done("fleet.servers", {})["servers"]
+        return dict(next((row for row in rows if row["name"] == NAME), {}))
+
+    def read(self, key: str) -> dict[str, Any]:
+        wanted = {"server": NAME, "tool": "read_note", "arguments": {"key": key}}
+        return self.sent("fleet.call", wanted)
+
+
+def _registered(admin: _Admin, base: str) -> dict[str, Any]:
+    """The registration, once the fleet is ready for it."""
+    address = {"url": f"{base}/mcp", "allowed_private_hosts": ["127.0.0.1"]}
+    answers: list[dict[str, Any]] = []
+
+    def bound() -> bool:
+        answers.append(admin.sent("fleet.server.register", {"name": NAME, **address}))
+        return (answers[-1].get("error") or {}).get("code") != "UNAVAILABLE"
+
+    real_boot._wait(bound, timeout=300, what="the server registry", logs=admin.logs)
+    assert answers[-1]["ok"] is True, f"{answers[-1]}\n{admin.logs()}"
+    return dict(_payload(answers[-1]))
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.10", "ARBORA-FLEET-R101.33")
-async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_for_good(
-    stack: dict[str, Any],
-) -> None:
+@pytest.mark.timeout(real_boot.HEAVY_BOOT_TEST_TIMEOUT_S)
+def test_an_unknown_server_is_registered_approved_used_and_stopped() -> None:
     calls: list[str] = []
     tiny = mcp_app(_tiny_server(calls))
-    with serve(tiny) as base:
-        async with await _mcp_session(stack) as client:
-            registered = await _manage(
-                stack,
-                "fleet.server.register",
-                {
-                    "name": NAME,
-                    "url": f"{base}/mcp",
-                    "allowed_private_hosts": ["127.0.0.1"],
-                },
-            )
-            assert registered["ok"] is True, f"{registered}\n{stack['logs']()}"
-            assert _payload(registered)["class"] == "pending"
+    page = {"AUTH_APPROVAL_CLIENTS": '["web"]'}
+    with serve(tiny) as base, _root(**page) as (stack, provider, _browser, person):
+        admin = _Admin(provider, person, stack["logs"])
+        assert _registered(admin, base)["class"] == "pending"
 
-            # Pending: listed with its reason, never callable.
-            row = (await _servers(client))[NAME]
-            assert row["class"] == "pending" and row["state"] == "pending", row
-            refused = await _intent(
-                client,
-                "act",
-                "fleet.call",
-                {"server": NAME, "tool": "read_note", "arguments": {"key": "a"}},
-            )
-            assert refused["ok"] is False and not calls, refused
+        # Pending: listed with its reason and its next step, never asked or called.
+        row = admin.server()
+        assert (row["class"], row["state"]) == ("pending", "pending"), row
+        assert row["reachable"] is False and not tiny.requests, row
+        assert admin.read("a")["ok"] is False and not calls
 
-            row = await _address_approved(stack, row)
-            digest = row["admit"]["params"]["definitions_digest"]
-            admitted = await _manage(
-                stack,
-                "fleet.server.admit",
-                {
-                    "name": NAME,
-                    "definitions_digest": digest,
-                    "effects": {"read_note": "read", "write_note": "write"},
-                },
-            )
-            assert admitted["ok"] is True, f"{admitted}\n{stack['logs']()}"
-            assert _payload(admitted)["class"] == "external"
+        # The person signs in again for the private address; then arbora asks the server.
+        step = row["approve_endpoint"]
+        _done(provider, person, step["op"], step["params"])
+        given = admin.server()["admit"]["params"]
+        effects = {"read_note": "read", "write_note": "write"}
+        admitted = admin.done("fleet.server.admit", {**given, "effects": effects})
+        assert admitted["class"] == "external"
 
-            read = await _intent(
-                client,
-                "act",
-                "fleet.call",
-                {"server": NAME, "tool": "read_note", "arguments": {"key": "a"}},
-            )
-            assert read["ok"] is True, f"{read}\n{stack['logs']()}"
-            assert "note:a" in json.dumps(read["result"])
-            assert all("authorization" not in r for r in tiny.requests)
+        read = admin.read("a")
+        assert read["ok"] is True and "note:a" in json.dumps(read), read
+        assert all("authorization" not in r for r in tiny.requests)
 
-            # Asked without executing: an unapproved write answers its preview.
-            asked = _structured(
-                await client.call_tool(
-                    "act",
-                    {
-                        "op": "fleet.call",
-                        "params": {
-                            "server": NAME,
-                            "tool": "write_note",
-                            "arguments": {"key": "a"},
-                        },
-                    },
-                )
-            )
-            assert "wrote:a" not in json.dumps(asked), asked
-            assert asked["result"] is None, asked  # a preview, not a run
-            meta = json.dumps(asked["meta"])
-            # Each write of an external server asks a person, so it counts as destructive.
-            assert '"effect": "destructive"' in meta and "plan" in meta, meta
-            assert calls == ["read_note"], calls  # the write tool never ran unasked
+        # Each write of an external server asks a person, so nothing ran here.
+        write = {"server": NAME, "tool": "write_note", "arguments": {"key": "a"}}
+        status, asked = call(person, "fleet.call", write)
+        assert status == 428 and calls == ["read_note"], asked
+        assert asked["error"]["details"]["effect"] == "destructive", asked
 
-            # Removing is destructive: it is held for an approver, so nothing is removed
-            # here (ARBORA-OPS-R009). Disabling is the operator's own stop.
-            held = await _manage(stack, "fleet.server.remove", {"name": NAME})
-            assert held["ok"] is False, held
-            assert held["error"]["code"] == "APPROVAL_REQUIRED", held
-            stopped = await _manage(stack, "fleet.server.disable", {"name": NAME})
-            assert stopped["ok"] is True, stopped
-            assert (await _servers(client))[NAME]["state"] == "disabled"
+        # Removing is held for an approver. Disabling is the operator's own stop.
+        held = admin.sent("fleet.server.remove", {"name": NAME})
+        assert held["error"]["code"] == "APPROVAL_REQUIRED", held
+        admin.done("fleet.server.disable", {"name": NAME})
+        assert admin.server()["state"] == "disabled"
 
-        await asyncio.to_thread(stack["restart_arbora"])
-        async with await _mcp_session(stack) as client:
-            after = await _servers(client)
-            assert NAME not in after or after[NAME]["state"] == "disabled", after
-            gone = await _intent(
-                client,
-                "act",
-                "fleet.call",
-                {"server": NAME, "tool": "read_note", "arguments": {"key": "b"}},
-            )
-            assert gone["ok"] is False, gone
+        stack["restart_arbora"]()
+        _wait_for_the_page(admin)
+        assert admin.server().get("state", "disabled") == "disabled"
+        assert admin.read("b")["ok"] is False and calls == ["read_note"]
+
+
+def _wait_for_the_page(admin: _Admin) -> None:
+    def listed() -> bool:
+        status, _answer = call(admin.person, "fleet.servers", {})
+        return bool(status == 200)
+
+    real_boot._wait(listed, timeout=300, what="the page", logs=admin.logs)

@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.catalog_composition import probe_primer
 from arbora.fleet.catalog_sources import CombinedFleetSource, external_definitions
 from arbora.fleet.client_toolsets import open_tool_client
 from arbora.fleet.launch_gate import endpoint_digest
@@ -827,3 +828,28 @@ async def test_an_unauthenticated_caller_is_refused_at_the_door_for_an_auth_none
             refusal = authenticate(caller)  # type: ignore[arg-type]
             assert refusal is not None and refusal.code == "UNAUTHENTICATED"
     assert app.requests == []  # a refused caller never reaches the upstream
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.10")
+async def test_a_failure_before_an_approval_does_not_hold_back_the_next_question(
+    registry,
+) -> None:
+    """What a server answered under its old record says nothing about it now."""
+    registry.register(_reg(url="https://ext.example/mcp"), actor="operator")
+    asked: list[str] = []
+    kept: dict[str, Any] = {}
+
+    async def probe_server(name: str, **_options: Any) -> dict[str, Any]:
+        asked.append(name)
+        return {"error": "refused"}
+
+    prime = probe_primer(SimpleNamespace(probe_server=probe_server, _probe_cache=kept))
+    for ask in (prime, prime.refresh):
+        asked.clear()
+        await ask(("ext",))
+        await ask(("ext",))
+        assert len(asked) == 1  # within the window nobody asks again
+        registry.set_desired("ext", "disabled", actor="operator")
+        registry.set_desired("ext", "enabled", actor="operator")
+        await ask(("ext",))
+        assert len(asked) == 2
