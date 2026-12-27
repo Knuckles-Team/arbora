@@ -32,6 +32,8 @@ REASON_CONFIRMATION = "autonomy_require_confirmation"
 #: The closed hint a confirmation refusal carries: preview the call, then confirm.
 HINT_PREVIEW = "preview_with_require_plan"
 CAUSE_UNCALIBRATED = "uncalibrated"
+#: An operator wrote an approval rule for exactly this operation.
+CAUSE_STORED_RULE = "stored_rule"
 
 
 class Verdict(str):

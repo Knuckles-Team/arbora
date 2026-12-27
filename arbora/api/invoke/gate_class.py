@@ -47,6 +47,10 @@ class GateUnreadable(RuntimeError):
     """The gate could not be read, or its answer is malformed."""
 
 
+class DefaultsMissing(GateUnreadable):
+    """The engine holds no rule for it, and arbora has not stored the default ones yet."""
+
+
 class NoPlan(RuntimeError):
     """There is no plan for this call, and the message says why."""
 
@@ -155,7 +159,7 @@ def _known_gate(
 ) -> Mapping[str, Any] | None:
     """``gate``; "no rule" is an answer only when the default rules are ``complete``."""
     if gate is None and not complete:
-        raise GateUnreadable(f"{op_id}: the default rules are not seeded")
+        raise DefaultsMissing(f"{op_id}: the default rules are not seeded")
     return gate
 
 
@@ -281,16 +285,22 @@ def _strictness(gate_class: str) -> int:
     return [str(known) for known in GATE_CLASSES].index(gate_class)
 
 
+async def _read_or_raise(reader: GateReader, name: str, tenant: str) -> Any:
+    try:
+        return await _read_rule(reader, name, tenant)
+    except DefaultsMissing:
+        raise
+    except Exception as error:
+        raise GateUnreadable(name) from error
+
+
 async def _resolved(reader: GateReader, name: str, tenant: str) -> GateResolution:
     """The gate of one class; an unreadable answer raises.
 
     Raises:
         GateUnreadable: the read failed or answered something no gate looks like.
     """
-    try:
-        answer = await _read_rule(reader, name, tenant)
-    except Exception as error:
-        raise GateUnreadable(name) from error
+    answer = await _read_or_raise(reader, name, tenant)
     if answer is None:
         return STRICT_DEFAULT
     gate = _parse(answer) if isinstance(answer, Mapping) else None

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from test_approval_clients import session
 from test_invoke_contract import caller as made_caller
-from test_invoke_contract import operation, run, setup_services
+from test_invoke_contract import engine_gate, operation, run, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.access.person_clients import check_person_clients, person_clients
@@ -21,6 +21,7 @@ from arbora.api.invoke.attended import (
     with_own_client,
 )
 from arbora.api.invoke.autonomy import Verdict
+from arbora.api.invoke.gate_class import no_engine_answer
 from arbora.api.invoke.steps import AnonymousCaller
 from arbora.api.mcp.caller import VerifiedMCPCaller
 from arbora.api.ops._common import Params
@@ -55,6 +56,7 @@ def _answer(
     *,
     params: dict[str, Any] | None = None,
     cause: str | None = "uncalibrated",
+    rule: Any = no_engine_answer,
 ) -> tuple[Any, list[dict[str, Any]]]:
     async def verdict(*_: Any) -> str:
         if cause == "unreadable":
@@ -63,7 +65,7 @@ def _answer(
 
     shape = {"params": _Entry} if op_id == "memory.write" else {}
     services, runtime, audit, *_ = setup_services(
-        operation(id=op_id, **shape), autonomy=verdict
+        operation(id=op_id, **shape), autonomy=verdict, gate_reader=rule
     )
 
     async def done() -> dict[str, Any]:
@@ -370,3 +372,29 @@ def test_a_changing_tool_in_the_run_that_a_person_started_waits(inner: str) -> N
     outer = run(services, supplied=person, op_id="agents.run", idempotency_key="one")
     assert outer.code == "OK"
     assert ran == ["started", "CONFIRMATION_REQUIRED"]
+
+
+# spec: ARBORA-OPS-R867.11
+# spec: ARBORA-OPS-R918.2
+@pytest.mark.parametrize("op_id", sorted(PERSON_ASKS))
+def test_an_operators_rule_counts_also_for_what_a_person_asked_for(
+    monkeypatch: pytest.MonkeyPatch, op_id: str
+) -> None:
+    """A rule that asks somebody is never skipped; a stop alone waits for nobody."""
+    answer, _events = _answer(monkeypatch, op_id, {}, rule=engine_gate)
+    if op_id in {"agents.autonomy.stop", "agents.tasks.cancel"}:
+        assert answer.code == "OK"
+        return
+    assert answer.code == "CONFIRMATION_REQUIRED"
+    assert answer.details["cause"] == "stored_rule"
+
+
+# spec: ARBORA-OPS-R918.2
+def test_an_unreadable_rule_is_not_the_absence_of_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def lost(_op_id: str, _tenant: str) -> Any:
+        raise RuntimeError("no answer")
+
+    answer, _events = _answer(monkeypatch, "preferences.set", {}, rule=lost)
+    assert answer.code == "UNAVAILABLE"

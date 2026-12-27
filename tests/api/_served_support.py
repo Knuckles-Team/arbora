@@ -84,13 +84,13 @@ def with_plans(invocation: Any) -> tuple[Any, Any]:
         FixtureAuthority,
         FixtureJournal,
         FixtureLeases,
-        engine_gate,
+        seeded_rules,
     )
 
     leases, journal = FixtureLeases(auto_approve=True), FixtureJournal()
     services = dataclasses.replace(
         invocation.services,
-        gate_reader=engine_gate,
+        gate_reader=seeded_rules(invocation.services.registry),
         plans=EgPlanStore(
             SimpleNamespace(control_leases=leases),
             lease_kind="fixture.plan",

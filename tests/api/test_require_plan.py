@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import pytest
 from starlette.requests import Request
-from test_invoke_contract import caller, operation, run, setup_services
+from test_invoke_contract import caller, engine_gate, operation, run, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.api.http.routes import _request_params
@@ -21,17 +21,17 @@ from arbora.api.registry import Effect, Registry, Surface
 pytestmark = pytest.mark.spec("ARBORA-OPS-R007.3")
 
 
-def _fleet_services(effect: Effect = Effect.WRITE):
+def _fleet_services(effect: Effect = Effect.WRITE, **changes):
     async def decide(op, params, supplied):
         return fleet_decision(effect=effect)
 
-    return setup_services(operation(id="fleet.call"), fleet_effect=decide)
+    return setup_services(operation(id="fleet.call"), fleet_effect=decide, **changes)
 
 
 def test_require_plan_previews_a_write_fleet_call_and_executes_once_under_the_plan() -> (
     None
 ):
-    services, runtime, _, _, _ = _fleet_services()
+    services, runtime, _, _, _ = _fleet_services(gate_reader=engine_gate)
     preview = run(services, op_id="fleet.call", idempotency_key="k", require_plan=True)
     assert preview.code == "CONFIRMATION_REQUIRED" and not runtime.calls
     ref = preview.details["plan_ref"]

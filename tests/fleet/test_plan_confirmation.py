@@ -131,7 +131,7 @@ def _pipeline():
     from arbora.api.ops.fleet import _plan_confirmed
     from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
     from arbora.mcp_server.served_schema import validate_provider_schema
-    from tests.api.test_invoke_contract import setup_services
+    from tests.api.test_invoke_contract import engine_gate, setup_services
 
     async def destructive(op, params, supplied):
         return FleetCallDecision(
@@ -151,6 +151,7 @@ def _pipeline():
         external_effect_operations=frozenset({"fleet.call"}),
         fleet_effect=destructive,
         schema_validate=validate_provider_schema,
+        gate_reader=engine_gate,
     )
     marked: list[bool] = []
 

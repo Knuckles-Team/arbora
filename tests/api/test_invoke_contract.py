@@ -18,12 +18,14 @@ from arbora.api.invoke import (
     VerifiedCaller,
     invoke,
 )
+from arbora.api.invoke.approval_rules import default_rules
 from arbora.api.invoke.audit import EffectReservation, EffectRow
 from arbora.api.invoke.plan import EgPlanStore
 from arbora.api.policy.eunomia import PolicyGate
 from arbora.api.registry import (
     AuditClass,
     Composite,
+    Confirm,
     Effect,
     EgMethod,
     Executor,
@@ -250,6 +252,17 @@ async def engine_gate(_op_id, _tenant):
     }
 
 
+def seeded_rules(registry):
+    """The rules of a new store: the default ones and one for each operation that plans."""
+    kinds = {rule["approvalActionKind"] for _, rule in default_rules("any", registry)}
+    kinds |= {op.id for op in registry if op.confirm is not Confirm.NONE}
+
+    async def gate(op_id, tenant):
+        return await engine_gate(op_id, tenant) if op_id in kinds else None
+
+    return gate
+
+
 def only_refusals(audit):
     """No entry, or the entry of an act that never began (ARBORA-OPS-R036.5)."""
     return all(entry["result_status"] == "REFUSED" for entry in audit.events)
@@ -262,9 +275,10 @@ def setup_services(op=None, **changes):
         FixtureJournal(),
         FixtureLeases(auto_approve=True),
     )
+    registry = changes.pop("registry", None) or Registry([op or operation()])
     fields = dict(
-        gate_reader=engine_gate,
-        registry=changes.pop("registry", None) or Registry([op or operation()]),
+        gate_reader=seeded_rules(registry),
+        registry=registry,
         runtime=runtime,
         plans=EgPlanStore(
             SimpleNamespace(control_leases=leases),

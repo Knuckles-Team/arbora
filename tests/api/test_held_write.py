@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_invoke_contract import caller, operation, setup_services
+from test_invoke_contract import caller, engine_gate, operation, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.api.http.app import _outcome_response
@@ -59,6 +59,7 @@ def _door(
         return fleet_decision(effect=effect, confirm=confirm)
 
     op = operation(id=changes.pop("op_id", "fleet.call"))
+    changes.setdefault("gate_reader", engine_gate)
     services, runtime, _, _, leases = setup_services(
         op, fleet_effect=decide, autonomy=verdict, **changes
     )

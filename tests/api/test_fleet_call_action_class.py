@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from test_invoke_contract import operation, run, setup_services
+from test_invoke_contract import engine_gate, operation, run, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.api.invoke.action_class import action_class, parent_class
@@ -371,7 +371,7 @@ def test_the_handler_binds_the_same_plan_that_was_approved() -> None:
             plain_arguments=frozenset({"wallet_token"}),
         )
 
-    served = _served(Effect.DESTRUCTIVE, fleet_effect=decide)
+    served = _served(Effect.DESTRUCTIVE, fleet_effect=decide, gate_reader=engine_gate)
     call = {
         **_call(),
         "arguments": {"pin_text": "1234", "wallet_token": "w-7", "label": "bug"},

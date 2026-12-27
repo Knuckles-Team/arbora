@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -160,8 +161,7 @@ def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
         editor = role_rights(list(get_registry()), scope_classes())[EDITOR]
         token = held["issuer"].token(PEOPLE[0], roles=editor)
         person = {**stack, "token": token}
-        listed = boot._post_op(person, "ingest.sources.list", {})
-        assert source["source_id"] in json.dumps(listed), listed
+        _the_source_is_named_from_the_start(person)
         synced = boot._post_op_keyed(
             person, "ingest.sources.sync", {**source, "mode": "full"}
         )
@@ -174,6 +174,18 @@ def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
 
 
 SOURCE = f"{boot.INGEST_CONNECTOR}/items"
+
+
+def _the_source_is_named_from_the_start(person: Any) -> None:
+    """While arbora still reads the connector, the list says that it is missing."""
+    ends = time.monotonic() + 60
+    while True:
+        listed = boot._post_op(person, "ingest.sources.list", {})["result"]["value"]
+        if SOURCE in {source["source_id"] for source in listed["sources"]}:
+            return
+        assert boot.INGEST_CONNECTOR in listed["unavailable"], listed
+        assert time.monotonic() < ends, listed
+        time.sleep(0.2)
 
 
 def _only_its_submitter_and_an_administrator_change_it(

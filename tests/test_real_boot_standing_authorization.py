@@ -103,16 +103,25 @@ def stack() -> Iterator[dict[str, Any]]:
         yield booted
 
 
+def _written(stack: dict[str, Any]) -> Any:
+    response = _write(stack, "disk full", "boot-granted")
+    assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
+    return response.json()["result"]["value"]
+
+
 @pytest.mark.spec("ARBORA-OPS-R867.3")
 def test_a_granted_write_runs_once_and_closes_its_audit_record(
     stack: dict[str, Any],
 ) -> None:
     audited = len(asyncio.run(_audit(stack)))
-    for _ in range(2):  # the same key again answers the recorded result
-        response = _write(stack, "disk full", "boot-granted")
-        assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
+    first, again = _written(stack), _written(stack)
+    # The same key again answers the recorded result: the engine's own version of the
+    # entry is that of one write.
+    assert first == again
+    assert first["version"] == 1, first
+    # Each request has its own closed record.
     records = asyncio.run(_audit(stack))[audited:]
-    assert [record["status"] for record in records] == ["reserved", "ok"]
+    assert [record["status"] for record in records] == ["reserved", "ok"] * 2
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.3")

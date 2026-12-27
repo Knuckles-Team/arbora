@@ -110,6 +110,7 @@ from arbora.api.invoke.steps import (
     freeze_claims,
     validate_params,
 )
+from arbora.api.invoke.stored_rule import held_by_rule
 from arbora.api.invoke.told_ends import (
     APPLIED_DETAIL,
     LOST,
@@ -758,7 +759,8 @@ async def _cleared(call: _Call, approved: bool) -> OpError | None:
         plan_approved=approved,
         irreversible=call.op.effect == Effect.DESTRUCTIVE,
     )
-    return _standing_clears(call, run_clears(call, _decision_clears(call, refusal)))
+    refusal = run_clears(call, _decision_clears(call, refusal))
+    return await held_by_rule(call, _standing_clears(call, refusal))
 
 
 async def _is_held(call: _Call) -> bool:
@@ -781,10 +783,7 @@ def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
 
 
 def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
-    """Lift the cold engine's ``uncalibrated`` hold for a caller with a standing grant.
-
-    Only that one hold is lifted (ARBORA-OPS-R867.3); the grant is audit evidence.
-    """
+    """Lift the ``uncalibrated`` hold, and only that, for a grant (ARBORA-OPS-R867.3)."""
     standing = call.services.standing
     if standing is None or not is_uncalibrated(refusal):
         return refusal

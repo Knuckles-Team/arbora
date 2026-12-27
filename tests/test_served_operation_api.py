@@ -105,6 +105,28 @@ class FakeAudit:
         }
 
 
+def _asks_for_seeds(method: str, params: Any) -> bool:
+    """Whether arbora asks which default approval rules the tenant holds already."""
+    if method != "GetNodePropertiesBatch":
+        return False
+    return all(node.startswith("approval-rule-seeded:") for node in params["node_ids"])
+
+
+def _about_rules(method: str, params: Any) -> Any:
+    """What the engine says about approval rules: no operator wrote one here."""
+    if method == "ApprovalGateResolve":
+        return {"gate": "unresolved"}
+    if _asks_for_seeds(method, params):
+        return [[node, {"type": "ApprovalRuleSeed"}] for node in params["node_ids"]]
+    return None
+
+
+def _one_row(method: str) -> Any:
+    if method == "Uql":
+        return {"rows": [{"id": "node:one"}]}
+    return [{"id": "node:one", "labels": ["Agent"]}]
+
+
 class FakeClient(FakeEngine):
     """The fake engine client: audit, the generated method transport, WorkItems."""
 
@@ -127,13 +149,14 @@ class FakeClient(FakeEngine):
     async def _send(
         self, method: str, params: Any, graph: str | None, **_kwargs: Any
     ) -> Any:
+        rules = _about_rules(method, params)
+        if rules is not None:
+            return rules  # Not recorded: arbora asks it before every write.
         self.sent.append((method, params, graph))
         if method.startswith("Kv"):
             return self._kv(method, params)
-        if method == "Uql":
-            return {"rows": [{"id": "node:one"}]}
-        if method == "GetNodesByLabel":
-            return [{"id": "node:one", "labels": ["Agent"]}]
+        if method in {"Uql", "GetNodesByLabel"}:
+            return _one_row(method)
         if method == "Decide":
             return self._autonomy_allow(params["request"])
         raise AssertionError(f"unexpected engine method {method}")

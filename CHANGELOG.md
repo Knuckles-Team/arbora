@@ -270,6 +270,7 @@
 
 ### Fixed
 
+- An approval rule that an operator stored holds every write that it names, also one that a person asks for themselves and one without a plan.
 - A step of a plan whose call was carried out stays done, also when its result cannot be written; it is never called again for that. Arbora writes an unknown object nowhere as a line of text, and a run can decide neither about a skill nor about an access to data.
 - `rlm.run` works on a served arbora again. It always answered `operation_failed` there, because the program got ports that work only for a run.
 - An answer of `rlm.run` names in `limit_reached` the limit that ended the program. A wrong field is refused with its name and its limit. A request with a larger body than arbora reads is refused with `PAYLOAD_TOO_LARGE` and the limit in bytes, for every operation.
