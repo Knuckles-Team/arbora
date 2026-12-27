@@ -15,6 +15,7 @@ from arbora.a2a.checkpoint import (
     checkpoint_store,
 )
 from arbora.agent_runs import NativeRunContext
+from tests.test_native_run_scope import scope
 
 
 def owner(tenant: str = "tenant:one", run_id: str = "run:one") -> NativeRunContext:
@@ -154,3 +155,21 @@ def test_store_binds_nothing_outside_a_native_run_scope() -> None:
             return port
 
     assert asyncio.run(run()) is None
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+@pytest.mark.parametrize(("client", "kept"), [(None, True), (object(), False)])
+def test_a_run_in_the_folder_of_a_person_keeps_no_checkpoint(
+    client: object | None, kept: bool
+) -> None:
+    clients = SimpleNamespace(for_graph=lambda _: SimpleNamespace(async_client=None))
+    bind = checkpoint_store(lambda: SimpleNamespace(graph_compute=clients))
+    plan = SimpleNamespace(client_transport=client)
+
+    async def run() -> Any:
+        request = SimpleNamespace(run_id="run", metadata={})
+        with scope(owner_graph="control"):
+            async with bind(request, plan) as port:
+                return port
+
+    assert (asyncio.run(run()) is not None) is kept

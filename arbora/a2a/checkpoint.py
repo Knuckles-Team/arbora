@@ -138,6 +138,14 @@ class EngineHostCheckpoint:
         self._revision = receipt.revision
 
 
+def _is_kept(owner: NativeRunContext, plan: Any) -> bool:
+    """Whether the engine keeps the work of the run.
+
+    What a run in the folder of a person did stands at the client.
+    """
+    return owner.owner_graph is not None and plan.client_transport is None
+
+
 def checkpoint_store(
     engine_provider: Callable[[], Any],
 ) -> Callable[[Any, Any], contextlib.AbstractAsyncContextManager[Any]]:
@@ -152,10 +160,9 @@ def checkpoint_store(
     async def bind(
         request: Any, plan: Any
     ) -> AsyncIterator[EngineHostCheckpoint | None]:
-        del plan
         owner = current_native_run(request)
         engine = engine_provider()
-        if owner is None or owner.owner_graph is None or engine is None:
+        if owner is None or engine is None or not _is_kept(owner, plan):
             yield None
             return
         client = engine.graph_compute.for_graph(owner.owner_graph).async_client

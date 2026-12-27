@@ -30,11 +30,11 @@ from arbora.security.actor_context import SessionUse
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
 
+from . import run_waits
 from .run_end_notes import kept_run, note_of, refusal_part
 from .run_events import nothing_said
 from .run_session import owner_session, run_ends_at, working_session, works_in
 from .run_stop import RunStops
-from .run_waits import RunPutAside, WaitingPlaces, let_go, waits_of_run
 from .run_worker import INTERRUPTED
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
@@ -173,7 +173,7 @@ class _Attempt(NamedTuple):
 
 def _attempt_without_result(exc: Exception, item_id: str, own: str) -> _Attempt:
     """The attempt of a run that failed, or that was put aside and has not ended."""
-    if isinstance(exc, RunPutAside):
+    if isinstance(exc, run_waits.RunPutAside):
         return _Attempt("failed", None, None, exc.usage, None, _PUT_ASIDE)
     from arbora.agent_runs import failed_run_usage
 
@@ -258,7 +258,7 @@ class RunLifecycle:
         self._history = history
         #: Holds a run that a person has paused (ARBORA-CAPACITY-R756.1).
         self._pauses = pauses
-        self._places = WaitingPlaces()
+        self._places = run_waits.WaitingPlaces()
         self._get_executor = executor
         self._get_clock = clock
         self._get_delegation_reader = delegation_reader
@@ -389,7 +389,7 @@ class RunLifecycle:
         # Only a first run is taken up again, and only its own record keeps its work.
         first = not getattr(checked, "is_step", False)
         read = partial(work_items.get_work_item, work_engine, item_id)
-        return await waits_of_run(
+        return await run_waits.waits_of_run(
             self._get_events(),
             read,
             claim,
@@ -994,7 +994,7 @@ class RunLifecycle:
     ) -> None:
         """The run has not ended: another worker has it, or it waits for its person."""
         if why == _PUT_ASIDE:
-            await asyncio.to_thread(let_go, work_engine, item_id, claim)
+            await asyncio.to_thread(run_waits.let_go, work_engine, item_id, claim)
         else:
             await self._say_who_holds(item_id, claim)
 
@@ -1180,7 +1180,11 @@ class RunLifecycle:
         from .run_worker import RunWorkerRefused
 
         try:
-            async with stop.stoppable(), self.stops.watched(stop):
+            async with (
+                run_waits.let_go_when_cut(work_engine, run["item_id"], claim),
+                stop.stoppable(),
+                self.stops.watched(stop),
+            ):
                 return await self._kept_attempt(
                     worker, work_engine, claim, observer, **run
                 )

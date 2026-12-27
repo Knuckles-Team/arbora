@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from tests import program_calls
 from tests.scenarios import _use_case_model as steered
 
 _ORDER = "@steps "
@@ -46,7 +47,7 @@ class CoderModel(steered._Handler):
         done = [one for one in after if one["role"] == "tool"]
         if len(done) < len(steps):
             order = steps[len(done)]
-            function = {"name": order["tool"], "arguments": json.dumps(order["args"])}
+            function = program_calls.function(order["tool"], order["args"])
             name = f"call-{len(request['messages'])}"
             call = {"id": name, "type": "function", "function": function}
             words = f"Now {order['tool']}. "

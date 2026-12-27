@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from arbora.a2a import run_take_up
 from arbora.a2a.run_notes import RunNotes
-from arbora.a2a.run_waits import WaitingPlaces, call_digest
+from arbora.a2a.run_waits import WaitingPlaces, call_digest, let_go_when_cut
 from arbora.a2a.run_worker import RunWorkerRefused
 from arbora.api.invoke.asked_questions import QuestionState
 from arbora.security.session import use_session
@@ -244,6 +245,38 @@ def test_nobody_but_the_worker_writes_what_a_run_waits_for(
     asyncio.run(started())
     [row] = world.engine.work_items.rows.values()
     assert waits_of(row) == {}
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.4")
+async def test_an_arbora_that_ends_gives_up_the_hold_of_its_run() -> None:
+    """The next one looks at the run at once, and not only after the time of a hold."""
+    renewed: list[dict[str, Any]] = []
+
+    def renew(**asked: Any) -> dict[str, Any]:
+        renewed.append(asked)
+        return {"renewed": True}
+
+    engine = SimpleNamespace(work_items=SimpleNamespace(renew=renew))
+    claim = {
+        "lease_holder_ref": "w",
+        "lease_epoch": 1,
+        "fencing_token": 1,
+    }
+    begun = asyncio.Event()
+
+    async def works() -> None:
+        async with let_go_when_cut(engine, "a", claim):
+            begun.set()
+            await asyncio.Event().wait()
+
+    with use_session(session(frozenset({"kg:read", "kg:write"}))):
+        run = asyncio.create_task(works())
+    await begun.wait()
+    assert renewed == []
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    assert [one["lease_ms"] for one in renewed] == [1]
 
 
 def test_only_so_many_programs_wait_in_their_place() -> None:

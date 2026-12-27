@@ -12,8 +12,15 @@ import hashlib
 import json
 import logging
 import math
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+)
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
 from arbora.api.invoke.asked_questions import QuestionState
@@ -27,6 +34,7 @@ __all__ = [
     "all_decided",
     "call_digest",
     "let_go",
+    "let_go_when_cut",
     "pages_of",
     "waits_of_run",
 ]
@@ -222,6 +230,23 @@ def let_go(work_engine: Any, item_id: str, claim: Any) -> None:
     from .run_worker import worker_of
 
     renewal(worker_of(claim) or work_engine, item_id, claim, lease_ttl_s=0.0)
+
+
+@asynccontextmanager
+async def let_go_when_cut(
+    work_engine: Any, item_id: str, claim: Any
+) -> AsyncIterator[None]:
+    """Give up the hold of a run whose arbora ends, so that nobody waits for it."""
+    try:
+        yield
+    except asyncio.CancelledError:
+        try:
+            await asyncio.to_thread(let_go, work_engine, item_id, claim)
+        except Exception:
+            logger.warning(
+                "the hold of run %s was not given up", item_id, exc_info=True
+            )
+        raise
 
 
 async def all_decided(
