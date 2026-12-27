@@ -124,11 +124,12 @@ def test_a_host_starts_no_curation_by_default(monkeypatch: pytest.MonkeyPatch) -
     from arbora.mcp_server.served_background import _background_services
 
     probes: dict[str, Any] = {}
+    callers: Any = SimpleNamespace(tenants=tuple)
 
     def started() -> list[bool]:
         probes.clear()
         services = _background_services(
-            SimpleNamespace(), SimpleNamespace(), "g", lambda: SimpleNamespace(), probes
+            callers, SimpleNamespace(), lambda: SimpleNamespace(), probes
         )
         return [isinstance(service, CuratorScheduler) for service in services]
 
