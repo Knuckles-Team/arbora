@@ -41,6 +41,7 @@ PERSON_ROLES = (
     *ROLES, "operator", "approvals:decide", "approvals:read", "kg:write", "kv:write",
     "registry:read",
 )  # fmt: skip
+READS_MONEY = "finance:read"
 IMPORTS = ("administrator", "fleet:control", "owl:read", "security:admin")
 RULE: dict[str, Any] = {
     "action_kind": "approvals.rules.remove",
@@ -98,6 +99,10 @@ def doors() -> Iterator[dict[str, Any]]:
         service = (*ROLES, "agent:decision-write")
         yield {
             "runtime": held["runtime"],
+            "receipts": lambda name, *more: Door(
+                stack,
+                lambda: issuer.token(name, roles=(*PERSON_ROLES, READS_MONEY, *more)),
+            ),
             "ann": person(OWNER),
             "bob": person(AGENT),
             "writer": Door(
@@ -340,3 +345,51 @@ def test_no_person_is_led_through_a_plan_to_import_an_ontology(
     who = doors["administrator"]
     refused = carried_out(who, "deploy.ontology.import", wish, **key)
     assert refused.json()["error"]["code"] == "PRINCIPAL_NOT_ALLOWED", refused.text
+
+
+#: The ids that the directory gave the two people of ``enter_people``.
+ANN, BOB = "usr:person-0", "usr:person-1"
+
+
+def _receipt(tenant: str, owner: str, event: str) -> dict[str, Any]:
+    said = {"receiptKind": "alert_delivery", "receiptState": "due", "receiptAttempt": 1}
+    said |= {"idempotencyKey": event, "receiptEventId": event, "owner": owner}
+    said |= {"receiptMode": "paper", "receiptChannel": "none", "tenantKey": tenant}
+    return {"type": "FinanceReceipt", "recordedAt": "2026-12-01T00:00:00Z", **said}
+
+
+async def _write_receipts(runtime: Runtime) -> None:
+    """Arbora writes one for each person, and one person writes one for the other."""
+    from medulla.generated import send_by_id
+
+    written = ((PROCESS_SUBJECT, ANN), (PROCESS_SUBJECT, BOB), (BOB, ANN))
+    for writer, owner in written:
+        event = f"from-{writer}-for-{owner}"
+        body = msgpack.packb(_receipt(TENANT, owner, event))
+        params = {"node_id": f"receipt:{event}", "properties_msgpack": body}
+        async with runtime.as_principal(writer, "kg:write", "node:write") as held:
+            await send_by_id(held, "CreateNodeIfAbsent", params, TENANT_GRAPH)
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R009.4")
+def test_each_person_reads_their_own_receipts_and_an_administrator_all(
+    doors: dict[str, Any],
+) -> None:
+    """The engine shows what arbora wrote to nobody else, so arbora reads it for them."""
+    asyncio.run(_write_receipts(doors["runtime"]))
+    for_ann = f"from-{PROCESS_SUBJECT}-for-{ANN}"
+    of_bob = {f"from-{PROCESS_SUBJECT}-for-{BOB}", f"from-{BOB}-for-{ANN}"}
+
+    ann, bob = doors["receipts"](OWNER), doors["receipts"](AGENT)
+    administrator = doors["receipts"](OWNER, "ops:admin")
+
+    def events(door: Door, **params: bool) -> set[str]:
+        items = door.answer("finance.receipts.list", params)["items"]
+        return {item["event_id"] for item in items}
+
+    assert events(ann) == {for_ann}
+    assert events(bob) == of_bob
+    assert events(administrator) == {for_ann}
+    assert events(administrator, everybody=True) == {for_ann, *of_bob}
+    refused = ann.post("finance.receipts.list", {"everybody": True})
+    assert refused.json()["error"]["code"] == "SCOPE_REQUIRED", refused.text

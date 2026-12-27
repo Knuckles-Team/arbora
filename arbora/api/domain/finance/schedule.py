@@ -73,6 +73,7 @@ async def record_schedule_run(
         entry.tenant_id,
         "schedule_run",
         entry.idempotency_key,
+        owner=entry.owner,
         event_id=entry.idempotency_key,
         recorded_at=datetime.now(UTC).isoformat(),
     )

@@ -60,6 +60,7 @@ async def record_alert_delivery(
         entry.tenant_id,
         "alert_delivery",
         key,
+        owner=entry.subscriber_id,
         event_id=entry.event_id,
         channel=entry.channel,
         recorded_at=datetime.now(UTC).isoformat(),

@@ -111,6 +111,7 @@ async def claim_receipt(
     kind: ReceiptKind,
     key: str,
     *,
+    owner: str,
     event_id: str,
     mode: str = "paper",
     channel: str = "none",
@@ -118,7 +119,9 @@ async def claim_receipt(
 ) -> bool:
     """True exactly once per ``(tenant, kind, key)``; false when already claimed.
 
-    An engine failure propagates, and the caller must not acknowledge the work.
+    ``owner`` is the principal whose work the receipt is about; only they and an
+    administrator read it. An engine failure propagates, and the caller must not
+    acknowledge the work.
     """
     _check(tenant, kind, key)
     receipt = receipt_id(tenant, kind, key)
@@ -129,6 +132,7 @@ async def claim_receipt(
             "receiptKind": kind,
             "receiptState": "due",
             "tenantKey": tenant,
+            "owner": owner,
             "idempotencyKey": key,
             "recordedAt": recorded_at,
             "receiptEventId": event_id,

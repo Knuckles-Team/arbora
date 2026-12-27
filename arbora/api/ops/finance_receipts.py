@@ -1,35 +1,56 @@
 """Finance delivery receipts read (ARBORA-DATA-MARKET-R009.4).
 
-``finance.receipts.list`` forwards the engine ``FinanceReceiptList`` method for
-the caller's tenant. The engine owns the receipt, its delivery machine and the
-order of the list; Arbora keeps no receipt store and writes nothing. A receipt
-id is a hash of the tenant, kind and idempotency key, so one receipt is one
+``finance.receipts.list`` shows a person their own receipts. An administrator can ask
+for those of everybody, by their own request only, and that read has an audit entry.
+The engine owns the receipt and its delivery machine; Arbora keeps no receipt store
+and writes nothing. The engine shows what the process wrote to the process only, so the
+process reads the receipts and this module leaves out what is not the caller's. A
+receipt id is a hash of the tenant, kind and idempotency key, so one receipt is one
 item and a channel retry raises ``attempt`` without adding an item.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from operator import itemgetter
 from typing import Any, Literal
 
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from arbora.api.domain.finance import read_models
 from arbora.api.domain.finance.fleet_read_port import ReadRequest
+from arbora.api.invoke.audit import recorded_effect
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
-from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.engine_calls import (
+    PROCESS_READ_SCOPE,
+    engine_send_as_process,
+    node_rows,
+    unavailable,
+)
 from arbora.api.ops.finance import _authority  # noqa: PLC2701
 from arbora.api.registry import OpSpec
+from arbora.core.agent_names import EVERY_RUN_SCOPE
+from arbora.core.all_pages import after_last_row, all_pages
 from arbora.core.foreign_words import UNKNOWN, ForeignWords, Unknown
+from arbora.run_origin import controls_every_run
 
 ReceiptKind = Literal["alert_delivery", "schedule_run", "dca_proposal"]
 ReceiptState = Literal["due", "claimed", "delivered", "completed", "missed", "failed"]
+
+
+#: How many receipts one read of the engine brings.
+_PAGE = 500
 
 
 class ReceiptsListParams(Params):
     kind: ReceiptKind | None = None
     state: ReceiptState | None = None
     limit: int = Field(default=50, ge=1, le=200)
+    everybody: bool = Field(
+        default=False,
+        description="Receipts of all people of the tenant; for an administrator.",
+    )
 
 
 class ReceiptItem(Params, ForeignWords):
@@ -47,38 +68,78 @@ class ReceiptsListResult(Params):
     items: list[ReceiptItem]
 
 
-def _item(view: Any) -> dict[str, Any]:
+def _item(receipt_id: str, stored: Mapping[str, Any]) -> dict[str, Any]:
     try:
         return {
-            "receipt_id": view["receipt_id"],
-            "event_id": view["event_id"],
-            "kind": view["receipt_kind"],
-            "state": view["receipt_state"],
-            "mode": view["mode"],
-            "occurred_at": view["recorded_at"],
-            "channel": view["channel"],
-            "attempt": view["attempt"],
+            "receipt_id": receipt_id,
+            "event_id": stored["receiptEventId"],
+            "kind": stored["receiptKind"],
+            "state": stored["receiptState"],
+            "mode": stored["receiptMode"],
+            "occurred_at": stored["recordedAt"],
+            "channel": stored["receiptChannel"],
+            "attempt": stored["receiptAttempt"],
         }
-    except (KeyError, TypeError):
+    except KeyError:
         raise unavailable("engine result malformed") from None
+
+
+async def _stored(context: Any) -> list[tuple[str, dict[str, Any]]]:
+    """Every receipt of the caller's tenant, read to the end by the process."""
+
+    async def read(after: str | None) -> list[tuple[str, dict[str, Any]]]:
+        request = {"label": "FinanceReceipt", "limit": _PAGE, "after": after}
+        answer = await engine_send_as_process(
+            context, "GetNodesByLabel", request, scope=PROCESS_READ_SCOPE
+        )
+        return node_rows(answer)
+
+    tenant = str(context.caller.tenant)
+    pages = all_pages(read, after_last_row(_PAGE, itemgetter(0)))
+    rows = [row async for page in pages for row in page]
+    return [(node, held) for node, held in rows if held.get("tenantKey") == tenant]
+
+
+def _owner_of(stored: Mapping[str, Any]) -> Any:
+    """Whose receipt this is.
+
+    The engine names the person who wrote a row, so a person's receipt is always their
+    own. A row of the process has no such name, and there its own word counts.
+    """
+    return stored.get("_owner_id", stored.get("owner"))
+
+
+def _wanted(params: Mapping[str, Any], stored: Mapping[str, Any]) -> bool:
+    asked = (("kind", "receiptKind"), ("state", "receiptState"))
+    return all(params.get(key) in (None, stored.get(held)) for key, held in asked)
+
+
+def _listed(
+    params: Mapping[str, Any], rows: list[tuple[str, dict[str, Any]]]
+) -> dict[str, Any]:
+    items = [_item(node, held) for node, held in rows if _wanted(params, held)]
+    items.sort(key=itemgetter("occurred_at", "receipt_id"))
+    return {"items": items[: params["limit"]]}
+
+
+async def _of_everybody(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    if not controls_every_run(context.caller.session):
+        raise OperationRefused("SCOPE_REQUIRED", {"scope": EVERY_RUN_SCOPE})
+    # The entry comes first: a read that nobody can record does not happen.
+    async with recorded_effect(context, op.id, params, {}):
+        return _listed(params, await _stored(context))
 
 
 async def handle_receipts_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """The caller tenant's receipts, as the engine orders and limits them."""
-    request: dict[str, Any] = {
-        "tenant_key": str(context.caller.tenant),
-        "limit": params["limit"],
-    }
-    for key in ("kind", "state"):
-        if params.get(key) is not None:
-            request[key] = params[key]
-    page = await engine_send(context, "FinanceReceiptList", request)
-    rows = page.get("receipts") if isinstance(page, Mapping) else None
-    if not isinstance(rows, list):
-        raise unavailable("engine result malformed")
-    return {"items": [_item(row) for row in rows]}
+    """The caller's own receipts, the oldest first; of everybody for an administrator."""
+    if params.get("everybody"):
+        return await _of_everybody(context, params, op)
+    me, rows = str(context.caller.principal), await _stored(context)
+    return _listed(params, [row for row in rows if _owner_of(row[1]) == me])
 
 
 LedgerStatus = Literal["settled", "refused", "failed"]
@@ -214,7 +275,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_read_op(
             op_id="finance.receipts.list",
-            summary="List DCA, alert and schedule delivery receipts with their state",
+            summary="List my DCA, alert and schedule delivery receipts with their state",
             examples=("show the delivery state of my finance alerts",),
             params=ReceiptsListParams,
             result=ReceiptsListResult,

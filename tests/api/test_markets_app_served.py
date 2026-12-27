@@ -22,7 +22,7 @@ from tests.api.test_finance_import_served import (
     Source,
     sdk,
 )
-from tests.api.test_finance_receipts_list import VIEWS
+from tests.api.test_finance_receipts_list import Engine as Receipts
 from tests.finance import _venue_declared as venue
 from tests.mcp_server._read_port_double import FakeReadPort
 from tests.test_served_operation_api import _value, served  # noqa: F401
@@ -140,9 +140,7 @@ def _journey(
         {
             "FinanceAccountProject": PROJECTION,
             "FinancePerformance": CARD,
-            "FinanceReceiptList": lambda p, _u: {
-                "receipts": [v for v in VIEWS if v["tenant_key"] == p["tenant_key"]]
-            },
+            "GetNodesByLabel": Receipts(),
         },
         scopes=SCOPES,
     )

@@ -14,7 +14,7 @@ async def test_receipt_claims_once_and_survives_a_new_port() -> None:
     machine = ReceiptMachine()
     first = machine.engine()
     ids = ("tenant-a", "schedule_run", "k-1")
-    claim = {"event_id": "e", "recorded_at": "t"}
+    claim = {"owner": "ann", "event_id": "e", "recorded_at": "t"}
     assert (
         await claim_receipt(first, "tenant-a", "schedule_run", "k-1", **claim) is True
     )
@@ -25,6 +25,7 @@ async def test_receipt_claims_once_and_survives_a_new_port() -> None:
     )
     node = machine.nodes[receipt_id(*ids)]
     assert node["receiptState"] == "claimed"
+    assert node["owner"] == "ann"
     assert node["receiptAttempt"] == 1
     assert len(machine.nodes) == 1
     # The id never carries the state, so the same key in another tenant is another node.
@@ -52,6 +53,12 @@ async def test_engine_failure_propagates_and_nothing_is_acknowledged() -> None:
     machine.fail = True
     with pytest.raises(ConnectionError):
         await claim_receipt(
-            machine.engine(), "t", "schedule_run", "k", event_id="e", recorded_at="t"
+            machine.engine(),
+            "t",
+            "schedule_run",
+            "k",
+            owner="ann",
+            event_id="e",
+            recorded_at="t",
         )
     assert machine.nodes == {}
