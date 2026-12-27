@@ -150,9 +150,9 @@ async def test_real_stdio_refuses_effects_recovery_and_unknown_session(connected
         await conn.new_session(cwd="/untrusted", mcp_servers=[])
     session = await conn.new_session(cwd=root, mcp_servers=[])
     await conn.prompt(session_id=session.session_id, prompt=[acp.text_block("write")])
-    # A write is asked of the client once; a declined answer refuses it and
+    # A write is asked of the client once; a question closed without a yes refuses it and
     # nothing is written. The question starts from the present text of the file.
-    assert await client.text_with("permission_denied")
+    assert await client.text_with("permission_required")
     assert client.permission_requests == ["Permission: fs/write_text_file"]
     assert not client.writes and client.reads == [str(Path(root) / "test.txt")]
     with pytest.raises(acp.RequestError):
@@ -256,7 +256,7 @@ async def test_real_stdio_refuses_path_escape_and_output_overflow(connected):
     client, conn, root = connected
     session = await conn.new_session(cwd=root, mcp_servers=[])
     await conn.prompt(session_id=session.session_id, prompt=[acp.text_block("escape")])
-    assert await client.text_with("permission_denied")
+    assert await client.text_with("outside_folder")
     assert not client.reads
     client.updates.clear()
     with pytest.raises(acp.RequestError):
