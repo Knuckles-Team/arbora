@@ -329,12 +329,13 @@ def _only_its_person_and_an_administrator(two: _Two, fleet: Any) -> None:
     administrator._keyed(administrator.asks, "agents.tasks.resume", run)
     assert _running(two.at_first)[run["run_id"]]["state"] == "running"
     # The stop of one step, by its own id, is found by the tree of somebody else too.
-    step = next(
-        row["run_id"]
+    row = next(
+        row
         for row in _running(two.at_first).values()
         if row["parent_run_id"] and row["agent_id"] == template._READER
     )
-    administrator._keyed(administrator.asks, "agents.tasks.cancel", {"task_id": step})
+    step, stopped = row["run_id"], {"task_id": row["work_item_id"]}
+    administrator._keyed(administrator.asks, "agents.tasks.cancel", stopped)
     real_boot._wait(
         lambda: step not in _running(two.at_first), timeout=45, what="the step's stop"
     )

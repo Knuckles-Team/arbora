@@ -212,6 +212,9 @@ class CapturedFleet:
             name: {
                 "url": f"http://127.0.0.1:{port}/mcp",
                 "transport": "streamable-http",
+                # One login for each system: the operator opens it to every person.
+                "readers": ["everybody"],
+                "writers": ["everybody"],
             }
             for port, name in zip(ports, self.names, strict=True)
         }
