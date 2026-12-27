@@ -538,7 +538,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_write_op(
             op_id="memory.delete",
-            summary="Forget one of the caller's memory entries",
+            summary="Remove one of the caller's memory entries from view; the journal can keep it",
             examples=("forget this memory", "delete this remembered note"),
             params=MemoryKeyParams,
             result=MemoryResult,

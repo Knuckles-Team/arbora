@@ -162,6 +162,7 @@
 
 ### Changed
 
+- `chats.delete` answers `removed_from_view` in place of `deleted`. The engine keeps the earlier text of a chat for now, and the answer says so.
 - An operator sets an approval rule with `approvals.rules.set` and takes it back with
   `approvals.rules.remove`; a served Arbora refused both before. Arbora's own rule counts again at
   once. A first rule that asks less than Arbora's own now waits for an operator too, and no rule

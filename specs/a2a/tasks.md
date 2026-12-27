@@ -153,6 +153,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Security: the Decide call runs as the host service identity of the run tenant with scope `query:decide`; the stop request uses the existing stop authority of the run; a foreign tenant run is never sampled.
   - Out of scope: the stall rule and thresholds (MEDULLA-DECISION-ENGINE-R133.9), collecting facts (ARBORA-A2A-R027.1) and any stop of a run on a verdict alone.
   - Accept: `uv run pytest tests/a2a/test_run_stall.py`.
+- [ ] T9806 ARBORA-A2A-R036 What a person deletes is gone from the store. Bound to tests/integration/test_deleted_text.py::test_the_bytes_of_a_deleted_text_are_in_no_file_of_the_store. Size: M, 2 PRs, 12 hours.
 - [ ] T9009 [US1] ARBORA-A2A-R034 Enforce the limits of a run.
   - Files: `arbora/a2a/authority.py`, `arbora/api/ops/agents.py`, `arbora/api/invoke/steps.py`, new: `tests/integration/test_run_limits.py`.
   - Outcome: The test must use a real engine and a recording model, and try one call inside and one outside for each limit and each way in.

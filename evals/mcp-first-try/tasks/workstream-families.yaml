@@ -76,7 +76,7 @@ tasks:
 - id: chats-delete
   area: workstream
   family: chats.delete
-  prompt: 'Delete one of my chats. For example: delete one of my chats.'
+  prompt: 'Remove one of my chats from view; the engine keeps its earlier text. For example: remove one of my chats from view; the engine keeps its earlier text.'
   expect:
     kind: op_call
     op: chats.delete

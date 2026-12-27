@@ -4,9 +4,9 @@ A chat is one versioned memory file of the engine, ``chats/<subject>/<chat_id>``
 (ARBORA-OPS-R024.4), so the engine holds the facts and Arbora keeps none. The
 subject is the verified principal; a request never names an owner, and another
 subject's id is simply absent: the document id is built from the caller, so a
-foreign chat answers exactly like a missing one. A delete writes a tombstone
-head, because the memory file contract has no removal; a tombstone reads as
-absent.
+foreign chat answers exactly like a missing one. The memory file contract has no
+removal: a delete writes a tombstone head, which reads as absent, and the engine
+keeps the earlier text. The answer says so.
 """
 
 from __future__ import annotations
@@ -232,7 +232,7 @@ async def handle_chats_delete(
     await _save(
         context, params["chat_id"], {"deleted": True, "updated_at": _stamp()}, revision
     )
-    return {"value": {"deleted": True}}
+    return {"value": {"removed_from_view": True, "text_kept_in_the_engine": True}}
 
 
 def operations() -> tuple[OpSpec, ...]:
@@ -278,7 +278,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         write(
             "chats.delete",
-            "Delete one of my chats",
+            "Remove one of my chats from view; the engine keeps its earlier text",
             ChatGetParams,
             "chats_delete",
             Effect.DESTRUCTIVE,

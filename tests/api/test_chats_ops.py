@@ -146,14 +146,15 @@ async def test_other_subject_chat_is_not_found(engine: MemoryEngine) -> None:
         assert refused.value.code == "NOT_FOUND"
 
 
-async def test_delete_writes_a_tombstone_that_reads_as_absent(
+async def test_a_removed_chat_is_out_of_view_and_the_answer_names_what_stays(
     engine: MemoryEngine,
 ) -> None:
     context = _context("person:a")
     made = await chats.handle_chats_create(context, {"title": "t"}, NO_OP)
     chat_id = made["value"]["chat"]["id"]
     deleted = await chats.handle_chats_delete(context, {"chat_id": chat_id}, NO_OP)
-    assert deleted["value"] == {"deleted": True}
+    told = {"removed_from_view": True, "text_kept_in_the_engine": True}
+    assert deleted["value"] == told
     assert json.loads(engine.docs[f"chats/person:a/{chat_id}"][0])["deleted"] is True
     with pytest.raises(OperationRefused):
         await chats.handle_chats_get(context, {"chat_id": chat_id}, NO_OP)
