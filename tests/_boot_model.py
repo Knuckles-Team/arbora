@@ -23,8 +23,6 @@ MAX_ASTRAL_TRIGGER = "__arbora_test_max_astral_reply__"
 OVERSIZED_EVENT_TRIGGER = "__arbora_test_oversized_terminal_event__"
 #: A request with this text is answered only after a minute.
 SLOW_REPLY_TRIGGER = "__arbora_test_slow_reply__"
-#: The same, but only once a tool has answered in this run.
-SLOW_AFTER_TOOL_TRIGGER = "__arbora_test_slow_after_tool__"
 #: The JSON after this text is a tool call that the model makes once: ``{"tool", "with"}``.
 #: Its reply then repeats what the tool answered.
 TOOL_CALL_TRIGGER = "__arbora_test_tool_call__"
@@ -200,13 +198,6 @@ def _reply(request: dict, messages: str) -> tuple[list[str], str]:
     return nonces, _planned(request) or reply + _told_by_tools(request)
 
 
-def _is_slow(request: dict, messages: str) -> bool:
-    answered = _texts(request.get("messages", []), "tool")
-    return SLOW_REPLY_TRIGGER in messages or (
-        SLOW_AFTER_TOOL_TRIGGER in messages and bool(answered)
-    )
-
-
 def _told_first(messages: list[dict]) -> list[str]:
     return [*_texts(messages, "system"), *_texts(messages, "developer")]
 
@@ -252,7 +243,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         messages = json.dumps(request.get("messages", []))
         _record_request(request)
         began = time.time()
-        time.sleep(60 * _is_slow(request, messages))
+        time.sleep(60 * (SLOW_REPLY_TRIGGER in messages))
         time.sleep(_steps(request.get("messages", [])).get("seconds", 0))
         _record_times(request, began)
         nonces, reply = _reply(request, messages)

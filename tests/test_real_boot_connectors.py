@@ -30,7 +30,6 @@ from tests.test_real_boot import (  # noqa: F401
     pytestmark,
 )
 from tests.test_real_boot_external import (
-    _address_approved,
     _boot_root,
     _intent,
     _manage,
@@ -104,6 +103,8 @@ class _Fleet:
         self.processes: list[subprocess.Popen[Any]] = []
         self.env: dict[str, str] = {}
         self.manifest = Path()
+        #: Where the external server answers.
+        self.external = ""
 
     def before_serve(self, setup: dict[str, Any]) -> None:
         self.env = setup["env"]
@@ -112,7 +113,13 @@ class _Fleet:
         self.manifest.write_text(_manifest(NAMES))
         wheels = _candidate_wheels()
         ports = real_boot._free_ports(len(CONNECTORS))
-        entries = {}
+        # The operator names its private address here, and so confirms it.
+        address: dict[str, Any] = {
+            "url": f"{self.external}/mcp",
+            "transport": "streamable-http",
+        }
+        address |= {"allowed_private_hosts": ["127.0.0.1"]}
+        entries: dict[str, Any] = {EXTERNAL: address}
         for connector, port in zip(CONNECTORS, ports, strict=True):
             name = connector.distribution
             command = _install(connector, setup["root"], wheels.get(name))
@@ -188,10 +195,11 @@ def _admit_imports(path: Path) -> None:
 @pytest.fixture(scope="module")
 def fleet() -> Iterator[_Fleet]:
     fleet = _Fleet()
-    try:
-        yield fleet
-    finally:
-        fleet.stop()
+    with serve(mcp_app(_tiny_server([]))) as fleet.external:
+        try:
+            yield fleet
+        finally:
+            fleet.stop()
 
 
 @pytest.fixture(scope="module")
@@ -269,14 +277,10 @@ async def _reads(stack: dict[str, Any], step: str) -> None:
             assert answer["ok"] is True, f"{step}: {answer}\n{stack['logs']()}"
 
 
-async def _admit_external(stack: dict[str, Any], base: str) -> None:
+async def _admit_external(stack: dict[str, Any]) -> None:
     async with await _mcp_session(stack) as client:
-        address = {"url": f"{base}/mcp", "allowed_private_hosts": ["127.0.0.1"]}
-        registered = await _manage(
-            stack, "fleet.server.register", {"name": EXTERNAL, **address}
-        )
-        assert registered["ok"] is True, registered
-        row = await _address_approved(stack, (await _servers(client))[EXTERNAL])
+        row = (await _servers(client))[EXTERNAL]
+        assert (row["class"], row["reachable"]) == ("pending", True), row
         admission = {
             "name": EXTERNAL,
             "definitions_digest": row["admit"]["params"]["definitions_digest"],
@@ -299,9 +303,9 @@ async def test_every_connector_stays_served_through_every_restart(
         await asyncio.to_thread(stack["restart_arbora"], **how)
         await check(step)
 
-    with _explained(stack), serve(mcp_app(_tiny_server([]))) as base:
+    with _explained(stack):
         await _all_served(stack, "first start")
-        await _admit_external(stack, base)
+        await _admit_external(stack)
         await check("first start")
         await restart("restart at once")
 

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import json
-import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
+from arbora.api.invoke.asked_questions import plan_ref_of
 from arbora.work_items import RUN_HOLD_SECONDS
-from tests._boot_model import REPLY, SLOW_AFTER_TOOL_TRIGGER, TOOL_CALL_TRIGGER
+from tests._boot_model import REPLY, TOOL_CALL_TRIGGER
 from tests.identity.test_provider_sign_in_real_boot import (
     _ask,
     call,
@@ -23,8 +23,10 @@ from tests.identity.test_sessions_end_real_boot import (
     _all_ended,
     _ended,
     _is_up,
+    _question,
     _set_up,
     _slow,
+    _tasks,
     _working,
 )
 from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _wait
@@ -42,28 +44,31 @@ def _kill(process: Any) -> None:
 
 
 _WISH = {"value": {"theme": "dark"}}
+_LIGHT = {"value": {"theme": "light"}}
 
 
-def _asks_and_waits() -> str:
-    """A message whose run asks for a change and then works on."""
+def _order() -> str:
+    """A message whose run asks for a change, which needs the word of its person."""
     wish = {"op": "preferences.set", "params": _WISH, "idempotency_key": "wish-1"}
     order = json.dumps({"tool": "act", "with": {**wish, "require_plan": True}})
-    return f"{SLOW_AFTER_TOOL_TRIGGER} {TOOL_CALL_TRIGGER} {order}"
+    return f"{TOOL_CALL_TRIGGER} {order}"
 
 
-def _asked_for(stack: dict[str, Any]) -> str:
-    """The plan that arbora answered to the run which asked for a change."""
+def _asked_meanwhile(stack: dict[str, Any], person: Any) -> str:
+    """The plan of the one question that the person's own run names."""
+    [task] = _tasks(person)
     found: list[str] = []
 
-    def told() -> bool:
-        path = stack["model_requests"]
-        rows = path.read_text().splitlines() if path.exists() else []
-        told = json.dumps([json.loads(row)["told"] for row in rows])
-        found[:] = re.findall(r"arbora_plan:[0-9a-f]+", told)
+    def asked() -> bool:
+        status, answer = call(person, "agents.tasks.get", {"task_id": task})
+        assert status == 200, answer
+        open_ = answer["result"]["value"]["open_questions"]
+        found[:] = [one["approval_id"] for one in open_]
         return bool(found)
 
-    _wait(told, timeout=90, what="the question of the run", logs=stack["logs"])
-    return found[0]
+    _wait(asked, timeout=60, what="the question of the run", logs=stack["logs"])
+    [approval_id] = found
+    return plan_ref_of(approval_id)
 
 
 def _confirmed(person: Any, plan_ref: str) -> Any:
@@ -75,22 +80,16 @@ def _confirmed(person: Any, plan_ref: str) -> Any:
 
 def _killed_in_the_middle(
     stack: dict[str, Any], env: Any, people: dict[str, Any]
-) -> tuple[dict[str, str], str]:
-    """Arbora dies during the three runs, and cleo's sessions end while it is away.
-
-    The answer names the runs, and the plan that bob's run asked for.
-    """
+) -> dict[str, str]:
+    """Arbora dies during the three runs, and cleo's sessions end while it is away."""
 
     def killed(process: Any) -> None:
         _kill(process)
         _all_ended(env, "cleo")
 
     with ThreadPoolExecutor(3) as other:
-        # The model answers one request at a time, so bob's run asks before the others start.
-        other.submit(_ask, people["bob"], _asks_and_waits())
-        plan_ref = _asked_for(stack)
-        for name in ("ada", "cleo"):
-            other.submit(_ask, people[name], _slow())
+        for person in people.values():
+            other.submit(_ask, person, _slow())
         tasks = {name: _working(stack, p) for name, p in people.items()}
         stack["restart_arbora"](killed)
     _wait(
@@ -99,7 +98,7 @@ def _killed_in_the_middle(
         what="the restart",
         logs=stack["logs"],
     )
-    return tasks, plan_ref
+    return tasks
 
 
 # spec: ARBORA-A2A-R001.2.2.4
@@ -111,22 +110,17 @@ def test_a_run_ends_when_arbora_dies_and_its_person_reads_why(
 ) -> None:
     """Two other people's sessions all end, while arbora is away and after it is back.
 
-    Their runs name that reason instead. What bob's run asked for ends with the run.
+    Their runs name that reason instead.
     """
     with _set_up(**settings) as (stack, env, provider, browser):
         names = ("ada", "bob", "cleo")
         people = {name: enter(provider, browser, name) for name in names}
-        tasks, plan_ref = _killed_in_the_middle(stack, env, people)
+        tasks = _killed_in_the_middle(stack, env, people)
         _all_ended(env, "ada")
         limit = RUN_HOLD_SECONDS + 60
         assert _ended(stack, people["bob"], tasks["bob"], within=limit) == (
             "failed RUN_INTERRUPTED"
         )
-        late = _confirmed(people["bob"], plan_ref)
-        assert (late.status_code, "did not finish" in late.text) == (409, True), (
-            f"{late.status_code} {late.text}\n{stack['logs']()[-8000:]}"
-        )
-        assert "dark" not in json.dumps(call(people["bob"], "preferences.get", {}))
         said = {
             name: _ended(
                 stack, enter(provider, browser, name), tasks[name], within=limit
@@ -139,35 +133,28 @@ def test_a_run_ends_when_arbora_dies_and_its_person_reads_why(
         assert (status, REPLY in text) == (200, True), text[-3000:]
 
 
-_WISH = {"value": {"theme": "dark"}}
-
-
-# spec: ARBORA-A2A-R001.2.2.4
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.4", "ARBORA-PTE-R005.1")
 def test_what_a_run_asked_for_waits_for_its_person_across_a_restart() -> None:
-    """The plan lies in the engine: the person confirms it afterwards, and it runs once."""
-    wish = {
-        "op": "preferences.set",
-        "params": _WISH,
-        "idempotency_key": "wish-1",
-        "require_plan": True,
-    }
-    order = f"{TOOL_CALL_TRIGGER} {json.dumps({'tool': 'act', 'with': wish})}"
+    """The chat names the page to decide on. The yes comes after the restart and runs once."""
     with _set_up() as (stack, _env, provider, browser):
         ada = enter(provider, browser, "ada")
-        _, text = _ask(ada, order)
-        found = re.search(r"arbora_plan:[0-9a-f]+", text)
-        assert found, text[-6000:]
+        _, text = _ask(ada, _order())
+        plan_ref = _question(text)
+        [task] = _tasks(ada)
         stack["restart_arbora"](_kill)
         _wait(lambda: _is_up(ada), timeout=120, what="the restart", logs=stack["logs"])
         assert "dark" not in json.dumps(call(ada, "preferences.get", {}))
-        headers = {
-            "Arbora-Plan-Ref": found[0],
-            "Idempotency-Key": secrets.token_hex(8),
-        }
-        path = "/api/v1/ops/preferences.set"
-        done = ada.send("POST", path, json=_WISH, headers=headers)
+        done = _confirmed(ada, plan_ref)
         assert done.status_code == 200, f"{done.text}\n{stack['logs']()[-8000:]}"
         assert "dark" in json.dumps(call(ada, "preferences.get", {}))
+        # The run that waited goes on in the new process and ends.
+        assert _ended(stack, ada, task) == "done None"
+        # A second yes reads the kept answer; what was changed since then stays.
+        status, light = call(ada, "preferences.set", _LIGHT)
+        assert status == 200, light
+        again = _confirmed(ada, plan_ref)
+        assert again.json()["result"] == done.json()["result"], again.text
+        assert "light" in json.dumps(call(ada, "preferences.get", {}))
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
@@ -175,19 +162,18 @@ def test_a_run_asks_after_the_sign_out_and_only_a_new_sign_in_answers() -> None:
     with _set_up() as (stack, _env, provider, browser):
         ada, copy = enter(provider, browser, "ada"), browser()
         copy.cookies = dict(ada.cookies)
-        wish = {"op": "preferences.set", "params": _WISH, "idempotency_key": "wish-1"}
-        order = json.dumps({"tool": "act", "with": {**wish, "require_plan": True}})
         with ThreadPoolExecutor(1) as other:
-            other.submit(_ask, ada, f"{_slow()} {TOOL_CALL_TRIGGER} {order}")
-            task = _working(stack, copy)
+            asked = other.submit(_ask, ada, f"{_slow()} {_order()}")
+            _working(stack, copy)
             assert ada.sign_out().status_code in (200, 204, 302)
-            plan_ref = _asked_for(stack)
-        assert _confirmed(copy, plan_ref).status_code in (401, 403)
+            # Nothing of the run reaches the page that is signed out.
+            assert "/console/approve/" not in asked.result(timeout=120)[1]
         again = enter(provider, browser, "ada")
+        plan_ref = _asked_meanwhile(stack, again)
+        assert _confirmed(copy, plan_ref).status_code in (401, 403)
         assert "dark" not in json.dumps(call(again, "preferences.get", {}))
-        ended = _ended(stack, again, task)
         done = _confirmed(again, plan_ref)
-        assert done.status_code == 200, f"{ended} {done.text}"
+        assert done.status_code == 200, done.text
         assert "dark" in json.dumps(call(again, "preferences.get", {}))
 
 

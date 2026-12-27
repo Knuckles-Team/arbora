@@ -114,11 +114,12 @@ class _Person:
         return dict(cases._told_state(read, []) or {})
 
     def outcomes(self, run: dict[str, Any], seconds: float) -> list[str]:
-        """What became of the calls of the run, once it has ended."""
+        """What became of the calls of the run, once it has ended or waits for a person."""
+        still = {*cases._ENDED, "pending_approval"}
         real_boot._wait(
-            lambda: self.state(run["task_id"]).get("state") in cases._ENDED,
+            lambda: self.state(run["task_id"]).get("state") in still,
             timeout=seconds,
-            what="the end of the run",
+            what="the end of the run or its question",
             logs=lambda: json.dumps(self.state(run["task_id"])),
         )
         read = self._door.answer("runs.calls", {**run, "limit": 100})
