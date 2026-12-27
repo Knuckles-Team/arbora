@@ -71,3 +71,4 @@ def _wrapped(app: Any) -> Iterator[Any]:
     for layer in getattr(app, "user_middleware", None) or ():
         yield from (*layer.args, *layer.kwargs.values())
     yield getattr(app, "app", None)
+    yield getattr(app, "_app", None)

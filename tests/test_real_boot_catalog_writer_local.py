@@ -137,8 +137,16 @@ def _unnamed(row: dict[str, Any], command: str) -> None:
     assert (row["agent"], row["principal"]) == (None, None), row
 
 
-def test_the_one_shot_command_and_the_start_state_the_packs(
-    stack: dict[str, Any], notes: Notes
+def _asked_first(page: _Local, name: str) -> dict[str, Any]:
+    """The row of an entry that is newer than the first start; nobody asked it yet."""
+    rows = page.ask("fleet.servers", {})["result"]["value"]["servers"]
+    row = next(row for row in rows if row["name"] == name)
+    assert row["reachable"] is False, row
+    return dict(row["approve_endpoint"])
+
+
+def test_the_one_shot_command_and_a_confirmed_entry_state_the_packs(
+    stack: dict[str, Any], notes: Notes, request: pytest.FixtureRequest
 ) -> None:
     connectors = stack["connectors"]
     connectors.configure(boot.CONNECTOR)
@@ -156,6 +164,15 @@ def test_the_one_shot_command_and_the_start_state_the_packs(
 
     connectors.configure(boot.CONNECTOR, boot.INGEST_CONNECTOR)
     stack["restart_arbora"]()
+    page = request.getfixturevalue("page")
+    boot._wait(
+        lambda: page.ask("fleet.servers", {})["ok"], timeout=120, what="the registry"
+    )
+    step = _asked_first(page, boot.INGEST_CONNECTOR)
+    assert boot.INGEST_CONNECTOR not in repr(notes.rows())
+    held = page.ask(step["op"], step["params"])
+    said = page.clicks(held["error"]["details"]["plan_ref"])
+    assert said["ok"] is True, said
     stated = notes.after(0, boot.INGEST_CONNECTOR, lambda: _logs(stack))
     _unnamed(stated, SERVED)
 

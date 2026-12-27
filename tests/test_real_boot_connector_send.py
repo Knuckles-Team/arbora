@@ -30,6 +30,8 @@ from tests.test_real_boot_governance import PERSON_ROLES, Door
 __all__ = ["pytestmark"]
 
 TEXT = "the report is ready"
+#: The role that the provider gives to the service.
+SENDS = "sends-reports"
 
 
 class _Chat(http.server.BaseHTTPRequestHandler):
@@ -69,6 +71,12 @@ def doors() -> Iterator[dict[str, Door]]:
 
     def before_serve(value: dict[str, Any]) -> None:
         held["issuer"] = value["issuer"]
+        # "everybody" means every person, so the operator names a role of the service.
+        fleet = value["config_dir"] / "mcp_config.json"
+        document = json.loads(fleet.read_text())
+        lists = {"readers": [f"idm:{SENDS}"], "writers": [f"idm:{SENDS}"]}
+        document["mcpServers"][CONNECTOR].update(lists)
+        fleet.write_text(json.dumps(document))
         asyncio.run(people(value))
 
     with _booted_stack(
@@ -78,7 +86,9 @@ def doors() -> Iterator[dict[str, Door]]:
         yield {
             "service": Door(
                 stack,
-                lambda: issuer.token(AGENT, email=False, roles=ROLES, client=AGENT),
+                lambda: issuer.token(
+                    AGENT, email=False, roles=(*ROLES, SENDS), client=AGENT
+                ),
             ),
             "person": Door(stack, lambda: issuer.token(OWNER, roles=PERSON_ROLES)),
         }
