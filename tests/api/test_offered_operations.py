@@ -74,6 +74,18 @@ def test_an_operation_that_lacks_a_part_is_not_offered(op_id: str, row: str) -> 
     assert not_offered_row(getattr(import_module(module), name)) == row
 
 
+@pytest.mark.spec("ARBORA-DATA-MARKET-R009.4")
+def test_the_receipts_have_one_door_and_it_names_whose_they_are() -> None:
+    """The engine's own list takes no person, so nothing could narrow it to one."""
+    from medulla.generated import models
+
+    asked = models.MethodFinanceReceiptListParams.model_fields
+    assert not {"owner", "person", "principal"} & asked.keys()
+    offered = {op.id for op in get_registry()}
+    assert "eg.graph.FinanceReceiptList" not in offered
+    assert "finance.receipts.list" in offered
+
+
 def _tasks(file: Path) -> list[dict[str, Any]]:
     held = yaml.safe_load(file.read_text())
     return held if isinstance(held, list) else held.get("tasks", [])

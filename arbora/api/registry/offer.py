@@ -29,11 +29,14 @@ Handler = TypeVar("Handler", bound=Callable[..., object])
 
 _MARK = "__arbora_not_offered__"
 
-#: Methods of the engine catalog that a person can not use yet, each with the row it waits on:
-#: no engine serves it, or nobody but arbora itself can read what it writes.
+#: Methods of the engine catalog that a person can not use, each with its row: no engine
+#: serves it, nobody but arbora itself can read what it writes, or it takes no person where
+#: the thing belongs to one.
 NOT_SERVED_METHODS: Mapping[str, str] = MappingProxyType(
     {
         "EnrichDocument": "ARBORA-OPS-R908.1",
+        # It takes no person. ``finance.receipts.list`` does, and shows a person their own.
+        "FinanceReceiptList": "ARBORA-DATA-MARKET-R009.4",
         "MeasureIngestThroughput": "MEDULLA-REPO-INGEST-R006.1",
         # It puts one image in the place of a whole graph; nothing brings the graph back.
         "Reconcile": "ARBORA-OPS-R867.13",
