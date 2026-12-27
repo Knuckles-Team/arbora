@@ -113,6 +113,26 @@ async def test_the_plan_of_a_run_asks_its_person_and_says_so() -> None:
     assert item["grant"]["gate_source"] == "builtin"
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.29")
+@pytest.mark.parametrize("answer", [None, {}, RuntimeError("away")])
+async def test_a_run_does_not_wait_while_its_person_lets_arbora_approve(
+    monkeypatch: pytest.MonkeyPatch, answer: Any
+) -> None:
+    """``None`` says that the plan waits for nobody; without an answer it waits."""
+    host = _Host()
+
+    async def wait(*_asked: Any) -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(host.services.plans, "approval_wait", wait)
+    shown = await host.ask()
+    assert shown.code == "CONFIRMATION_REQUIRED" and shown.details["plan_ref"]
+    assert (shown.details.get("next") == RUN_WAITS) is (answer is not None)
+    assert ("approval_id" in shown.details) is (answer is not None)
+
+
 @pytest.mark.spec("ARBORA-OPS-R918.59")
 async def test_a_desktop_action_of_a_run_waits_whatever_the_engine_allows() -> None:
     """A click can buy something."""

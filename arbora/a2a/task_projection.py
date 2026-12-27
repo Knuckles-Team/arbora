@@ -13,7 +13,7 @@ from types import MappingProxyType
 from typing import Any, cast
 
 from arbora.a2a.run_lifecycle import _MAX_OUTPUT_CHARS
-from arbora.a2a.run_waits import pages_of
+from arbora.a2a.run_waits import pages_of, waiting_message
 from arbora.a2a.run_worker import INTERRUPTED
 from arbora.api.domain.a2a.models import (
     A2AArtifact,
@@ -149,8 +149,20 @@ def _reply_artifacts(task_id: str, text: str) -> list[A2AArtifact] | None:
 
 def _waits_facts(item: Mapping[str, Any]) -> dict[str, Any]:
     """What a held run waits for; only its person decides, on the page of arbora."""
-    waits = waits_of(item) if item.get("status") in ("leased", "running") else {}
+    waits = _open_questions(item)
     return {"waitsFor": pages_of(waits)} if waits else {}
+
+
+def _open_questions(item: Mapping[str, Any]) -> Mapping[str, Any]:
+    return waits_of(item) if item.get("status") in ("leased", "running") else {}
+
+
+def _question_shown(
+    item: Mapping[str, Any], task_id: str, context_id: str
+) -> dict[str, Any] | None:
+    """The same words as in the event, for a client that asked for the answer at once."""
+    waits = _open_questions(item)
+    return waiting_message(waits, task_id, context_id) if waits else None
 
 
 def _shown_state(item: Mapping[str, Any], state: A2ATaskState) -> A2ATaskState:
@@ -193,11 +205,14 @@ class TaskProjection:
         metadata = item.get("metadata")
         if not isinstance(metadata, dict):
             raise RuntimeError("canonical WorkItem lacks A2A metadata")
+        context_id = str(metadata.get("a2a_context_id") or "")
         return A2ATask(
             id=task_id,
-            context_id=str(metadata.get("a2a_context_id") or ""),
+            context_id=context_id,
             status=A2ATaskStatus(
-                state=state, timestamp=TaskProjection._item_timestamp(item)
+                state=state,
+                timestamp=TaskProjection._item_timestamp(item),
+                message=_question_shown(item, task_id, context_id),
             ),
             artifacts=artifacts if raw_state == "succeeded" else None,
             metadata={"arbora": self._public_metadata(item, metadata, task_id)},

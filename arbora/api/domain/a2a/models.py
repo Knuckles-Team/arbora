@@ -321,6 +321,8 @@ class A2AReplyUnavailable(WireModel):
 class A2ATaskStatus(WireModel):
     state: A2ATaskState
     timestamp: str | None = None
+    #: What the run says about its state: the question that it waits with.
+    message: dict[str, Any] | None = None
 
 
 #: At most this many transitions answer one ``tasks/get`` page (ARBORA-A2A-R011).

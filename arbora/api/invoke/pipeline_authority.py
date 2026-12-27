@@ -60,6 +60,7 @@ from arbora.api.registry import (
     PrincipalRule,
     Surface,
 )
+from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError, OpResult
 from arbora.security.run_authority import RunCredentialLease
 from arbora.security.run_limits import run_limits
@@ -304,6 +305,25 @@ async def _issued(
     return gate, reference
 
 
+async def _waits_for_somebody(
+    gate: Any, reference: str, services: InvokeServices, caller: Any
+) -> bool:
+    """Whether a run has to wait with its new plan (ARBORA-OPS-R918.29).
+
+    It does not while its person lets arbora approve: it sends the plan back at once, and
+    arbora then judges and records the approval as for every other caller.
+    """
+    wait = getattr(services.plans, "approval_wait", None)
+    if wait is None or not (gate.asks and in_agent_run()):
+        return bool(gate.asks)
+    who = caller.tenant, caller.principal, caller.session
+    try:
+        return await wait(reference, *who) is not None
+    except Exception:
+        _logger.warning("a new plan is taken to wait", exc_info=True)
+        return True
+
+
 async def _issue_plan(
     op: Any,
     binding: PlanBinding,
@@ -320,7 +340,8 @@ async def _issue_plan(
         "op": op.id,
         "effect": op.effect.value,
     }
-    details.update(_judged_class(gate) | waiting_words(gate.asks, reference))
+    asks = await _waits_for_somebody(gate, reference, services, caller)
+    details.update(_judged_class(gate) | waiting_words(asks, reference))
     details.update(_expiry(services, gate) | milder_way(op.id))
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"

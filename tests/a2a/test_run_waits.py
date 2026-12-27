@@ -14,9 +14,18 @@ from typing import Any
 import pytest
 
 from arbora.a2a import run_take_up
+from arbora.a2a.authority import TaskOutputs
 from arbora.a2a.run_notes import RunNotes
-from arbora.a2a.run_waits import RunWaits, WaitingPlaces, call_digest, let_go_when_cut
+from arbora.a2a.run_waits import (
+    RunWaits,
+    WaitingPlaces,
+    call_digest,
+    let_go_when_cut,
+    waiting_message,
+)
 from arbora.a2a.run_worker import RunWorkerRefused
+from arbora.a2a.task_projection import TaskProjection
+from arbora.api.domain.a2a.models import A2ATaskState
 from arbora.api.invoke.asked_questions import QuestionState
 from arbora.core.run_bounds import ProgramLimits
 from arbora.security.session import use_session
@@ -317,3 +326,21 @@ async def test_a_waiting_run_names_its_page_also_in_plain_text() -> None:
     assert shown["data"]["approvals"] == [
         {"approvalId": "action_approval:1", "page": page}
     ]
+
+
+@pytest.mark.parametrize("status", ["running", "succeeded"])
+def test_the_task_of_a_waiting_run_says_the_same_as_its_event(status: str) -> None:
+    """Who asked for the answer at once reads no event."""
+    projection = TaskProjection(
+        work_item_id=lambda task_id: task_id,
+        engine=lambda *_args, **_options: None,
+        outputs=TaskOutputs(),
+    )
+    waits = {"action_approval:1": "digest"}
+    task_id, context_id = "work-item:" + "1" * 64, "a2a-context-" + "2" * 64
+    notes = {"a2a_context_id": context_id, WAITS_KEY: waits}
+    task = projection._project({"status": status, "metadata": notes}, task_id=task_id)
+    waiting = status == "running"
+    said = waiting_message(waits, task_id, context_id) if waiting else None
+    assert task.status.message == said
+    assert (task.status.state is A2ATaskState.INPUT_REQUIRED) is waiting

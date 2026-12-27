@@ -70,6 +70,25 @@ def pages_of(approval_ids: Iterable[str]) -> list[dict[str, str]]:
     ]
 
 
+def waiting_message(
+    approval_ids: Iterable[str], task_id: str, context_id: str
+) -> dict[str, Any]:
+    """What a client shows; only the person decides, on the page of arbora."""
+    pages = pages_of(approval_ids)
+    waits = {"type": "waits-for-person", "approvals": pages}
+    return {
+        "kind": "message",
+        "role": "agent",
+        "messageId": f"{task_id}:waits:{call_digest('', waits)[:16]}",
+        "taskId": task_id,
+        "contextId": context_id,
+        "parts": [
+            {"kind": "text", "text": _to_read(pages)},
+            {"kind": "data", "data": waits},
+        ],
+    }
+
+
 def _said(arguments: Mapping[str, Any]) -> dict[str, Any]:
     """The arguments that say something; a default that was filled in says nothing."""
     return {key: value for key, value in arguments.items() if value}
@@ -196,25 +215,10 @@ class RunWaits:
             "final": False,
         }
         if waits:
-            draft["message"] = self._message(waits)
+            draft["message"] = waiting_message(
+                waits, self._names["task_id"], self._names["context_id"]
+            )
         return draft
-
-    def _message(self, approval_ids: Iterable[str]) -> dict[str, Any]:
-        """What a client shows; only the person decides, on the page of arbora."""
-        pages = pages_of(approval_ids)
-        waits = {"type": "waits-for-person", "approvals": pages}
-        task_id = self._names["task_id"]
-        return {
-            "kind": "message",
-            "role": "agent",
-            "messageId": f"{task_id}:waits:{call_digest('', waits)[:16]}",
-            "taskId": task_id,
-            "contextId": self._names["context_id"],
-            "parts": [
-                {"kind": "text", "text": _to_read(pages)},
-                {"kind": "data", "data": waits},
-            ],
-        }
 
 
 async def waits_of_run(
