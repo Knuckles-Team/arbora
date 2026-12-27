@@ -339,14 +339,21 @@ def test_the_a2a_run_uses_the_task_id_and_the_fleet_tools(
 
     from arbora.run_origin import RunOriginRegistry
 
+    task_id = "a2a-" + "a" * 64
+    record = {"tenant": "t", "run_id": task_id, "kind": "agent_run"}
+    record |= {"expires_at_ms": 1_700_000_600_000}
+
+    async def admitted(_delegation_id: str) -> dict[str, Any]:
+        return {"record": record}
+
     auth = authority_mod.WorkItemA2AAuthority(
         lambda: None,
         origins=RunOriginRegistry(),
         executor=_Executor(),
         clock=lambda: 1_700_000_000.0,
         config=RuntimeConfig(),
+        standing_reader=admitted,
     )
-    task_id = "a2a-" + "a" * 64
 
     import arbora.work_items as work_items
     from arbora.a2a.agent_start import DEFINITION_KEY

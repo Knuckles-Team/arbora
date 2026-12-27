@@ -210,6 +210,8 @@ READ_LIKE_ONE = {
     "AgentTemplate": "kind reads how a retirement ended; retire itself is judged",
     "Claims": "a retired claim keeps its evidence and its history",
     "MeetingTranscriptRevision": "a new version; the earlier transcript stays",
+    "DeclareEmbeddingSpace": "replace_vectors is judged",
+    "MemoryRemember": "an earlier memory names its successor and stays",
     "MineAnomaly": "clearance_labels bounds what is read",
     "MineClassifyPredict": "clearance_labels bounds what is read",
     "MineCluster": "clearance_labels bounds what is read",

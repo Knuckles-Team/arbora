@@ -66,7 +66,7 @@ _WRITES: Mapping[str, EngineChange] = MappingProxyType(
             "ActionRegister ActionSubmit AddEdge AddEmbedding AppendStep"
             " ArgumentMapPut BeliefRevise ConnectorRunRecord Consolidate"
             " CreateNodeIfAbsent CreateSummaryNode DataPrepDeclare DataProductRegister"
-            " DecisionCommit DeclareEmbeddingSpace DeployRecordPut EncodeDocument"
+            " DecisionCommit DeployRecordPut EncodeDocument"
             " ApproveEntityLink FileDefect GapUpsert IncidentCorrelate"
             " IncidentRecordAnomaly KgDelegate LineageIngest MediaPut"
             " MeetingSummaryCommit MeetingSummaryContext MemoryRemember NlQueryCorrect"
@@ -183,7 +183,7 @@ _REMOVALS: Mapping[str, EngineChange] = MappingProxyType(
         ),
         **_group(
             "deletes what is named, and nothing brings it back",
-            "DeleteExchange DocumentDelete DropNamedGraph KvDelete MediaTombstone"
+            "DeleteExchange DeleteRunCheckpoints DocumentDelete DropNamedGraph KvDelete MediaTombstone"
             " RemoveEdge RemoveNode RemoveTriples TsDeleteSeries TsEvict",
             removes=True,
         ),
@@ -202,7 +202,11 @@ _REMOVALS: Mapping[str, EngineChange] = MappingProxyType(
             "BlobUnref",
             removes=True,
         ),
-        **_group("takes a lease from its holder", "RevokeCapacity", removes=True),
+        **_group(
+            "takes a lease from its holder",
+            "RevokeCapacity RecoverWorkItemLease",
+            removes=True,
+        ),
         **_group(
             "a merge can delete on the target what the source deleted",
             "BranchMerge",
@@ -275,12 +279,16 @@ _BY_ARGUMENT: Mapping[str, EngineChange] = MappingProxyType(
         "CredentialReceipt": _judged(_ACTIONS, inner("record")),
         # A restored asset gets its rows back; ``revoke`` takes a right from somebody.
         "DashboardAsset": _judged(_ACTIONS, inner("save share grant restore get")),
+        "DeclareEmbeddingSpace": _judged(
+            "drops the stored vectors of the space when it is told to",
+            chosen("replace_vectors", False, None),
+        ),
         # ``compact`` drops the bodies of old decisions. A revoked rule stays in the record
         # and can be promoted again.
         "DecisionLog": _judged(
             _ACTIONS,
             inner(
-                "commit evaluate get aggregate verify resolve learn harness_adoption"
+                "commit evaluate get aggregate verify resolve learn approve harness_adoption"
                 " harness_lessons pointer review lifecycle_record lifecycle_records list"
                 " provenance why_not promote_rule propose_rule approve_rule revoke_rule"
                 " policy_activation capability_outcome generation_space run_record"
