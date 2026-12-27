@@ -485,12 +485,14 @@ def request_cancel(
     ``in_flight`` means that a worker holds the item: the engine noted the request, and
     the worker reads it with its next renewal.
     """
+    at = _now_ms(now)
     result = _work_items(engine).cancel(
         tenant=_tenant(),
         work_item_id=item_id,
-        # Two people who cancel one item send two requests; the engine compares them.
-        idempotency_key=_key("cancel", item_id, _sender()),
-        now_ms=_now_ms(now),
+        # Two people who cancel one item send two requests; the engine compares them. So
+        # do two stops of one person: the later one ends a run whose lease is over.
+        idempotency_key=_key("cancel", item_id, _sender(), at),
+        now_ms=at,
         reason_ref=reason,
     )
     return str(result.get("outcome") or "")

@@ -205,3 +205,32 @@ def test_native_entry_hands_same_bundle_to_both_compositions(monkeypatch):
     with pytest.raises(BoundaryReached):
         server.mcp_server(invocation=value)
     assert installed == [value]
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.11.16")
+async def test_a_mounted_application_ends_before_its_server():
+    """A server does not run the lifespan of what is mounted on it."""
+    from contextlib import asynccontextmanager
+
+    from fastmcp import FastMCP
+    from starlette.applications import Starlette
+
+    from arbora.mcp_server.hosted_invocation import _live_and_end_together
+
+    order = []
+
+    def lives(name):
+        @asynccontextmanager
+        async def lifespan(_app):
+            order.append(f"{name} begins")
+            yield {}
+            order.append(f"{name} ends")
+
+        return lifespan
+
+    mcp = FastMCP("m", lifespan=lives("server"))
+    _live_and_end_together(mcp, Starlette(lifespan=lives("door")))
+    app = mcp.http_app()
+    async with app.router.lifespan_context(app):
+        pass
+    assert order == ["server begins", "door begins", "door ends", "server ends"]

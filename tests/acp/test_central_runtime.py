@@ -536,3 +536,26 @@ async def test_shutdown_does_not_sever_late_admission_settlement(central, monkey
             assert not client.updates
     finally:
         release.set()
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.11.6")
+async def test_an_orderly_end_stops_the_folder_runs_and_waits_for_them():
+    from arbora.acp.central_runtime import CentralACPFactory
+
+    class Stops:
+        asked: list[str] = []
+
+        def works_on(self, item_id):
+            return item_id != "over"
+
+        async def stop(self, item_id, *, wait_s):
+            self.asked.append(item_id)
+            return True
+
+    factory = object.__new__(CentralACPFactory)
+    factory.owner = SimpleNamespace(runs=SimpleNamespace(stops=Stops()))
+    factory.folder_runs = {"over"}
+    factory._note_run("one")
+    factory._note_run("two")
+    await factory.end_folder_runs()
+    assert factory.closing and sorted(Stops.asked) == ["one", "two"]

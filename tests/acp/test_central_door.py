@@ -188,6 +188,37 @@ async def test_a_loaded_session_has_its_turns_and_no_standing_yes(door, folder):
     assert refused.value.data == {"reason": "unknown_session"}
 
 
+@pytest.mark.spec("ARBORA-ACP-R001.11.15")
+async def test_the_steps_of_a_turn_come_back_and_the_next_turn_knows_them(door, folder):
+    me = FolderPerson(folder, "allow_once", "reject")
+    (folder / "a.py").write_text("value = 'the text of the file'\n")
+    text = person(
+        "look and check",
+        step("read_file", path="a.py"),
+        step("run_command", command="echo", args=["it", "works"]),
+        step("write_file", path="b.py", content="b"),
+    )
+    async with window(door["url"], lambda: door["proof"], me) as conn:
+        session = await open_folder(conn, folder)
+        await ask(conn, session, text)
+        door["model"].seen.clear()
+        await ask(conn, session, person("what did you do"))
+        known = " ".join(map(_asked, door["model"].seen))
+    assert "what this run did in the folder" in known
+    assert "echo it works" in known and "write_file" in known and "refused" in known
+    again = FolderPerson(folder)
+    async with window(door["url"], lambda: door["proof"], again) as conn:
+        await conn.load_session(cwd=str(folder), session_id=session)
+    cards = [card for card in again.cards if card.field_meta["arbora"].get("history")]
+    assert [card.field_meta["arbora"]["state"] for card in cards] == [
+        "done",
+        "done",
+        "refused",
+    ]
+    assert "it works" in cards[1].content[0].content.text
+    assert "the text of the file" not in str(cards)
+
+
 @pytest.mark.spec("ARBORA-ACP-R001.11.6")
 async def test_two_windows_answer_the_same_question_and_one_counts(door, folder):
     """The second window has to take the session, and the question of the first ends."""
