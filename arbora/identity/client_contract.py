@@ -32,8 +32,8 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.harness_profiles import (
-    TERMINAL_CLIENT_ID,
-    TERMINAL_REDIRECT_URI,
+    PROGRAM_CLIENTS,
+    PROGRAM_REDIRECT_URI,
     native_redirect_uris,
 )
 from arbora.identity.client_registrar import (
@@ -203,6 +203,16 @@ def configured_contract_config() -> ContractConfig | None:
     return config
 
 
+def _program_client(client_id: str) -> ClientSpec:
+    """A program in which a person writes the messages; no model holds its token."""
+    return ClientSpec(
+        client_id=client_id,
+        name=PROGRAM_CLIENTS[client_id],
+        redirect_uris=(PROGRAM_REDIRECT_URI,),
+        default_scopes=NATIVE_DEFAULT_SCOPES,
+    )
+
+
 def build_contract(config: ContractConfig) -> ClientContract:
     """The one definition of arbora's clients and scopes."""
     audience = config.audience or None
@@ -213,13 +223,7 @@ def build_contract(config: ContractConfig) -> ClientContract:
             redirect_uris=config.native_redirect_uris,
             default_scopes=NATIVE_DEFAULT_SCOPES,
         ),
-        # A person writes the messages in this program, and no model holds its token.
-        ClientSpec(
-            client_id=TERMINAL_CLIENT_ID,
-            name="Terminal program",
-            redirect_uris=(TERMINAL_REDIRECT_URI,),
-            default_scopes=NATIVE_DEFAULT_SCOPES,
-        ),
+        *map(_program_client, PROGRAM_CLIENTS),
     ]
     scopes = [
         ScopeSpec(name, audience if name == AUDIENCE_SCOPE else None)

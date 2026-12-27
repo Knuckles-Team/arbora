@@ -169,14 +169,17 @@ def test_an_empty_name_in_the_settings_is_no_program(
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R030.4.10")
-def test_the_terminal_program_counts_where_arbora_declares_its_client(
+@pytest.mark.spec("ARBORA-IDENTITY-R030.4.11")
+@pytest.mark.parametrize("program", ["arbora-terminal", "arbora-desktop"])
+def test_a_program_of_a_person_counts_where_arbora_declares_its_client(
     monkeypatch: pytest.MonkeyPatch,
+    program: str,
 ) -> None:
     """Elsewhere nobody keeps password grants away from it, so the operator names it."""
     monkeypatch.delenv("ARBORA_IDENTITY_CLIENT_CONTRACT", raising=False)
-    assert "arbora-terminal" not in person_clients(RuntimeConfig())
+    assert program not in person_clients(RuntimeConfig())
     monkeypatch.setenv("ARBORA_IDENTITY_CLIENT_CONTRACT", '{"realm": "one"}')
-    assert "arbora-terminal" in person_clients(RuntimeConfig())
+    assert program in person_clients(RuntimeConfig())
 
 
 # spec: ARBORA-OPS-R867.11

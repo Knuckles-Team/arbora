@@ -86,6 +86,7 @@ def test_deleted_native_client_is_recreated_and_readiness_follows(
     ]
     assert all(body["status"] == "ready" for body in observed)  # never gating
     assert "'arbora-terminal'" in str(realm.clients)
+    assert "'arbora-desktop'" in str(realm.clients)
     native = realm.native()
     assert native["redirectUris"] == list(cc.DEFAULT_NATIVE_REDIRECT_URIS)
     assert realm.defaults[native["id"]] == set(cc.NATIVE_DEFAULT_SCOPES)

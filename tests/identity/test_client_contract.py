@@ -162,16 +162,20 @@ def test_native_client_is_public_pkce_with_declared_scopes() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R030.4.10")
-def test_the_terminal_program_has_a_client_of_its_own() -> None:
-    terminal = cc.build_contract(CONFIG).clients[1]
-    body = cc.client_representation(terminal)
-    assert body["clientId"] == "arbora-terminal"
+@pytest.mark.spec("ARBORA-IDENTITY-R030.4.11")
+@pytest.mark.parametrize(
+    ("place", "name"), [(1, "arbora-terminal"), (2, "arbora-desktop")]
+)
+def test_a_program_of_a_person_has_a_client_of_its_own(place: int, name: str) -> None:
+    program = cc.build_contract(CONFIG).clients[place]
+    body = cc.client_representation(program)
+    assert body["clientId"] == name
     assert body["redirectUris"] == ["http://127.0.0.1:33421/callback"]
     assert (body["publicClient"], body["standardFlowEnabled"]) == (True, True)
     assert body["attributes"]["pkce.code.challenge.method"] == "S256"
     grants = ("implicitFlowEnabled", "directAccessGrantsEnabled")
     assert not any(body[one] for one in (*grants, "serviceAccountsEnabled"))
-    assert terminal.default_scopes == cc.NATIVE_DEFAULT_SCOPES
+    assert program.default_scopes == cc.NATIVE_DEFAULT_SCOPES
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R030.4.1")
@@ -316,6 +320,7 @@ def test_hosted_client_has_vendor_redirect_and_no_loopback() -> None:
     assert [c.client_id for c in cc.build_contract(CONFIG).clients] == [
         "arbora-native-mcp",
         "arbora-terminal",
+        "arbora-desktop",
     ]
     config = cc.ContractConfig.from_mapping(
         {
