@@ -405,6 +405,23 @@ def test_taking_the_account_back_ends_it_here_and_at_the_provider(
     assert _code(person.reads()) == "INTERACTION_REQUIRED"
 
 
+@pytest.mark.spec("ARBORA-IDENTITY-R047")
+def test_an_administrator_never_uses_the_account_of_a_person(
+    house: SimpleNamespace,
+) -> None:
+    """The one who connected uses the server at once, and nobody else through them."""
+    if house.another is None:
+        return  # one person alone, so there is nobody else
+    administrator, person = house.person(), house.another()
+    if person.standing() != "connected":
+        person.connects()
+    before = len(house.notes.calls)
+    assert person.reads()["ok"] is True
+    assert administrator.standing() != "connected"
+    assert _code(administrator.reads()) == "INTERACTION_REQUIRED"
+    assert house.notes.calls[before:] == [("read_note", person.who)]
+
+
 def test_no_token_code_or_state_is_in_the_log(house: SimpleNamespace) -> None:
     logs, provider = house.logs(), house.provider
     given = [*provider.owners]

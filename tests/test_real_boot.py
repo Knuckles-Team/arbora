@@ -680,6 +680,14 @@ def _role_rule(
     }
 
 
+def _rules_of_an_administrator(rule_id: str, value: str) -> list[dict[str, Any]]:
+    """An administrator approves too, as the setup of an installation has it."""
+    return [
+        _role_rule(f"{rule_id}-{role}", value, role)
+        for role in ("operator", "administrator")
+    ]
+
+
 async def _add_administrating_roles(send: Any) -> None:
     """The setup of an installation names the second one, and a list of readers too."""
     from arbora.identity.installation import ROLE_GRANTS
@@ -785,9 +793,9 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
                 "jit_policy": "create",
                 "order": 0,
                 "rules": [
-                    _role_rule("operators", ROLES[0], "operator"),
+                    *_rules_of_an_administrator("operators", ROLES[0]),
                     # The provider's group of administrators; its name is no right.
-                    _role_rule("administrators", ADMINISTRATORS, "administrator"),
+                    *_rules_of_an_administrator("administrators", ADMINISTRATORS),
                     _role_rule("everybody", TENANT, "caller", "tenant"),
                     # Whoever signs in for the tenant works with its shared graph.
                     _role_rule("tenant", TENANT, tenant_role(TENANT), "tenant"),

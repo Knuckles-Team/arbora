@@ -30,6 +30,7 @@ from tests.test_real_boot import (  # noqa: F401
     pytestmark,
 )
 from tests.test_real_boot_external import (
+    _address_approved,
     _boot_root,
     _intent,
     _manage,
@@ -198,7 +199,7 @@ def stack(fleet: _Fleet) -> Iterator[dict[str, Any]]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(real_boot, "BOOT_TIMEOUT_S", 480.0)
         with _booted_stack(
-            extra_token_roles=("fleet:control", "mcp:discover"),
+            extra_token_roles=("fleet:control", "mcp:admin", "mcp:discover"),
             private_root=_boot_root(),
             before_serve=fleet.before_serve,
         ) as booted:
@@ -275,14 +276,14 @@ async def _admit_external(stack: dict[str, Any], base: str) -> None:
             stack, "fleet.server.register", {"name": EXTERNAL, **address}
         )
         assert registered["ok"] is True, registered
-        row = (await _servers(client))[EXTERNAL]
+        row = await _address_approved(stack, (await _servers(client))[EXTERNAL])
         admission = {
             "name": EXTERNAL,
             "definitions_digest": row["admit"]["params"]["definitions_digest"],
             "effects": {"read_note": "read", "write_note": "write"},
         }
         admitted = await _manage(stack, "fleet.server.admit", admission)
-        assert admitted["ok"] is True, admitted
+        assert admitted["ok"] is True, json.dumps(admitted)
 
 
 @pytest.mark.spec("ARBORA-RELEASE-R003.11", "ARBORA-FLEET-R101.18")

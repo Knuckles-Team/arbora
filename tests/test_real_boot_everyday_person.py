@@ -154,8 +154,17 @@ def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
     """The person submits the job; the host reads the release record and works on the job."""
     source = {"source_id": SOURCE}
     held: dict[str, Any] = {}
+
+    def open_to_everybody(setup: dict[str, Any]) -> None:
+        held.update(setup)
+        fleet = setup["config_dir"] / "mcp_config.json"
+        document = json.loads(fleet.read_text())
+        lists = {"readers": ["everybody"], "writers": ["everybody"]}
+        document["mcpServers"][boot.INGEST_CONNECTOR].update(lists)
+        fleet.write_text(json.dumps(document))
+
     with boot._booted_stack(
-        before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
+        before_serve=open_to_everybody, signer_grants=(f"tenant:{boot.TENANT}",)
     ) as stack:
         asyncio.run(_enroll(stack, held["signer_key"]))
         editor = role_rights(list(get_registry()), scope_classes())[EDITOR]

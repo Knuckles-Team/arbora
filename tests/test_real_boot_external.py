@@ -46,7 +46,7 @@ def stack() -> Iterator[dict[str, Any]]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(real_boot, "BOOT_TIMEOUT_S", 480.0)
         with _booted_stack(
-            extra_token_roles=("fleet:control",), private_root=_boot_root()
+            extra_token_roles=("fleet:control", "mcp:admin"), private_root=_boot_root()
         ) as booted:
             asyncio.run(_registry_bound(booted))
             yield booted
@@ -167,7 +167,18 @@ async def _registry_bound(stack: dict[str, Any]) -> None:
         await asyncio.sleep(2.0)
 
 
-@pytest.mark.spec("ARBORA-FLEET-R101.10")
+async def _address_approved(
+    stack: dict[str, Any], row: dict[str, Any]
+) -> dict[str, Any]:
+    """A person approves the private address in ``row``; the server is first asked then."""
+    assert row["reachable"] is False, row
+    step = row["approve_endpoint"]
+    approved = await _manage(stack, step["op"], step["params"])
+    assert approved["ok"] is True, json.dumps(approved)
+    return dict(_payload(approved))
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.10", "ARBORA-FLEET-R101.33")
 async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_for_good(
     stack: dict[str, Any],
 ) -> None:
@@ -198,6 +209,7 @@ async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_
             )
             assert refused["ok"] is False and not calls, refused
 
+            row = await _address_approved(stack, row)
             digest = row["admit"]["params"]["definitions_digest"]
             admitted = await _manage(
                 stack,
