@@ -1,7 +1,10 @@
 """``arbora-identity bypass``: the host switch of ARBORA-OPS-R918.29.
 
-``on`` writes one file as root, ``off`` deletes it and ``status`` reads it. None of them
-needs the engine or the identity provider, so switching off always works.
+``allow`` writes one file as root, ``forbid`` deletes it and ``status`` reads it. None of them
+needs the engine or the identity provider, so ending it always works. The file switches
+nothing on: each person does that at arbora's own page, within what the file allows.
+
+Without sign-in the tenant is ``local``, the person ``anonymous`` and the client ``local``.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from arbora.access.bypass import (
     DAY_MS,
     DEFAULT_MS,
     MAX_MS,
-    Bypass,
+    Allowance,
     read_bypass,
     remove_bypass,
     write_bypass,
@@ -35,13 +38,15 @@ __all__ = ["bypass_command"]
 _HOUR_MS = 3_600_000
 _REFUSED = 2
 _WARNING = """\
-While this mode is on, arbora approves by itself what {person} asks for through: {clients}.
-That includes deleting, releases, access rights and secrets. It never includes payments,
-orders, or a connector tool that does not say what it does; those still wait for {person}.
-An agent with a tool that runs commands as root on this host can prolong the mode itself.
+These people may switch the mode on for themselves at arbora's own page: {people}.
+While it is on, arbora approves by itself what they ask for through: {clients}.
+That includes deleting and releases, and each command in a folder they work in. It never
+includes payments, orders, rights and people, or a connector tool that does not say what
+it does; those still wait for a person.
+An agent with a tool that runs commands as root on this host can extend this itself.
 Anything an agent reads (a page, a mail, a tool result) can then lead to a critical action
-without a stop. Requests that already wait stay waiting. Ends: {end}.
-Switch it off with: sudo arbora-identity bypass off
+without a stop. Requests that already wait stay waiting. The permission ends: {end}.
+End it for everybody with: sudo arbora-identity bypass forbid
 """
 _NO_PASSWORD = """\
 WARNING: sudo asks {user} for no password on this host. Every program of that account,
@@ -61,12 +66,25 @@ def _duration(text: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="arbora-identity bypass")
     commands = parser.add_subparsers(dest="action", required=True)
-    on = commands.add_parser("on")
-    on.add_argument("--tenant", required=True)
-    on.add_argument("--person", required=True, help="the person's directory id")
-    on.add_argument("--client", required=True, action="append", dest="clients")
-    on.add_argument("--for", type=_duration, default=DEFAULT_MS, dest="span_ms")
-    commands.add_parser("off")
+    allow = commands.add_parser("allow")
+    allow.add_argument("--tenant", required=True)
+    allow.add_argument(
+        "--person",
+        required=True,
+        action="append",
+        dest="people",
+        help="the person's directory id; can be given more than once",
+    )
+    allow.add_argument("--client", required=True, action="append", dest="clients")
+    allow.add_argument(
+        "--longest",
+        type=_duration,
+        default=DEFAULT_MS,
+        dest="longest_ms",
+        help="how long one switching on is good for",
+    )
+    allow.add_argument("--for", type=_duration, default=MAX_MS, dest="span_ms")
+    commands.add_parser("forbid")
     commands.add_parser("status")
     return parser
 
@@ -88,31 +106,35 @@ def _when(at_ms: int) -> str:
 def _state(folder: Path, now_ms: int, owner: int) -> dict[str, Any]:
     found = read_bypass(folder, now_ms, owner=owner, by_the_host=True)
     if found is None:
-        return {"active": False}
+        return {"allowed": False}
     return {
-        "active": True,
+        "allowed": True,
         "tenant": found.tenant,
-        "person": found.person,
+        "people": list(found.people),
         "clients": list(found.clients),
+        "longest_hours": found.longest_ms / _HOUR_MS,
         "until": _when(found.until_ms),
     }
 
 
-def _switch_on(
+def _allow(
     folder: Path, args: argparse.Namespace, now_ms: int, sudo: Callable[[str], bool]
 ) -> None:
-    clients = tuple(dict.fromkeys(args.clients))
-    end_ms = now_ms + args.span_ms
-    print(
-        _WARNING.format(
-            person=args.person, clients=", ".join(clients), end=_when(end_ms)
-        ),
-        file=sys.stderr,
+    people, clients = (
+        tuple(dict.fromkeys(names)) for names in (args.people, args.clients)
     )
+    end_ms = now_ms + args.span_ms
+    warning = _WARNING.format(
+        people=", ".join(people), clients=", ".join(clients), end=_when(end_ms)
+    )
+    print(warning, file=sys.stderr)
     user = str(read_env("SUDO_USER"))
     if user and sudo(user):
         print(_NO_PASSWORD.format(user=user), file=sys.stderr)
-    write_bypass(folder, Bypass(args.tenant, args.person, clients, now_ms, end_ms))
+    longest = args.longest_ms
+    write_bypass(
+        folder, Allowance(args.tenant, people, clients, longest, now_ms, end_ms)
+    )
 
 
 def bypass_command(
@@ -123,7 +145,7 @@ def bypass_command(
     now_ms: Callable[[], int] = lambda: int(time.time() * 1000),
     sudo: Callable[[str], bool] = _sudo_without_password,
 ) -> int:
-    """Run one of the three commands; ``on`` and ``off`` need root."""
+    """Run one of the three commands; ``allow`` and ``forbid`` need root."""
     try:
         args = _parser().parse_args(list(argv))
     except SystemExit:
@@ -131,15 +153,15 @@ def bypass_command(
     try:
         if args.action != "status" and os.geteuid() != owner:
             raise PermissionError("run it with sudo")
-        if args.action == "on":
-            _switch_on(folder, args, now_ms(), sudo)
-        if args.action == "off":
+        if args.action == "allow":
+            _allow(folder, args, now_ms(), sudo)
+        if args.action == "forbid":
             remove_bypass(folder)
     except (OSError, ValueError) as error:
         detail = {"code": "BYPASS_NOT_CHANGED", "detail": str(error)}
         print(json.dumps({"command": "bypass", "ok": False, "detail": detail}))
         return _REFUSED
     state = _state(folder, now_ms(), owner)
-    done = args.action == "status" or state["active"] is (args.action == "on")
+    done = args.action == "status" or state["allowed"] is (args.action == "allow")
     print(json.dumps({"command": "bypass", "ok": done, "detail": state}))
     return 0 if done else _REFUSED

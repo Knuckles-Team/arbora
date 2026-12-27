@@ -241,6 +241,7 @@ NOT_ATTENDED = {
     "eg.coordination.SubmitAdmittedRequest": RUN_STEP,
     "eg.graph.ArchitectureModelImport": NAME_ONLY,
     "eg.graph.BusRegister": "a session names itself and gets no right",
+    "approvals.bypass.off": "only takes the mode of the caller away",
     "eg.graph.PolicyEvolution": JUDGEMENT,
     "eg.ingestion.QualityRulePut": STORED,
     "eg.messaging.BindQueue": NAME_ONLY,

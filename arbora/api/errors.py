@@ -121,6 +121,7 @@ class ArboraErrorCode(StrEnum):
     ALREADY_DECIDED = "ALREADY_DECIDED"
     APPROVAL_REQUIRED = "APPROVAL_REQUIRED"
     APPROVAL_DENIED = "APPROVAL_DENIED"
+    BYPASS_NOT_ALLOWED = "BYPASS_NOT_ALLOWED"
     # Content screening (ARBORA-OPS-R042.4).
     CONTENT_QUARANTINED = "CONTENT_QUARANTINED"
     UNSCREENED_MEMORY_WRITE = "UNSCREENED_MEMORY_WRITE"
@@ -386,6 +387,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.ALREADY_DECIDED: 409,
         ArboraErrorCode.APPROVAL_REQUIRED: 403,
         ArboraErrorCode.APPROVAL_DENIED: 403,
+        ArboraErrorCode.BYPASS_NOT_ALLOWED: 403,
         ArboraErrorCode.CONTENT_QUARANTINED: 422,
         ArboraErrorCode.UNSCREENED_MEMORY_WRITE: 422,
         ArboraErrorCode.SOURCES_BLOCK_MISSING: 502,
@@ -1385,6 +1387,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.ROLLOUT_FAILED: -32603,
         ArboraErrorCode.ALREADY_DECIDED: -32009,
         ArboraErrorCode.APPROVAL_DENIED: -32003,
+        ArboraErrorCode.BYPASS_NOT_ALLOWED: -32003,
         ArboraErrorCode.APPROVAL_REQUIRED: -32003,
         ArboraErrorCode.CONTENT_QUARANTINED: -32602,
         ArboraErrorCode.HOOK_FAILED: -32603,

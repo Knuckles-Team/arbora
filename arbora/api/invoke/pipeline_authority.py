@@ -439,7 +439,9 @@ async def _own_confirmation(call: Any) -> OpError | None:
         gate = await _gate_now(op, call.arguments, services, binding)
         return cast(
             "OpError | None",
-            await services.plans.confirm_own(call.plan_ref, binding, gate, person),
+            await services.plans.confirm_own(
+                call.plan_ref, binding, gate, person, session=caller.session
+            ),
         )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)

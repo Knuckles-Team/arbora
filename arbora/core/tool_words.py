@@ -30,6 +30,7 @@ __all__ = [
     "DOCUMENT_KIND",
     "carries_spending",
     "choices_in",
+    "chosen_words",
     "has_other_sense",
     "is_open_batch",
     "may_name_spending",
@@ -407,6 +408,12 @@ def _chosen(tool: str, arguments: Any) -> list[str]:
     return [
         one.value for one in _texts(arguments, everything=everything) if one.chooses
     ]
+
+
+def chosen_words(tool: str, arguments: Any) -> frozenset[str]:
+    """The words of the name, and of what the arguments choose."""
+    texts = (tool, *_chosen(tool, arguments))
+    return frozenset().union(*map(_words, texts))
 
 
 def choices_in(arguments: Any) -> int:

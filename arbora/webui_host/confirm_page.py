@@ -42,15 +42,16 @@ _START = "/approvals"
 _RETRY_S = 60.0
 #: The page of one waiting request, as the web interface lists it.
 _ONE_REQUEST = "/console/approve/:approvalId"
-#: The two pages, the files they load and their question who is there.
+#: The pages for decisions, the files they load and their question who is there.
 _READS = re.compile(
-    r"/approvals|/console/approve/[^/]+|/auth/session"
+    r"/approvals|/console/(approve|confirm)/[^/]+|/console/bypass|/auth/session"
     r"|/(assets/)?[\w-]+(\.[\w-]+)*\.(js|css|svg|png|ico|woff2?|webmanifest)"
 )
-#: What the two pages ask of arbora. Arbora itself checks each of these requests.
+#: What these pages ask of arbora. Arbora itself checks each of these requests.
 _ASKS = re.compile(
     r"/local/session"
-    r"|/api/v1/ops/approvals\.(list|get|decide|bypass\.get)"
+    r"|/api/v1/ops/approvals\.(list|get|decide|bypass\.(get|on|off))"
+    r"|/api/v1/console/confirmations/[^/]+(/confirm)?"
     r"|/api/v1/console/approvals/[^/]+(/confirm)?"
 )
 

@@ -15,6 +15,7 @@ root binds one implementation for each port at startup:
 * ``prompt_normalizer``: the modality seam (:mod:`arbora.modality`) that turns
   a message's attachments into prompt text. Unbound, a message carrying audio
   is refused ``TRANSCRIPTION_UNAVAILABLE`` and other attachments are ignored.
+* ``bypass``: the approval bypass of a linked person, which a chat shows and ends.
 
 An unbound optional port is a no-op. An unbound gate fails closed.
 """
@@ -47,6 +48,8 @@ class MessagingHostPorts:
     #: The host's token-delegation settings; unbound, a sender exchange refuses closed.
     delegation: Mapping[str, Any] = MappingProxyType({})
     prompt_normalizer: Any = None
+    #: The approval bypass of a linked person: shown and ended from a chat.
+    bypass: Any = None
 
 
 _ports = MessagingHostPorts()

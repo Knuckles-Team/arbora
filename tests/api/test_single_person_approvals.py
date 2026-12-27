@@ -23,6 +23,7 @@ from arbora.access.local_approval import LocalApprovalAuthority
 from arbora.api.errors import _approval_details
 from arbora.api.invoke import pipeline_authority
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
+from arbora.api.invoke.gate_class import ALLOWED_BY_THE_HOST
 from arbora.api.invoke.inner_calls import InnerPlan
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import _console_ready, approval_wait
@@ -120,7 +121,8 @@ def test_the_first_start_seeds_the_gated_operations() -> None:
     destructive = {
         o.id for o in operations if o.effect.value in {"destructive", "admin"}
     }
-    assert destructive <= set(rules)
+    # The host allows this one to named people, so no second person approves it.
+    assert destructive - set(rules) == set(ALLOWED_BY_THE_HOST)
     assert {"orders.change", "wallet.operate"} <= set(rules)
     assert rules["orders.change"]["approvalGateClass"] == "money_movement"
     assert {r["approvalRequiredRole"] for r in rules.values()} == {ROLE}

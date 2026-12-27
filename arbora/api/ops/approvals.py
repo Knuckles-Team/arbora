@@ -126,16 +126,6 @@ class ApprovalsListResult(Params):
     auto_approved_note: str | None = None
 
 
-class ApprovalsBypassResult(Params):
-    """Whether arbora approves in a person's place (R918.29); a host command sets it."""
-
-    on: bool
-    since_ms: int | None = None
-    until_ms: int | None = None
-    #: The one person for whom it is on.
-    person: str | None = None
-
-
 class ApprovalsGetParams(Params):
     approval_id: str = Field(min_length=1, max_length=256)
 
@@ -461,20 +451,6 @@ def _bypass_of(context: Any) -> Any:
     return getattr(bound, "bypass", None)
 
 
-async def handle_approvals_bypass_get(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """Whether arbora approves in a person's place now; the switch is on the host."""
-    check = _bypass_of(context)
-    switch = check.now() if check else None
-    if switch is None or switch.tenant != str(context.caller.tenant):
-        return {"on": False}
-    state = {"on": True, "since_ms": switch.since_ms, "until_ms": switch.until_ms}
-    # Whose mode it is only this person learns.
-    own = await check.of(context.caller.session)
-    return {**state, "person": switch.person} if own else state
-
-
 async def handle_approvals_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -635,15 +611,6 @@ def operations() -> tuple[OpSpec, ...]:
             scope="approvals:read",
         ),
         build_read_op(
-            op_id="approvals.bypass.get",
-            summary="Show whether arbora approves in a person's place",
-            examples=("is the approval bypass on",),
-            params=Params,
-            result=ApprovalsBypassResult,
-            handler="arbora.api.ops.approvals.handle_approvals_bypass_get",
-            scope="approvals:read",
-        ),
-        build_read_op(
             op_id="approvals.digest",
             summary="Count pending approval items by gate class",
             examples=("how many approvals are waiting",),
@@ -678,7 +645,6 @@ specs = operations
 
 __all__ = [
     "NATIVE_IDEMPOTENCY",
-    "handle_approvals_bypass_get",
     "handle_approvals_decide",
     "handle_approvals_digest",
     "handle_approvals_digest_send",

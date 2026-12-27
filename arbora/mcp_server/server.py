@@ -235,11 +235,13 @@ def _served_invocation(
     session = runtime._mint_process_session(
         str(getattr(args, "transport", "stdio")), host.caches.jwks, host.config
     )
+    from arbora.a2a.own_sessions import OwnSessions
     from arbora.browser_control.browser_control_runtime import (
         dispatch_browser_operation,
     )
 
     fleet = LateFleetGateway()
+    own_sessions = OwnSessions(host.runs.a2a)
     invocation = served_invocation_from_settings(
         config=host.config,
         keys=host.caches.jwks,
@@ -248,6 +250,7 @@ def _served_invocation(
         action_policies=host.policy.action_policies,
         bindings={
             "a2a": host.runs.a2a,
+            "own_sessions": own_sessions,
             "identity_broker": host.runs.identity_broker,
             "engine": host.engine.served,
             "run_origins": host.runs.origins,
@@ -284,6 +287,8 @@ def _served_invocation(
             host.runs.identity_broker,
         ),
     )
+    own_sessions.held = invocation.session_holders
+    host.browser.bypass = getattr(invocation.services.approvals, "bypass", None)
     return invocation, session
 
 

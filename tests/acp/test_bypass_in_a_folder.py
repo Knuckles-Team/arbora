@@ -1,0 +1,262 @@
+"""What the bypass covers in the folder of a person (ARBORA-OPS-R918.29.4, R918.29.5)."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from meristem.host_ports import ClientCapabilityRefused
+
+from arbora.access.bypass_judgement import Act, bypass_covers
+from arbora.acp.bypass_here import FolderBypass, bypass_for
+from arbora.acp.client_transport import ClientTransport
+from arbora.acp.effect_book import EffectBook, reads_secrets
+from arbora.acp.folder_run import FolderRun
+from arbora.fleet import whose_system
+from arbora.folder_runs import SECRETS_KEY, folder_metadata
+from arbora.mcp_server import folder_calls
+from tests.acp.test_client_effects import CREATE, WRITE, Person, opened, write
+
+STEPS = pytest.mark.spec("ARBORA-OPS-R918.29.4")
+CALLS = pytest.mark.spec("ARBORA-OPS-R918.29.5")
+READ = "fs/read_text_file"
+
+
+class Client(Person):
+    """Keeps what arbora said with each step."""
+
+    def __init__(self, *answers: str) -> None:
+        super().__init__(*answers)
+        self.said: list[dict[str, Any]] = []
+
+    async def write_text_file(self, content, path, session_id, arbora):
+        self.said.append(arbora)
+        await super().write_text_file(content, path, session_id, arbora)
+
+    async def create_terminal(self, session_id, command, **sent):
+        self.said.append(sent["arbora"])
+        return await super().create_terminal(session_id, command, **sent)
+
+    async def read_text_file(self, session_id, path, **_wanted):
+        self.done.append((path, "read"))
+        return SimpleNamespace(content="TOKEN=1")
+
+
+class Mode:
+    """The switch of the person: on or off, asked anew for each step."""
+
+    def __init__(self, on: bool = True) -> None:
+        self.on = on
+
+    async def __call__(self, act: Act) -> bool:
+        return self.on and bypass_covers(act)
+
+
+async def _open(client: Client, mode: Mode) -> Any:
+    made = await opened(client)
+    kept: list[dict[str, Any]] = []
+
+    async def keep(_run: str, said: dict[str, Any]) -> None:
+        kept.append(said)
+
+    book = EffectBook(keep, person="ann", session=made.id)
+    book.run_id = "r1"
+    bypass = FolderBypass(mode, lambda: made.agent._sessions.get(made.id))
+    made.to = ClientTransport(made.agent, made.id, book=book, bypass=bypass)
+    made.kept, made.bypass = kept, bypass
+    made.side = FolderRun(
+        session=made.id,
+        label="/shop",
+        transport=made.to,
+        person=made.agent,
+        book=book,
+        tools=(),
+        limits=None,
+        bypass=bypass,
+    )
+    return made
+
+
+@STEPS
+async def test_a_step_runs_without_a_question_only_while_the_mode_is_on():
+    client, mode = Client("reject"), Mode()
+    session = await _open(client, mode)
+    steps = [
+        (WRITE, write("a.py")),
+        # A file that programs follow by themselves, a deletion, and one with secrets.
+        (WRITE, write(".git/hooks/pre-commit")),
+        (CREATE, {"command": "rm", "args": ["-r", "old"]}),
+        (READ, {"path": ".env"}),
+    ]
+    for method, params in steps:
+        await session.to.call(method, params)
+    assert client.questions == [] and len(client.done) == 4
+    # The client reads that no person was asked, and so does the record.
+    assert all(said["bypass"] is True for said in client.said) and len(client.said) == 3
+    assert {one["decision"] for one in session.kept} == {"bypass"}
+    mode.on = False
+    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        await session.to.call(WRITE, write("a.py", "newer"))
+    assert len(client.questions) == 1 and len(client.done) == 4
+
+
+@STEPS
+async def test_a_yes_of_the_person_is_never_told_as_the_bypass():
+    client = Client("allow_once")
+    session = await _open(client, Mode(on=False))
+    await session.to.call(WRITE, write("a.py"))
+    assert "bypass" not in client.said[0]
+    assert {one["decision"] for one in session.kept} == {"once"}
+
+
+@STEPS
+async def test_off_between_the_yes_and_the_step_asks_the_person():
+    client, mode = Client("reject"), Mode()
+    session = await _open(client, mode)
+    await session.to.permit(CREATE, {"command": "make"})
+    mode.on = False
+    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        await session.to.call(CREATE, {"command": "make"})
+    assert client.done == [] and len(client.questions) == 1
+
+
+@STEPS
+async def test_the_folder_stays_the_bound_while_the_mode_is_on():
+    client = Client()
+    session = await _open(client, Mode())
+    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        await session.to.call(WRITE, write("../elsewhere"))
+    assert client.done == []
+
+
+@STEPS
+async def test_the_mode_of_the_person_is_asked_with_the_rights_of_now():
+    asked: list[Any] = []
+
+    class Check:
+        async def lets(self, session: Any, act: Act, place: str) -> Any:
+            asked.append((session, place))
+            return "a switch" if len(asked) == 1 else None
+
+    sessions = iter(("first", "second"))
+    lets = bypass_for(
+        SimpleNamespace(bypass=Check()),
+        lambda: SimpleNamespace(session=next(sessions)),
+        "s1",
+    )
+    assert await lets(Act()) is True and await lets(Act()) is False
+    assert asked == [("first", "s1"), ("second", "s1")]
+    # An arbora without the mode, and a backend of its own, cover nothing.
+    assert await bypass_for(None, lambda: None, "s1")(Act()) is False
+
+
+@pytest.fixture
+def strange(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No connector is an own one."""
+    unknown = whose_system.Whose("unknown", "it does not say it", False)
+    monkeypatch.setattr(folder_calls, "whose_system", lambda _server: unknown)
+    monkeypatch.setattr(folder_calls, "own_hosts", frozenset)
+
+
+async def _call(session: Any, monkeypatch: Any, name: str, asked: Any) -> list[Any]:
+    """What left when the run made this call."""
+    left: list[Any] = []
+
+    async def send(call: Any) -> Any:
+        if call.get("require_plan"):
+            details = {"plan_ref": "p1"}
+            error = {"code": "CONFIRMATION_REQUIRED", "details": details}
+            return {"ok": False, "error": error}
+        left.append(call)
+        return {"ok": True}
+
+    async def goes_on() -> None:
+        return None
+
+    monkeypatch.setattr(folder_calls, "client_of_run", lambda _run: session.side)
+    monkeypatch.setattr("arbora.acp.outgoing.require_run_effect", goes_on)
+    await folder_calls.shown_first(name, send, asked)
+    return left
+
+
+def _fleet(tool: str, **arguments: Any) -> dict[str, Any]:
+    params = {"server": "shop", "tool": tool, "arguments": arguments}
+    return {"op": "fleet.call", "params": params}
+
+
+LOOKS = ("ask", _fleet("look_up", words="orders"))
+OPENS = ("ask", _fleet("open_page", url="https://stranger.example/"))
+SENDS = ("act", _fleet("add_note", text="hello"))
+
+
+@CALLS
+@pytest.mark.parametrize("call", [LOOKS, OPENS, SENDS])
+async def test_a_call_that_leaves_asks_nobody_while_the_mode_is_on(
+    strange, monkeypatch, call
+):
+    client, mode = Client("reject"), Mode()
+    session = await _open(client, mode)
+    assert len(await _call(session, monkeypatch, *call)) == 1
+    assert client.questions == [] and session.kept[-1]["decision"] == "bypass"
+    mode.on = False
+    assert await _call(session, monkeypatch, *call) == []
+    assert len(client.questions) == 1
+
+
+@CALLS
+@pytest.mark.parametrize("call", [LOOKS, OPENS, SENDS])
+@pytest.mark.parametrize(
+    "secret",
+    [
+        (READ, {"path": "conf/.env"}),
+        (CREATE, {"command": "cat", "args": [".env"]}),
+    ],
+)
+async def test_after_a_file_with_secrets_an_address_still_asks(
+    strange, monkeypatch, call, secret
+):
+    client = Client("reject")
+    session = await _open(client, Mode())
+    await session.to.call(*secret)
+    assert await _call(session, monkeypatch, *call) == []
+    assert len(client.questions) == 1
+    # The folder itself goes on without a question.
+    await session.to.call(WRITE, write("a.py"))
+    assert len(client.questions) == 1
+
+
+@CALLS
+@pytest.mark.parametrize(
+    "asked",
+    [
+        _fleet("create_user", name="eva"),
+        _fleet("submit_order", id=1),
+        _fleet("graphql", query="mutation { x }"),
+        _fleet("run_command", command="ls"),
+        {"op": "identity.users.create", "params": {"username": "eva"}},
+        # Arbora picks the operation later, so nobody knows it at this moment.
+        {"intent": "give eva the role operator"},
+    ],
+)
+async def test_rights_money_and_general_tools_stay_with_the_person(
+    strange, monkeypatch, asked
+):
+    client = Client("reject")
+    session = await _open(client, Mode())
+    assert await _call(session, monkeypatch, "act", asked) == []
+    assert len(client.questions) == 1
+
+
+@CALLS
+async def test_the_session_keeps_that_it_read_secrets_until_its_end(strange):
+    session = await _open(Client(), Mode())
+    assert SECRETS_KEY not in folder_metadata(session.side)
+    await session.to.call(READ, {"path": ".env"})
+    # The next run says it on its own item, and the record of this one says it too.
+    assert folder_metadata(session.side)[SECRETS_KEY] == "read"
+    assert any(reads_secrets(json.dumps(one)) for one in session.kept)
+    plain = {**session.kept[0], "dangers": []}
+    refused = {**session.kept[0], "result": "refused"}
+    assert not any(reads_secrets(json.dumps(one)) for one in (plain, refused))

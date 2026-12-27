@@ -641,22 +641,46 @@ These calls work, and no others:
 
 ## Work without approvals for a while
 
-By default a person approves each critical operation. One person can let arbora approve in
-their place, on the host that runs arbora:
+By default a person approves each critical operation. A person can let arbora approve in
+their place. That has two parts. First, root of the host allows it, for named people:
 
 ```bash
-sudo arbora-identity bypass on --tenant <tenant> --person <directory id> --client <client> --for 8h
-sudo arbora-identity bypass off
+sudo arbora-identity bypass allow --tenant <tenant> --person <directory id> --client <client> \
+  --longest 8h --for 30d
+sudo arbora-identity bypass forbid
 arbora-identity bypass status
 ```
 
-`--client` names a client of your identity provider through which you work, and can be given
-more than once. `--for` takes hours (`8h`) or days (`3d`), at most `30d`.
+`--person` and `--client` can be given more than once. A client is one of your identity
+provider through which a person works. `--longest` bounds one switching on, and `--for` says
+how long the permission lasts. Both take hours (`8h`) or days (`3d`), at most `30d`.
 
-**While it is on, most critical actions do not stop.** Arbora deletes, releases and changes
-access rights when you or an agent in your session ask for it. A page, a mail or a tool result that an agent
-reads can then lead to such an action. Use it for a limited time.
+Then the person switches it on for themselves, and only at arbora's page `/console/bypass`,
+after signing in there again. It holds for one session or for all of their sessions, and it
+ends at its time. No operation, message, agent or program can switch it on. Everybody who has
+it on can see it and end it from any client with `approvals.bypass.off`. That holds from the
+next call. `bypass forbid` ends it for everybody at once.
 
+**While it is on, most critical actions do not stop.** Arbora deletes and releases when you or
+an agent in your session ask for it. A page, a mail or a tool result that an agent reads can
+then lead to such an action. A command can do everything your account can, also read
+passwords, send data and extend this mode. Use it for a limited time.
+
+- In a coding session it covers each file and command in the folder that you opened, also a
+  file with secrets. The bounds of the folder stay. Your client asks once in each window
+  whether it takes steps that no person confirmed.
+- It covers reads at outside systems and addresses that an agent chose. One combination goes
+  on asking: after a file with secrets was read in the session, a call that leaves for the open
+  web or an outside system waits for you. That does not stop a command, which can do both.
+- It never covers rights, people, passwords and the settings of arbora.
+- It covers a change that an agent proposes on arbora's own open page. The page shows that the
+  mode answered and nobody clicked. The first connection of the page still needs a sign-in.
+- No website is covered: agents do not act on foreign sites with it.
+- In a chat of a linked account, `bypass` shows the mode and `bypass off` ends it. `bypass on`
+  only answers with the address of the page.
+- Without sign-in there is one person. The host names them with
+  `--tenant local --person anonymous --client local`, and a click at the local page of arbora
+  switches it on.
 - It covers what you ask for over the named clients, also through agents in your own session.
   A request that somebody else passes on, a service, a run that arbora took up again and a
   step of a process wait for an approval as before. So does what waited before you switched it on.
@@ -670,24 +694,24 @@ reads can then lead to such an action. Use it for a limited time.
 - A tool that destroys is covered only when the accepted package of its connector says what its
   calls lead to, and money is not among it. A connector that says nothing about it asks you each
   time. Another writing tool that moves money and says so nowhere, not even in its name, is not
-  recognised: before you switch the bypass on, use only connectors that you trust.
+  recognised: before you switch it on, use only connectors that you trust.
 - When a call brought no certain answer, you decide the next call of the same tool, also after a
   restart of arbora. Look at the target first: the change may be there already. After you
   approved one call and it was answered, the tool is covered again.
 - It takes the place of one approval. Your rights, the console step, the operations that only
   a person may do on the approval page, a rule for two people, a rule that can not be read,
   and a server set to `all` in `FLEET_ALWAYS_ASK` stay as they are.
-- `approvals.bypass.get` says whether it is on, since when and until when. Only you see that it
-  is yours.
+- `approvals.bypass.get` says whether it is on, for which session, until when and what it
+  covers. Other people see only that somebody has it on.
 - Arbora records each execution before it happens. You see them in `approvals.list`, and you
-  get a message each time it is switched on, and one a day while it is on. Without that record nothing runs.
-- The switch is the file `/etc/arbora/bypass/bypass.json`. It belongs to root, and arbora sees
+  get a message once a day while it is on. Without that record nothing runs.
+- What the host allows is the file `/etc/arbora/bypass/bypass.json`. It belongs to root, and arbora sees
   the folder read-only. A file that arbora could write itself counts as off. In a container,
   mount the folder, not the file, read-only. The chart does it with `approvalBypass.enabled`;
   run the command on the node of that pod.
 - **It is only as safe as root of that host.** Where `sudo` asks for no password, or an
-  account can start privileged containers, every program of that account can switch the mode
-  on or prolong it, an agent too. So can an agent with a connector tool that runs commands
+  account can start privileged containers, every program of that account can allow the mode
+  or prolong it, an agent too. So can an agent with a connector tool that runs commands
   as root on this host. The command warns about `sudo` without a password and goes on.
 - Rootless containers are not supported: their root is an ordinary account of the host, so the
   file would not be safe from that account.

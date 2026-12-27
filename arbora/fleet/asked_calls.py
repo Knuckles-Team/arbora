@@ -27,6 +27,7 @@ from arbora.api.domain.finance.released_money_tools import (
 from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
 from arbora.core.capability_definitions import MONEY_CAPABILITIES
 from arbora.core.payment_facts import holds_payment_facts
+from arbora.core.rights_words import names_rights
 from arbora.core.tool_words import (
     carries_spending,
     changes_by_arguments,
@@ -220,6 +221,7 @@ class AskedCalls:
             self._takes_standing(server, tool),
             not self._stays_general(server, tool, arguments),
             self._costs_nothing(server, tool, destroys, arguments),
+            not names_rights(tool, arguments),
         )
         return all(said)
 

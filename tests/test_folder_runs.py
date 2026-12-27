@@ -25,7 +25,7 @@ pytestmark = pytest.mark.spec("ARBORA-ACP-R001.11.3")
 class Side:
     """A client side that says which run asked for it."""
 
-    session, label = "s1", "/work"
+    session, label, after_secrets = "s1", "/work", False
 
     def __init__(self) -> None:
         self.runs: list[str] = []

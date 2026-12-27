@@ -10,7 +10,7 @@ import re
 
 from arbora.core.addresses import named_address
 
-__all__ = ["command_dangers", "path_dangers", "without_secret_files"]
+__all__ = ["READS_SECRETS", "command_dangers", "path_dangers", "without_secret_files"]
 
 #: No list of names is complete: a program can open a connection by itself. So every command
 #: is asked for each time, and this only makes the plain cases visible.
@@ -32,6 +32,9 @@ _DANGERS: tuple[tuple[str, str], ...] = (
     ("changes the machine", r"systemctl|service|shutdown|reboot|mkfs\S*|dd|kill\S*"),
     ("runs text that it gets as input", r"eval|(?:ba|z|da)?sh\s*$"),
 )
+_READS_IT, _NAMES_IT = "reads a file with secrets", "names a file with secrets"
+#: After one of these the session may hold a secret.
+READS_SECRETS = frozenset({_READS_IT, _NAMES_IT})
 _COMMAND = re.compile(r"(?:^|[;&|(\n`]|\$\()\s*(?:\w+=\S*\s+)*(?:\S*/)?")
 _SECRETS = re.compile(
     r"(?:^|[/\s'\"=])(?:\.env(?:\.\w+)?|\.netrc|\.pgpass|\.npmrc|\.pypirc|id_[a-z0-9]+"
@@ -82,7 +85,7 @@ def command_dangers(line: str, root: str) -> tuple[str, ...]:
     """What a person should look at in this command."""
     found = _known_dangers(line)
     if _SECRETS.search(line):
-        found.append("names a file with secrets")
+        found.append(_NAMES_IT)
     outside = (match[1].strip() for match in _OUTSIDE.finditer(line))
     if any(not (f"{path}/".startswith(f"{root}/")) for path in outside):
         found.append("names a place outside the folder")
@@ -93,7 +96,7 @@ def path_dangers(path: str, *, reads: bool) -> tuple[str, ...]:
     """What a person should look at before this file is read or changed."""
     secret = _SECRETS.search(path) is not None
     if reads:
-        return ("reads a file with secrets",) if secret else ()
+        return (_READS_IT,) if secret else ()
     found = ["changes a file with secrets"] if secret else []
     if _FOLLOWED.search(path):
         found.append("changes what programs or agents follow by themselves")

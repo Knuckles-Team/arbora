@@ -209,6 +209,8 @@ SOURCE_AUTHORITY = "source_authority"
 OP_TAGS = frozenset({SOURCE_AUTHORITY})
 
 
+#: What only takes a mode away again; a brake that waits for a yes is none.
+BRAKES = frozenset({"approvals.bypass.off"})
 #: Connector calls, the engine's general methods, and what moves money or grants access.
 _NEVER_FREE = (
     "fleet.",
@@ -221,6 +223,10 @@ _NEVER_FREE = (
     "approvals.",
     "policy.",
 )
+
+
+def _never_free(op_id: str) -> bool:
+    return op_id.startswith(_NEVER_FREE) and op_id not in BRAKES
 
 
 class OpSpec(BaseModel):
@@ -335,8 +341,7 @@ class OpSpec(BaseModel):
     def _check_free_in_run(self) -> None:
         """Only an ordinary write of arbora's own can be free for a run."""
         ordinary = (self.effect, self.confirm) == (Effect.WRITE, Confirm.NONE)
-        foreign = self.id.startswith(_NEVER_FREE)
-        if self.free_in_run and (foreign or not ordinary):
+        if self.free_in_run and (_never_free(self.id) or not ordinary):
             raise ValueError("only an ordinary own write can be free for an agent run")
 
     def _check_confirmed_is_audited(self) -> None:

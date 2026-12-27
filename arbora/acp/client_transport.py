@@ -17,10 +17,10 @@ from uuid import uuid4
 import acp
 from meristem.host_ports import ClientCapabilityRefused
 
-from .client_answers import checked_name, checked_text
+from .bypass_here import NO_BYPASS_HERE, FolderBypass
 from .client_refusals import client_refusal, refused
-from .coding_session import READS, ClientCapability
-from .dangers import without_secret_files
+from .client_steps import ClientSteps
+from .coding_session import READS, ClientCapability, EffectDecision
 from .effect_book import UNKEPT, EffectBook, Entry
 from .effect_question import about, options, preview, question
 from .effects import Effect
@@ -40,7 +40,7 @@ async def _may_act() -> None:
 
 #: What the record says about a yes, by the outcome of the decision.
 _DECISIONS: Mapping[str, str] = MappingProxyType(
-    {"granted": "once", "standing": "session"}
+    {"granted": "once", "standing": "session", "bypass": "bypass"}
 )
 
 
@@ -55,6 +55,7 @@ class ClientTransport:
         *,
         book: EffectBook = UNKEPT,
         gate: Callable[[], Awaitable[None]] = _may_act,
+        bypass: FolderBypass = NO_BYPASS_HERE,
     ) -> None:
         """``gate`` waits or ends the run when it may not act at this moment."""
         self._agent = agent
@@ -63,7 +64,8 @@ class ClientTransport:
         #: The yes for an effect, by its digest; each one is spent by one call.
         self._granted: dict[str, list[str]] = {}
         self._book = book
-        self._gate = gate
+        self._gate, self._bypass = gate, bypass
+        self._steps = ClientSteps(agent, session_id)
         #: The commands that this turn started, and so may watch, end and release.
         self._terminals: set[str] = set()
         self._running: dict[str, Entry] = {}
@@ -77,14 +79,21 @@ class ClientTransport:
         call_id = self._updates.call_of(effect, params) if self._updates else None
         decision = await self._decided(session, effect, call_id)
         self._trace(effect.method, decision.outcome, decision.refusal_reason)
-        if decision.outcome not in ("granted", "standing"):
+        if decision.outcome not in _DECISIONS:
             await self._book.not_sent(effect, "refused")
             raise ClientCapabilityRefused(AcpRefusalReason.PERMISSION_DENIED.value)
         self._granted.setdefault(effect.digest, []).append(decision.outcome)
 
+    async def _without_asking(self, session: Any, effect: Effect) -> EffectDecision:
+        """What a rule, a yes for the session or the bypass of the person says already."""
+        decision: EffectDecision = await self._decide(session, effect, None)
+        if decision.outcome == "permission_required" and await self._bypass.lets_step():
+            return EffectDecision("bypass")
+        return decision
+
     async def _decided(self, session: Any, effect: Effect, call_id: str | None) -> Any:
         """The decision about one effect, after the person read it where that is needed."""
-        decision = await self._decide(session, effect, None)
+        decision = await self._without_asking(session, effect)
         if decision.outcome == "permission_required":
             answer = await self._ask(effect, call_id or uuid4().hex)
             # The run may have been stopped, or the right withdrawn, while a person read.
@@ -106,9 +115,16 @@ class ClientTransport:
             await self._gate()
             self._read(session, method)
             return await self._sent(effect)
-        if not self._granted.get(effect.digest):
-            await self.permit(method, params)
-        return await self._act(effect, self._granted[effect.digest].pop())
+        return await self._act(effect, await self._yes(effect, method, params))
+
+    async def _yes(self, effect: Effect, method: str, params: Mapping[str, Any]) -> str:
+        """Spend the yes for this effect; one of a bypass that has ended is none."""
+        while True:
+            if not self._granted.get(effect.digest):
+                await self.permit(method, params)
+            outcome = self._granted[effect.digest].pop()
+            if outcome != "bypass" or await self._bypass.lets_step():
+                return outcome
 
     async def _act(self, effect: Effect, outcome: str) -> str:
         """Send one effect that has its yes; it is on record before and after."""
@@ -116,8 +132,9 @@ class ClientTransport:
         session = self._agent._session(self._session_id, touch=False)
         await self._decide(session, effect, "allow_once")
         entry = await self._book.begin(effect, _DECISIONS[outcome])
+        self._bypass.note(effect)
         try:
-            answer = await self._sent(effect)
+            answer = await self._sent(effect, outcome)
         except ClientCapabilityRefused as refused:
             if refused.reason not in _END_UNKNOWN:
                 await self._ended(entry, "refused")
@@ -150,11 +167,15 @@ class ClientTransport:
         card = acp.start_tool_call(uuid4().hex, title, kind="other", status="failed")
         await self._agent._send_update(self._session_id, card)
 
-    async def _sent(self, effect: Effect) -> str:
-        """The checked answer of the client to one step."""
+    async def _sent(self, effect: Effect, said_by: str = "") -> str:
+        """The checked answer of the client to one step.
+
+        The client reads whether a person answered or the bypass, and takes the second
+        only when its own person accepted that (ARBORA-OPS-R918.29.4).
+        """
         self._agent._session(self._session_id, touch=False)
         try:
-            return await self._forward(effect)
+            return await self._steps.forward(effect, said_by)
         except acp.RequestError as error:
             refusal = client_refusal(error)
             if refusal is None:
@@ -218,61 +239,7 @@ class ClientTransport:
         )
         return chosen or "reject"
 
-    async def _forward(self, effect: Effect) -> str:
-        client: Any = self._agent._client
-        if client is None:
-            raise ClientCapabilityRefused("client_disconnected")
-        sid, sent = self._session_id, effect.params
-        if effect.method in _EXTENSIONS:
-            found = await client.ext_method(effect.method, {"sessionId": sid, **sent})
-            return _listed(effect.method, self._text(found.get("content")))
-        if effect.method == ClientCapability.READ_TEXT_FILE:
-            wanted = {key: sent[key] for key in ("line", "limit") if key in sent}
-            answer = await client.read_text_file(sid, sent["path"], **wanted)
-            return self._text(answer.content)
-        if effect.method == ClientCapability.WRITE_TEXT_FILE:
-            await client.write_text_file(
-                content=sent["content"],
-                path=sent["path"],
-                session_id=sid,
-                arbora={"digest": effect.digest, "base": effect.base},
-            )
-            return "written"
-        return await self._terminal(client, effect)
 
-    def _text(self, value: Any) -> str:
-        return checked_text(value, self._agent.max_answer_bytes)
-
-    async def _terminal(self, client: Any, effect: Effect) -> str:
-        sid, sent = self._session_id, effect.params
-        if effect.method == ClientCapability.TERMINAL_CREATE:
-            started = await client.create_terminal(
-                sid,
-                sent["command"],
-                args=list(sent.get("args") or ()),
-                cwd=sent["cwd"],
-                output_byte_limit=sent.get("outputByteLimit"),
-                arbora={"digest": effect.digest},
-            )
-            checked_name(started.terminal_id)
-            return _json(started)
-        terminal = sent["terminalId"]
-        steps: dict[str, Callable[..., Awaitable[Any]]] = {
-            ClientCapability.TERMINAL_OUTPUT: client.terminal_output,
-            ClientCapability.TERMINAL_WAIT_FOR_EXIT: client.wait_for_terminal_exit,
-            ClientCapability.TERMINAL_KILL: client.kill_terminal,
-            ClientCapability.TERMINAL_RELEASE: client.release_terminal,
-        }
-        answer = await steps[effect.method](session_id=sid, terminal_id=terminal)
-        return self._text(_json(answer))
-
-
-def _listed(method: str, text: str) -> str:
-    """What a list or a search found; a search never shows a line of a secrets file."""
-    return without_secret_files(text) if method in _SEARCHES else text
-
-
-_SEARCHES = frozenset({ClientCapability.SEARCH_FILES})
 _TERMINAL_STEPS = frozenset(
     {
         ClientCapability.TERMINAL_OUTPUT,
@@ -287,15 +254,8 @@ _COMMAND_ENDS = frozenset(
 )
 #: After these nobody knows whether the client did the step.
 _END_UNKNOWN = frozenset({"client_disconnected", "outcome_unknown", "invalid_response"})
-_EXTENSIONS = frozenset({ClientCapability.LIST_FILES, ClientCapability.SEARCH_FILES})
 
 
 def _is_plain_read(effect: Effect) -> bool:
     """A read that needs no yes; one of a file with secrets needs its own."""
     return effect.method in READS and not effect.dangers
-
-
-def _json(answer: Any) -> str:
-    if answer is None:
-        return ""
-    return json.dumps(answer.model_dump(by_alias=True, exclude_none=True, mode="json"))

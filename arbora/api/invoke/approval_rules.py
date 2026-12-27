@@ -23,9 +23,11 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.invoke.gate_class import ALLOWED_BY_THE_HOST
 from arbora.api.invoke.hidden_removals import may_remove, removal_class
 from arbora.observability.boot_phases import boot_mark
 
@@ -54,10 +56,17 @@ def rule_node_id(tenant: str, op_id: str) -> str:
     return f"{_PREFIX}{tenant}:{op_id}"
 
 
+#: Operations whose name decides: money always, and what root of the host allowed.
+_BY_NAME: Mapping[str, str | None] = MappingProxyType(
+    dict.fromkeys(ALLOWED_BY_THE_HOST)
+    | dict.fromkeys(MONEY_OPERATIONS, "money_movement")
+)
+
+
 def _gated(op: Any) -> str | None:
     """The gate class an operation's default rule carries, or ``None`` for no rule."""
-    if op.id in MONEY_OPERATIONS:
-        return "money_movement"
+    if op.id in _BY_NAME:
+        return _BY_NAME[op.id]
     effect = getattr(op.effect, "value", op.effect)
     return "production_qa" if effect in {"destructive", "admin"} else None
 

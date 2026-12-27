@@ -21,6 +21,7 @@ from types import MappingProxyType
 import httpx
 import pytest
 
+from tests import test_real_boot
 from tests.test_real_boot import (
     _free_port,
     _listening,
@@ -38,6 +39,11 @@ OWN_PACKS = "arbora=anonymous,scion-sdk=anonymous,universal-skills=anonymous"
 def anonymous_stack(tmp_path_factory):
     with anonymous_boot(tmp_path_factory.mktemp("anonymous-real-boot")) as stack:
         yield stack
+
+
+def _program(entry):
+    """The program under test, or the one that a test put in its place."""
+    return test_real_boot.ARBORA_ENTRY or (entry,)
 
 
 @contextmanager
@@ -163,7 +169,7 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
         entry = shutil.which("arbora", path=bindir)
         assert entry is not None
         command = [
-            entry,
+            *_program(entry),
             "--transport",
             "streamable-http",
             "--host",

@@ -101,6 +101,7 @@ _DEFINED = MappingProxyType(
         "inventory.endpoints.transition": "host service event inventory_digest",
         "maintenance.paper_shortfall.run": "owner_authorization_ref expected_revision cost_ceiling purge_ids",
         "ops.backup": "label",
+        "approvals.bypass.on": "session minutes",
         "ops.config.set": "key",
         "ops.hooks.install": "agents",
         "ops.hooks.uninstall": "agents",

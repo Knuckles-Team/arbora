@@ -115,6 +115,8 @@ class NativeRunContext:
     history: Any = field(default=None, repr=False)
     #: The first run above this one; itself when no run started it.
     root_run: str = ""
+    #: The conversation of that run, when another run started this one.
+    conversation_above: str = field(default="", repr=False)
     #: Holds the run while a person has paused it or a run above it.
     pauses: Any = field(default=None, repr=False)
 
@@ -383,6 +385,19 @@ def root_run() -> str:
     return "" if scope is None else scope.ownership.root_run
 
 
+def conversation() -> str:
+    """The session in which a person works with the run of this context, or nothing.
+
+    It is the coding session, or the conversation of the first run of the tree.
+    """
+    scope = NATIVE_RUN.get()
+    if scope is None:
+        return ""
+    run = scope.ownership
+    client = _client_of(run)
+    return run.conversation_above or (client.session if client else run.context_id)
+
+
 def _root_of(definition: Any, run_id: str) -> str:
     """The first run above ``run_id``, from its record or from here; else itself."""
     return getattr(definition, "root_run", "") or root_run() or run_id
@@ -391,6 +406,11 @@ def _root_of(definition: Any, run_id: str) -> str:
 def _outer_of(definition: Any) -> _NativeRunScope | None:
     """The run around the step of a graph, which ends with it; ``None`` for a first run."""
     return NATIVE_RUN.get() if getattr(definition, "is_step", False) else None
+
+
+def _conversation_of(definition: Any) -> str:
+    """The conversation above the run: the recorded one, else that of the caller."""
+    return getattr(definition, "conversation", "") or conversation()
 
 
 @contextmanager
@@ -431,6 +451,7 @@ def native_run_scope(
             getattr(claim, "worker", None),
             history=history,
             root_run=_root_of(definition, run_id),
+            conversation_above=_conversation_of(definition),
             pauses=pauses,
         ),
         outer=_outer_of(definition),

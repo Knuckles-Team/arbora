@@ -231,7 +231,9 @@ def test_actual_serving_root_composes_stateless_reader(monkeypatch):
 
     def compose(**kwargs):
         captured.update(kwargs)
-        return object()
+        approvals = SimpleNamespace(bypass=None)
+        services = SimpleNamespace(approvals=approvals)
+        return SimpleNamespace(session_holders={}, services=services)
 
     monkeypatch.setattr(served_invocation, "served_invocation_from_settings", compose)
     # Patching a dynamic proxy attribute restores a frozen value at teardown.

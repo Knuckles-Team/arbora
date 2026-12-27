@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from arbora.access.bypass_judgement import bypass_covers
 from arbora.api.domain.browser_control.browser_control_api import BrowserProposalRequest
 from arbora.browser_control.browser_control_client import (
     ControlConfirmMessage,
@@ -546,3 +547,107 @@ async def test_failed_authority_during_lease_issue_does_not_join_own_parent(
         assert pending.task is not None and pending.task.done()
         assert not service._proposals and not service._channels and not _leases(engine)
         assert not any(message.type == "control.call" for message in sent)
+
+
+class _Mode:
+    """The bypass of the person of the session, on until it is switched off."""
+
+    def __init__(self) -> None:
+        self.on = True
+        self.off_after = 99
+        self.asked: list[tuple[Any, str]] = []
+
+    async def lets(self, session: Any, act: Any, place: str) -> Any:
+        self.asked.append((session, place))
+        covered = bypass_covers(act) and len(self.asked) <= self.off_after
+        return "a switch" if self.on and covered else None
+
+
+async def _bypassed(session: GraphSession, mode: _Mode, **setup: Any) -> Any:
+    service, connection, engine, sent, tool = await _setup(session, **setup)
+    service._browser.bypass = mode
+    return service, connection, engine, sent, tool
+
+
+async def _finished(connection: Any, call: Any, task: Any) -> Any:
+    await connection.receive(
+        ControlResultMessage(
+            call_id=call.call_id,
+            status=ControlResultStatus.SUCCEEDED,
+            result={"ok": True},
+        )
+    )
+    return await asyncio.wait_for(task, 2)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.29.8")
+@pytest.mark.parametrize("mutation", [False, True])
+async def test_a_covered_run_needs_no_click_on_the_own_page(
+    session: GraphSession, mutation: bool
+) -> None:
+    mode = _Mode()
+    with use_session(session):
+        service, connection, engine, sent, tool = await _bypassed(
+            session, mode, mutation=mutation
+        )
+        task = asyncio.create_task(_propose(service, _request(session, tool), session))
+        await _wait_for_messages(sent, 1)
+        # Nothing was shown to the person, and the page hears that nobody confirmed it.
+        assert sent[0].type == "control.call"
+        assert sent[0].authorization == ("bypass" if mutation else "read")
+        assert (await _finished(connection, sent[0], task)).status == "succeeded"
+        assert {place for _session, place in mode.asked} == {""}
+        assert all(asked is session for asked, _place in mode.asked)
+
+        mode.on = False
+        task = asyncio.create_task(_propose(service, _request(session, tool), session))
+        await _wait_for_messages(sent, 2)
+        assert sent[1].type == "control.proposal_request"
+        await connection.receive(_response(sent[1], accepted=False))
+        with pytest.raises(PermissionError, match="declined"):
+            await asyncio.wait_for(task, 2)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.29.8")
+async def test_off_before_the_change_asks_the_person_after_all(
+    session: GraphSession,
+) -> None:
+    mode = _Mode()
+    mode.off_after = 1
+    with use_session(session):
+        service, connection, engine, sent, tool = await _bypassed(
+            session, mode, mutation=True
+        )
+        task = asyncio.create_task(_propose(service, _request(session, tool), session))
+        await _wait_for_messages(sent, 1)
+        asked = sent[0]
+        assert asked.type == "control.confirmation_request"
+        assert engine.browser_control_state.claim_count == 0
+        await connection.receive(
+            ControlConfirmMessage(
+                call_id=asked.call_id, confirmation_digest=asked.confirmation_digest
+            )
+        )
+        await _wait_for_messages(sent, 2)
+        assert sent[1].authorization == "confirmed_mutation"
+        assert (await _finished(connection, sent[1], task)).status == "succeeded"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.29.8")
+@pytest.mark.parametrize("effect", ["write", "destructive", "remote-mutation"])
+async def test_a_page_tool_that_changes_arbora_is_judged_as_its_operation(
+    session: GraphSession, effect: str
+) -> None:
+    """The page can offer reads and changes of itself; nothing else is ever a click."""
+    from pydantic import ValidationError
+
+    from arbora.browser_control.browser_control_descriptor import BrowserToolDescriptor
+
+    with use_session(session):
+        *_service, tool = await _bypassed(session, _Mode(), mutation=True)
+    said = tool.model_dump(mode="json")
+    assert BrowserToolDescriptor.model_validate(said) == tool
+    with pytest.raises(ValidationError, match="mutation_class"):
+        BrowserToolDescriptor.model_validate({**said, "mutation_class": effect})
+    with pytest.raises(ValidationError, match="operation"):
+        BrowserToolDescriptor.model_validate({**said, "operation": "fleet.call"})
