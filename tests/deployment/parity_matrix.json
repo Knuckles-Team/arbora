@@ -11,7 +11,7 @@
   },
   {
     "operation_id": "deploy.ontology.import",
-    "clustered_result": "INVALID_ARGUMENT",
-    "single_image_result": "INVALID_ARGUMENT"
+    "clustered_result": "PRINCIPAL_NOT_ALLOWED",
+    "single_image_result": "PRINCIPAL_NOT_ALLOWED"
   }
 ]
