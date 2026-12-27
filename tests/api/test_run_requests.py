@@ -34,6 +34,8 @@ FREE = {
     "approvals.bypass.off": FreeInRun.ALWAYS,
     "execution.run": FreeInRun.READS_ONLY,
     "knowledge.flag.raise": FreeInRun.ALWAYS,
+    # The host keeps the result of a run; no run has this operation.
+    "memories.record": FreeInRun.ALWAYS,
     "memory.write": FreeInRun.RUN_SCOPE,
     "research.web": FreeInRun.ALWAYS,
     "runs.envelope.record": FreeInRun.ALWAYS,

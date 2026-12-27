@@ -34,6 +34,7 @@ from arbora.core.environment import (
     unset_env,
     write_env,
 )
+from arbora.core.memory_bounds import MemoryBounds
 from arbora.core.private_files import write_private_mapping
 from arbora.core.production_profile import is_production_profile
 
@@ -213,6 +214,12 @@ class ArboraConfig(BaseModel):
         le=32,
         alias="ARBORA_LOOK_TOOLS",
         description="How many fitting connector tools a run gets as tools of its own, with their schemas. ``0`` gives none; ``find`` and ``act`` still reach all.",
+    )
+
+    memory: MemoryBounds = Field(
+        default_factory=MemoryBounds,
+        alias="ARBORA_MEMORY",
+        description="The memory of runs, as JSON: ``enabled`` (default true), ``entries`` (5) and ``tokens`` (800) that a run gets of it before its first model request, and ``connectors``, whose answers may be in the short result that a run keeps by itself (none). Name no connector with data about money, health or places.",
     )
 
     run_answer_seconds: float = Field(

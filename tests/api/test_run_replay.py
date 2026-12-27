@@ -52,6 +52,20 @@ def test_public_projection_omits_private_content_and_preserves_terminal():
     assert summary["payload"] == {"summary": "Checked two sources"}
 
 
+@pytest.mark.spec("ARBORA-FLEET-R170.6")
+def test_the_first_step_names_the_memories_and_never_their_text():
+    name = "m-" + "a" * 32
+    recalled = {"memories": [name, "private text"], "off": "private"}
+    value = project_event(
+        event(type="run_opened", run_memory=recalled), run_id="run-one"
+    )
+    assert value["payload"] == {"memories": [name]}
+    why = "failed: The operator has to serve an embedding model."
+    for said, shown in ((why, {"without_memory": why}), ("private 42 <x>", {})):
+        opened = event(type="run_opened", missing={"run_memory": said})
+        assert project_event(opened, run_id="run-one")["payload"] == shown
+
+
 def test_bounded_exclusive_cursor():
     page = project_page(
         rows(event(2), event(3)), RunEventsParams(run_id="run-one", after=1, limit=1)

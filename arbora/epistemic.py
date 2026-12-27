@@ -552,6 +552,28 @@ class EpistemicClientPool:
         return await self._client_for(context, graph)
 
     @contextlib.asynccontextmanager
+    async def stated_run(
+        self, graph: str, run: Mapping[str, str]
+    ) -> AsyncIterator[EpistemicClient]:
+        """A client of its own that states ``run``, for an engine without sign-in.
+
+        No delegation names the author there, so the engine stores the statement and
+        marks it as not verified (ARBORA-FLEET-R170.15).
+        """
+        if self._auth_mode != "none":
+            raise AuthorityError("a run is stated only where nobody signs in")
+        client = await self._connect(
+            graph_name=_non_empty("graph", graph),
+            auth_mode="none",
+            agent_run=dict(run),
+            **self._connect_kwargs,
+        )
+        try:
+            yield client
+        finally:
+            await client.close()
+
+    @contextlib.asynccontextmanager
     async def bind(
         self,
         context: ClientContext,

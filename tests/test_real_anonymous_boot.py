@@ -48,10 +48,12 @@ def _program(entry):
 
 
 @contextmanager
-def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
+def anonymous_boot(
+    root, *, servers=MappingProxyType({}), engine_env=MappingProxyType({}), **settings
+):
     """A served arbora without sign-in; ``settings`` go into its config file.
 
-    ``servers`` are the entries of its fleet file.
+    ``servers`` are the entries of its fleet file, ``engine_env`` more of its engine.
     """
     binary = _server_binary()
     ports = {key: _free_port() for key in ("engine", "model", "arbora")}
@@ -141,6 +143,7 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
             {
                 **base_env,
                 "MEDULLA_CONNECTOR_PACK_IMPORTERS": OWN_PACKS,
+                **engine_env,
             },
         )
         _wait(
@@ -153,7 +156,11 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
                 str(Path(__file__).with_name("_boot_model.py")),
                 str(ports["model"]),
             ],
-            {**base_env, "BOOT_MODEL_RECEIPTS": str(root / "model-receipts.jsonl")},
+            {
+                **base_env,
+                "BOOT_MODEL_RECEIPTS": str(root / "model-receipts.jsonl"),
+                "BOOT_MODEL_REQUESTS": str(root / "model-requests.jsonl"),
+            },
         )
         _wait(lambda: ready(ports["model"], model), timeout=30, what="simulated model")
         ops = shutil.which("arbora-production-ops", path=bindir)

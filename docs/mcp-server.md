@@ -64,6 +64,41 @@ run asks about at most 20 different calls, and a refused call is not asked again
   end after 7 days or at `expires_in_s`. A write into the person's memory asks.
 - `reads_only`: `execution.run` without a confirmed list of writes.
 
+## What your agents remember of you
+
+A run starts with the memories that are nearest to your request by their meaning. The run
+shows them as a step, and the model gets them as data with author and time, not as an
+instruction. Every door does the same: the page, a chat, the terminal and MCP.
+
+- `memories.keep` keeps a text that you state. At the end of a completed run arbora keeps its
+  short result by itself. Before the first memory you read once what is kept.
+- `memories.list` shows all of it. The author is you, or the agent and run that wrote it. The
+  engine reads the author from the signed run, so no agent can write as you. Without sign-in
+  the author is marked as not verified.
+- `memories.correct` replaces a text, and `memories.delete` removes one. **Deleted: no search
+  or run finds it any more. A copy stays in the store's journal file.** Earlier chats and
+  records of runs that quote the text keep their words.
+- `memories.switch` with `enabled: false` switches it off. Nothing is recalled or kept then,
+  and what is there stays until you delete it.
+- An agent that calls `memories.keep` asks first, as with every write. Where people sign in, an
+  approver answers that question. On your own page your call is the confirmation.
+
+Not kept is the result of a run that read a file, a secret, stored data or a connector. The
+same holds for a run that another run started, for a later part of a conversation and for a
+run that was taken up again. A text that looks like a secret, or speaks of money, health or
+a place, is refused. This check knows words and can miss one. Other people never get your
+memories; an administrator of the store can read them.
+
+The engine has to serve an embedding model. Without one a run goes on and says so. An operator
+sets the bounds with `ARBORA_MEMORY`, a JSON object. All fields are optional.
+
+| Field | Meaning |
+|-------|---------|
+| `enabled` | `false` switches the memory off for the whole installation. Default `true`. |
+| `entries` | How many memories a run gets at most. Default 5. |
+| `tokens` | The size of these memories together, in tokens. Default 800. |
+| `connectors` | Names of connectors whose answers may be part of a kept result. Default none. |
+
 ## Notes with an end, messages and charts
 
 - `memory.write` takes `expires_in_s`. After that time `memory.read` answers

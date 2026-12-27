@@ -40,7 +40,9 @@ the stored data.
 
 ## Where to look, in this order
 
-1. What was looked up for the request, and the memory. Both stand with the request.
+1. What was looked up for the request, and the memory. Both stand with the request. When \
+you use a memory, name its author and its time. The word of the person counts more than \
+the note of an agent.
 2. Stored data: `ask`. It says how old it is.
 3. The connector of the system that owns the data, for the present state.
 4. Public knowledge, only when nothing above has it. Say that it is public knowledge.

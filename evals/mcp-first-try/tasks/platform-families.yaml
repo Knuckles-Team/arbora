@@ -325,6 +325,15 @@ tasks:
     op: ecosystem.lookup
     params_match: {}
   budget: 3
+- id: memories-list
+  area: platform
+  family: memories
+  prompt: 'List everything that is remembered of you, with its author and time. For example: show all that you remember of me.'
+  expect:
+    kind: op_call
+    op: memories.list
+    params_match: {}
+  budget: 3
 - id: messaging-links
   area: platform
   family: messaging.links

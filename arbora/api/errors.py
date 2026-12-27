@@ -33,7 +33,14 @@ from arbora.api.error_texts import (
     RUNS_OF_THE_DAY_MESSAGE,
     STALE_REASONS,
 )
-from arbora.api.refusal_shapes import APPROVAL_TEXTS, POLICY_TEXTS, ROLE, SENTENCE
+from arbora.api.refusal_shapes import (
+    APPROVAL_TEXTS,
+    POLICY_TEXTS,
+    PREVIEW_TEXTS,
+    ROLE,
+    SENTENCE,
+    plan_expiry,
+)
 from arbora.api.sandbox_details import sandbox_details
 from arbora.core.run_end import run_end_details
 from arbora.security.people import SENTENCES
@@ -741,13 +748,6 @@ _PLAN_CODES = frozenset(
 )
 
 
-def _expiry(details: Mapping[str, Any]) -> dict[str, int]:
-    """The plan's expiry, when it is a positive millisecond count."""
-    expires = details.get("expires_at_ms")
-    ok = isinstance(expires, int) and not isinstance(expires, bool) and expires > 0
-    return {"expires_at_ms": expires} if ok and isinstance(expires, int) else {}
-
-
 def _projected_details(
     code: ArboraErrorCode, details: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -763,7 +763,7 @@ def _projected_details(
 
         projected.update(project_fix(details))
     if code in _PLAN_CODES and projected:
-        projected.update(_expiry(details) | _texts(details, {"instead": SENTENCE}))
+        projected.update(plan_expiry(details) | _texts(details, PREVIEW_TEXTS))
     return projected
 
 

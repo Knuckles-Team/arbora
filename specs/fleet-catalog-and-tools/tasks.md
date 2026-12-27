@@ -940,27 +940,27 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Refusal triggers: none.
   - Accept: `pytest tests/test_ecosystem_served.py::test_the_record_of_a_run_shows_its_look -q`.
 - [ ] T9236 [US1] ARBORA-FLEET-R170.6 A run recalls what is remembered of its person.
-  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Files: `arbora/agent_host/memory_port.py`, `arbora/api/ops/memories.py`.
   - Outcome: The run must get the fitting memories that this person may read now.
   - Refusal triggers: none.
-  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_two_persons_and_two_agents_recall_only_their_own -q`.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py tests/test_run_memory_goes_on.py -q`.
 - [ ] T9237 [US1] ARBORA-FLEET-R170.7 A run keeps what is worth knowing, and never a secret.
-  - Files: `arbora/agent_host/ecosystem_ports.py`.
-  - Outcome: The memory must hold the text with owner, author, source and time, or nothing.
-  - Refusal triggers: MEMORY_NOT_ALLOWED.
-  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_a_protected_answer_and_a_secret_are_not_kept -q`.
+  - Files: `arbora/core/run_sources.py`, `arbora/ecosystem/memory_rules.py`, `arbora/agent_host/memory_port.py`.
+  - Outcome: The memory must hold the text with owner, author and time, or nothing.
+  - Refusal triggers: POLICY_DENIED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py tests/test_run_memory_goes_on.py tests/ecosystem/test_memory_rules.py -q`.
 - [ ] T9238 [US1] ARBORA-FLEET-R170.8 A memory of one agent is absent for every other agent.
-  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Files: `arbora/agent_host/memory_port.py`.
   - Outcome: No agent must read the level of another one.
-  - Refusal triggers: MEMORY_NOT_ALLOWED.
+  - Refusal triggers: POLICY_DENIED.
   - Accept: `pytest tests/test_ecosystem_memory_served.py::test_content_can_not_make_an_agent_read_the_level_of_another -q`.
-- [ ] T9239 [US1] ARBORA-FLEET-R170.9 The person sees, corrects, moves, deletes and switches off.
-  - Files: `arbora/agent_host/ecosystem_ports.py`.
+- [ ] T9239 [US1] ARBORA-FLEET-R170.9 The person sees, corrects, deletes and switches off.
+  - Files: `arbora/api/ops/memories.py`, `arbora/core/kept_text.py`.
   - Outcome: The change must hold for the next run.
-  - Refusal triggers: SCOPE_REQUIRED, NOT_FOUND.
-  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_a_switched_off_agent_keeps_and_recalls_nothing -q`.
+  - Refusal triggers: SCOPE_REQUIRED, NOT_FOUND, POLICY_DENIED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py tests/test_run_memory_goes_on.py -q`.
 - [ ] T9240 [US1] ARBORA-FLEET-R170.10 A shared memory uses the sharing of the engine.
-  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Files: `arbora/agent_host/memory_port.py`.
   - Outcome: The next recall of each recipient must follow the share.
   - Refusal triggers: SHARE_NOT_ALLOWED.
   - Accept: `pytest tests/test_ecosystem_memory_served.py::test_a_share_taken_back_is_gone_from_the_next_recall -q`.
@@ -985,12 +985,12 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Refusal triggers: SCOPE_REQUIRED.
   - Accept: `pytest tests/ecosystem/test_training_export.py::test_a_run_without_consent_is_absent -q`.
 - [ ] T9245 [US1] ARBORA-FLEET-R170.15 A memory shows who stated it.
-  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Files: `arbora/api/ops/memories.py`, `arbora/epistemic.py`.
   - Outcome: An answer must show the true author of each memory.
-  - Refusal triggers: MEMORY_NOT_ALLOWED.
-  - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.
+  - Refusal triggers: POLICY_DENIED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py tests/test_run_memory_goes_on.py -q`.
 - [ ] T9246 [US1] ARBORA-FLEET-R170.16 A memory can be linked to what it is about.
-  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Files: `arbora/agent_host/memory_port.py`.
   - Outcome: The recall must find what belongs to the record, and show no foreign one.
   - Refusal triggers: NOT_FOUND.
   - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.

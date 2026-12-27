@@ -7,9 +7,18 @@ A text without its shape is left out of the answer, so no value of an argument g
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from types import MappingProxyType
+from typing import Any
 
-__all__ = ["APPROVAL_TEXTS", "POLICY_TEXTS", "ROLE", "SENTENCE"]
+__all__ = [
+    "APPROVAL_TEXTS",
+    "POLICY_TEXTS",
+    "PREVIEW_TEXTS",
+    "ROLE",
+    "SENTENCE",
+    "plan_expiry",
+]
 
 #: A sentence that arbora wrote: letters and plain signs, so no address and no number.
 SENTENCE = re.compile(r"[A-Za-z][A-Za-z ,.:_'-]{0,239}")
@@ -18,6 +27,8 @@ _APPROVAL = r"action_approval:[A-Za-z0-9:_-]{1,128}"
 POLICY_TEXTS = MappingProxyType(
     {"next_step": SENTENCE, "method": re.compile(r"[A-Z][A-Za-z0-9]{1,63}")}
 )
+#: What a preview says: a way that loses nothing, and what is true after the call.
+PREVIEW_TEXTS = MappingProxyType({"instead": SENTENCE, "afterwards": SENTENCE})
 ROLE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")
 APPROVAL_TEXTS = MappingProxyType(
     {
@@ -38,3 +49,10 @@ APPROVAL_TEXTS = MappingProxyType(
         ),
     }
 )
+
+
+def plan_expiry(details: Mapping[str, Any]) -> dict[str, int]:
+    """The plan's expiry, when it is a positive millisecond count."""
+    expires = details.get("expires_at_ms")
+    ok = isinstance(expires, int) and not isinstance(expires, bool) and expires > 0
+    return {"expires_at_ms": expires} if ok and isinstance(expires, int) else {}

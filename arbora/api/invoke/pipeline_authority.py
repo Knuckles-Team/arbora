@@ -58,6 +58,7 @@ from arbora.api.registry import (
     PrincipalRule,
     Surface,
 )
+from arbora.core.kept_text import said_before
 from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError, OpResult
 from arbora.security.run_authority import RunCredentialLease
@@ -340,7 +341,7 @@ async def _issue_plan(
     }
     asks = await _waits_for_somebody(gate, reference, services, caller)
     details.update(_judged_class(gate) | waiting_words(asks, reference))
-    details.update(_expiry(services, gate) | milder_way(op.id))
+    details.update(_expiry(services, gate) | milder_way(op.id) | said_before(op.id))
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"
         return OpResult(code="STEP_UP_REQUIRED", details=details)

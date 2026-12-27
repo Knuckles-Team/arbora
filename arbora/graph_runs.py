@@ -10,6 +10,8 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+from arbora.core.run_sources import current_sources
+
 __all__ = ["admitted_plan", "asker_of", "follows_plan", "with_missing"]
 
 
@@ -71,8 +73,19 @@ def _graph_plan(
 
 def with_missing(output: Any, owner: Any) -> Any:
     """The answer of a run, and below it what no step delivered, said by arbora itself."""
-    led = _led(owner)
-    if led is None or not isinstance(output, str):
+    if not isinstance(output, str):
         return output
-    lines = led.missing()
-    return f"{output}\n\n{lines}" if lines else output
+    below = (_undelivered(owner), _notice_of(owner))
+    return "\n\n".join((output, *filter(None, below)))
+
+
+def _undelivered(owner: Any) -> str:
+    led = _led(owner)
+    return "" if led is None else str(led.missing())
+
+
+def _notice_of(owner: Any) -> str:
+    """What the person of this run has to read once about their memory."""
+    held = current_sources()
+    ours = held is not None and held.run_id == getattr(owner, "run_id", None)
+    return held.notice if held is not None and ours else ""

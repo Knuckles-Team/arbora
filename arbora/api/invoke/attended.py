@@ -51,6 +51,9 @@ PERSON_ASKS: Mapping[str, tuple[str, str] | None] = MappingProxyType(
         "agents.autonomy.stop": None,
         # It finds the caller's own runs only.
         "agents.tasks.cancel": None,
+        "memories.correct": None,
+        "memories.keep": None,
+        "memories.switch": None,
         "memory.write": ("scope", "principal"),
         "preferences.set": None,
     }

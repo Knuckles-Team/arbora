@@ -113,7 +113,7 @@ _ENGINE_METHODS = {
 }
 
 #: Declared for arbora's own process from the start (ARBORA-OPS-R867.15).
-_HARNESS_RECORDS = {"runs.envelope.record", "runs.result.record"}
+_HARNESS_RECORDS = {"memories.record", "runs.envelope.record", "runs.result.record"}
 _HOST_ONLY_METHODS = sorted(name for name in HOST_ONLY if name.startswith("eg."))
 
 

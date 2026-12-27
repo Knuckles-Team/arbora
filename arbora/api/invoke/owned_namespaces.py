@@ -35,6 +35,7 @@ OWNED_NAMESPACES = frozenset(
         "capacity-admission",
         "development.delivery.effect",
         "development.scm.cursor",
+        "memories",
         "memory",
         "messaging.links",
         "messaging.turns",
