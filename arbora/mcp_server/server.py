@@ -33,6 +33,7 @@ from arbora.mcp_server.host_context import (
     HostContext,
     bind_a2a_decision,
     bind_invocation_probes,
+    bind_metric_evidence,
     bind_ranking,
     bind_signed_ingress,
 )
@@ -693,6 +694,7 @@ def mcp_server(
         )
     bind_a2a_decision(host_context, invocation)
     bind_signed_ingress(host_context, invocation)
+    bind_metric_evidence(host_context, invocation)
     bind_ranking(host_context, invocation)
     boot_mark("served_invocation_built")
     install_gateway_application(

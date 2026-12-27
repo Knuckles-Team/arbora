@@ -47,6 +47,7 @@ __all__ = [
     "RunState",
     "bind_a2a_decision",
     "bind_invocation_probes",
+    "bind_metric_evidence",
     "bind_ranking",
     "bind_signed_ingress",
     "build_host_context",
@@ -170,22 +171,20 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
         caches=caches,
         browser=BrowserState(),
         authority=caches.tools.authority,
-        observability=_compose_observability(engine, caches.tools.authority, fleet),
+        observability=_compose_observability(fleet),
         gateway=gateway,
         config=caches.tools.authority.config,
         delegation=McpAuthConfig(),
     )
 
 
-def _compose_observability(
-    engine: EngineHandles, authority: ProcessAuthority, fleet: FleetState
-) -> Observability:
+def _compose_observability(fleet: FleetState) -> Observability:
     """The observability field: the fleet's child gauges are sampled at each scrape and
     an anomalous gateway latency window is kept as engine evidence."""
     metrics = Metrics()
     metrics.register(fleet.multiplexers.sample_child_health_gauges)
     trend = GatewayTrend()
-    trend.bind_store(EngineMetricEvidence(engine.served, authority.session))
+    trend.bind_store(EngineMetricEvidence())
     return Observability(
         telemetry=Telemetry(),
         health=build_health_state(),
@@ -212,6 +211,17 @@ def bind_a2a_decision(host: HostContext, invocation: Any) -> None:
 def bind_signed_ingress(host: HostContext, invocation: Any) -> None:
     """Bind the served invocation's signed-ingress admitter into the host's slot."""
     host.policy.ingress.bind(getattr(invocation, "signed_ingress", None))
+
+
+def bind_metric_evidence(host: HostContext, invocation: Any) -> None:
+    """Bind the gateway's evidence store to the host's own service caller.
+
+    A host with no engine endpoint has no invocation, so the store stays unbound and
+    a lost window is counted (ARBORA-HOST-R039.4.1).
+    """
+    callers = getattr(invocation, "service_callers", None)
+    if callers is not None:
+        host.observability.signals.gateway.store().bind(callers)
 
 
 def bind_invocation_probes(host: HostContext, invocation: Any) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 import pytest
 
 from arbora.observability.state import Telemetry
@@ -99,31 +101,20 @@ def test_host_composition_samples_fleet_gauges_and_binds_the_evidence_store():
     assert other.observability.signals.gateway.store() is not store
 
 
-@pytest.mark.asyncio
-async def test_the_evidence_store_writes_the_window_under_the_process_session(
-    monkeypatch,
-):
-    from types import SimpleNamespace
+class _ServiceRuntime:
+    """The operation runtime's service door: it records the scopes each call asks for."""
 
-    from medulla.generated import storage
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, frozenset[str]]] = []
 
-    from arbora.observability.metric_evidence import EngineMetricEvidence
+    @asynccontextmanager
+    async def as_service(self, tenant: str, *, required_scopes: frozenset[str]):
+        self.asked.append((tenant, required_scopes))
+        yield object()
 
-    sent: list[tuple[object, dict, str, str]] = []
 
-    async def send_media_put(client, params, graph, *, idempotency_key):
-        sent.append((client, params, graph, idempotency_key))
-        return "sha256:abc"
-
-    monkeypatch.setattr(storage, "send_media_put", send_media_put, raising=False)
-    client = object()
-    engine = SimpleNamespace(
-        graph_compute=SimpleNamespace(
-            for_graph=lambda graph: SimpleNamespace(async_client=client)
-        )
-    )
-    store = EngineMetricEvidence(lambda: engine, lambda: SimpleNamespace(graph="g1"))
-    digest = await store.store_metric_window_evidence(
+async def _store_window(store) -> str:
+    return await store.store_metric_window_evidence(
         b'{"avg": 5.0}',
         metric="gateway:latency",
         start_ms=1,
@@ -131,19 +122,52 @@ async def test_the_evidence_store_writes_the_window_under_the_process_session(
         mime_type="application/json",
         source="gateway-health",
     )
-    assert digest == "sha256:abc"
-    assert sent[0][0] is client and sent[0][2] == "g1"
-    assert sent[0][3].startswith("metric-window:")
-    unbound = EngineMetricEvidence(lambda: engine, lambda: None)
+
+
+@pytest.mark.spec("ARBORA-HOST-R039.4.1")
+@pytest.mark.asyncio
+async def test_a_network_host_stores_the_window_as_its_own_service_write(monkeypatch):
+    """A network host has no stdio session; the write uses the service caller."""
+    from types import SimpleNamespace
+
+    from arbora.api.invoke import service_caller
+    from arbora.api.invoke.service_caller import ServiceCallers
+    from arbora.mcp_server.host_context import (
+        bind_metric_evidence,
+        build_host_context,
+    )
+
+    sent: list[tuple[str, dict, str, str]] = []
+
+    async def send(_client, method, params, graph, *, key):
+        sent.append((method, params, graph, key))
+        return "sha256:abc"
+
+    async def no_operation(*_args):
+        raise AssertionError("evidence is one engine write, not an operation")
+
+    monkeypatch.setattr(service_caller, "send_on_client", send)
+    runtime = _ServiceRuntime()
+    host = build_host_context()
+    host.authority.bind_session(None)
+    store = host.observability.signals.gateway.store()
     with pytest.raises(RuntimeError):
-        await unbound.store_metric_window_evidence(
-            b"{}",
-            metric="m",
-            start_ms=0,
-            end_ms=0,
-            mime_type="application/json",
-            source="s",
-        )
+        await _store_window(store)
+
+    callers = ServiceCallers(
+        process_session=lambda: SimpleNamespace(tenant="t1"),
+        runtime=runtime,
+        graph="g1",
+        invoke=no_operation,
+    )
+    bind_metric_evidence(host, SimpleNamespace(service_callers=callers))
+
+    assert await _store_window(store) == "sha256:abc"
+    assert runtime.asked == [("t1", frozenset({"blob:write"}))]
+    method, params, graph, key = sent[0]
+    assert (method, graph) == ("MediaPut", "g1")
+    assert params["media_type"] == "application/json"
+    assert key.startswith("metric-window:")
 
 
 def test_two_error_stores_keep_separate_details_and_sinks():

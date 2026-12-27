@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from arbora.core.environment import read_env
+
+if TYPE_CHECKING:
+    from arbora.api.invoke.service_caller import ServiceCallers
 
 
 def _loop_body(bindings: Mapping[str, Any]) -> Any:
@@ -208,10 +211,32 @@ def _scm_poll_service(callers: Any, clock: Any) -> tuple[Any, ...]:
     return (ScmPollService(callers, clock, tick),) if tick > 0 else ()
 
 
+def service_callers(
+    services: Any, runtime: Any, graph: str, session: Callable[[], Any]
+) -> ServiceCallers:
+    """The one service caller of this host, for its schedulers and its own records."""
+    from arbora.api.invoke.pipeline import invoke
+    from arbora.api.invoke.service_caller import ServiceCallers
+    from arbora.api.registry import Surface
+
+    async def invoke_op(op_id: str, params: Any, caller: Any, key: str) -> Any:
+        return await invoke(
+            op_id,
+            params,
+            caller,
+            Surface.MCP,
+            services=services,
+            idempotency_key=key,
+        )
+
+    return ServiceCallers(
+        process_session=session, runtime=runtime, graph=graph, invoke=invoke_op
+    )
+
+
 def _background_services(
-    services: Any,
+    callers: ServiceCallers,
     runtime: Any,
-    graph: str,
     session: Callable[[], Any],
     health_probes: dict[str, Callable[..., Any]],
     *,
@@ -225,9 +250,6 @@ def _background_services(
     scheduler off, because arbora registers no curator agent; the readiness report then
     says so (ARBORA-OPS-R958).
     """
-    from arbora.api.invoke.pipeline import invoke
-    from arbora.api.invoke.service_caller import ServiceCallers
-    from arbora.api.registry import Surface
     from arbora.knowledge import curator_scheduler
     from arbora.mcp_server.background import SystemClock
 
@@ -242,20 +264,6 @@ def _background_services(
         filter(None, (_directory_sync(identity_port, directory_factory, clock),))
     )
     tick_s = float(str(read_env("ARBORA_CURATOR_TICK_S") or "0"))
-
-    async def invoke_op(op_id: str, params: Any, caller: Any, key: str) -> Any:
-        return await invoke(
-            op_id,
-            params,
-            caller,
-            Surface.MCP,
-            services=services,
-            idempotency_key=key,
-        )
-
-    callers = ServiceCallers(
-        process_session=session, runtime=runtime, graph=graph, invoke=invoke_op
-    )
     from arbora.api.domain.agent_host.usage_ledger import LEDGER
 
     LEDGER.configure(callers)

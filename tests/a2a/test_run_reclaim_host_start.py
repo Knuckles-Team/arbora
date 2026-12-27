@@ -47,17 +47,15 @@ def test_host_background_services_include_the_reclaim_consumer(
         return SimpleNamespace(tenant="tenant-a")
 
     try:
-        served = _background_services(object(), _runtime(host), "g", who, {})
+        served = _background_services(object(), _runtime(host), who, {})
         assert [type(service) for service in served] == [A2ARunReclaimService]
         # A host that composes no A2A service, or turns the poll off, starts none.
         assert (
-            _background_services(
-                object(), SimpleNamespace(bindings={}), "g", object, {}
-            )
+            _background_services(object(), SimpleNamespace(bindings={}), object, {})
             == ()
         )
         monkeypatch.setenv("ARBORA_A2A_RECLAIM_POLL_S", "0")
-        assert _background_services(object(), _runtime(host), "g", object, {}) == ()
+        assert _background_services(object(), _runtime(host), object, {}) == ()
     finally:
         pass
 

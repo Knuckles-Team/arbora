@@ -45,6 +45,7 @@ from arbora.mcp_server.served_background import (
     _scm_ingress,
     _with_loop_worker,
     _with_observer_drain,
+    service_callers,
 )
 from arbora.mcp_server.served_engine import no_process_session
 from arbora.mcp_server.served_finance import (
@@ -1351,9 +1352,11 @@ def compose_served_invocation(
     outbox_runner = (bindings or {}).get("outbox_runner")
     if outbox_runner is not None:
         health_probes["outbox_consumers"] = outbox_runner.probe
+    callers = service_callers(services, runtime, graph, session)
     invocation = HostedInvocation(
         services=services,
         engine_send=gate_send,
+        service_callers=callers,
         decision_feature_schema=tenant_pin,
         ranking_feature_schema=_rank_schema_lookup(bindings),
         decision_principal=confirm_principal,
@@ -1368,9 +1371,8 @@ def compose_served_invocation(
         signed_ingress=_scm_ingress(bind_process, graph),
         background_services=publications.services()
         + _background_services(
-            services,
+            callers,
             runtime,
-            graph,
             session,
             health_probes,
             identity_port=sync_port,

@@ -280,6 +280,10 @@
 
 ### Fixed
 
+- The trace export signs in with the Langfuse keys of the settings. Before, the collector refused every batch. A refusal is logged once, and lost batches are counted.
+- An unusual window of the gateway's latency is stored also where arbora serves over the network.
+- The list of approvals shows all others when the record of one is damaged.
+- The log names the reason when arbora refuses a bearer, never the token.
 - The page is reachable where Compose, Swarm and the chart publish it. Before, it listened inside its container only, unless `HOST` was set.
 - A step of a plan whose call was carried out stays done, also when its result cannot be written; it is never called again for that. Arbora writes an unknown object nowhere as a line of text, and a run can decide neither about a skill nor about an access to data.
 - `rlm.run` works on a served arbora again. It always answered `operation_failed` there, because the program got ports that work only for a run.
