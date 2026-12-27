@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastmcp import FastMCP
 from scion_sdk.mcp.content import ConnectorContent, register_release_resource
+from scion_sdk.mcp.declaration_resource import register_live_declaration
 from scion_sdk.mcp.versioning import tool_version
 
 connector = FastMCP("boot-echo")
@@ -21,7 +22,10 @@ async def ran() -> str:
     return f"ran:{','.join(_ran)}."
 
 
-@connector.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+@connector.tool(
+    annotations={"readOnlyHint": False, "destructiveHint": False},
+    meta={"scion/consequences": []},
+)
 @tool_version("1.0.0")
 async def add(name: str) -> str:
     """Add the named thing."""
@@ -36,6 +40,8 @@ async def unmarked(name: str) -> str:
     _ran.append(f"unmarked-{name}")
     return f"done:{name}"
 
+
+register_live_declaration(connector, "boot-echo")
 
 if not register_release_resource(
     connector,

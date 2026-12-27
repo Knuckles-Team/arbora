@@ -95,7 +95,7 @@ def test_a_run_works_on_after_its_token_has_ended() -> None:
         run = _started(stack, _token(stack, TOKEN_S))
         task = _ended(stack, run, 240)
         # The model answered twice, a minute each; the tool call in between was served.
-        assert task["state"] == "open_questions", f"{task}\n{stack['logs']()[-8000:]}"
+        assert task["state"] == "pending_approval", f"{task}\n{stack['logs']()[-8000:]}"
         assert [asked["op"] for asked in task["open_questions"]] == ["preferences.set"]
         assert "keepalive renewal failed" not in stack["logs"]()
 
@@ -117,8 +117,7 @@ def test_the_end_is_stored_also_when_the_delegation_has_ended(away: bool) -> Non
         task = _ended(stack, run, RUN_HOLD_SECONDS + 120)
         print("task", json.dumps(task)[-3000:])
         assert task["state"] == "failed"
-        said = json.dumps(task)
-        assert ("DELEGATION_INVALID" if away else "DELEGATION_ENDED") in said, said
+        assert task["error_code"] == "DELEGATION_ENDED", task
 
 
 async def _status(stack: dict[str, Any], person: str, status: str) -> None:

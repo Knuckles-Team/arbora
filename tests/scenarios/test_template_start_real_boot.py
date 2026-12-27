@@ -120,85 +120,78 @@ def _served(
 
 
 def _run(
-    person: Any, order: str, template: str, context: str | None = None, text: str = ""
-) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
-    """One run to its end: its record, its calls and the id of the conversation."""
+    person: Any, order: str, template: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """One run to its end: its record and its calls."""
     part = Part(cast(Any, None), template, ())
-    task = person.start(part, text or f"Go ({cases.PART}{order})", context)
+    task = person.start(part, f"Go ({cases.PART}{order})", None)
     state = cases._ended(person, task["id"], _NO_ROOM, [])
     calls = person.calls(state["run_id"], task["id"])
     print(json.dumps([order, state, calls]), person.answer_of(task["id"])[:900])
-    return state, calls, str(task["contextId"])
+    return state, calls
 
 
-def _again(person: Any, state: dict[str, Any]) -> tuple[Any, list[dict[str, Any]]]:
-    """The record of an ended run and its calls, as they are now."""
-    now = person.state(state["task_id"], [])
-    return now, person.calls(state["run_id"], state["task_id"])
+def _waits(person: Any, order: str, template: str) -> dict[str, Any]:
+    """One run up to its question: its record, while it waits for the answer."""
+    part = Part(cast(Any, None), template, ())
+    task = person.start(part, f"Go ({cases.PART}{order})", None)
+    states: list[dict[str, Any]] = []
+
+    def asked() -> bool:
+        states.append(person.state(task["id"], []) or {})
+        return bool(states[-1].get("open_questions"))
+
+    real_boot._wait(asked, timeout=120, what="the question of the run")
+    assert states[-1]["state"] == "pending_approval", states[-1]
+    return states[-1]
 
 
-def _limits_and_origin(person: Any) -> None:
-    state, calls, _context = _run(person, "beyond/0", _READER)
+def _after(person: Any, asked: dict[str, Any]) -> tuple[Any, list[dict[str, Any]]]:
+    """The same run at its end, and its calls."""
+    now = cases._ended(person, asked["task_id"], _NO_ROOM, [])
+    calls = person.calls(asked["run_id"], asked["task_id"])
+    print(json.dumps([now, calls]))
+    return now, calls
+
+
+def _limits_of(person: Any, order: str, template: str) -> None:
+    state, calls = _run(person, order, template)
     made_of = state["template"]
-    assert made_of["template_id"] == _READER
+    assert made_of["template_id"] == template
     assert made_of["entry_revision"] and made_of["definition_digest"]
     assert [call["outcome"] for call in calls] == ["beyond_limits"]
 
 
 def _approved_call_arrives_once(person: Any, fleet: CapturedFleet) -> None:
-    first, calls, context = _run(person, "act/0", _MAILER)
-    assert (first["state"], first["message"]) == (
-        "open_questions",
-        "Ended, 1 question to you is open.",
-    )
-    [question] = first["open_questions"]
-    assert question["state"] == "open" and calls[0]["outcome"] == "asked"
+    asked = _waits(person, "act/0", _MAILER)
+    [question] = asked["open_questions"]
+    assert question["state"] == "open"
     assert not fleet.calls()
 
     person.approve(question["approval_id"])
-    now, _calls = _again(person, first)
-    assert now["open_questions"][0]["state"] == "approved"
-
-    go_on = "I approved it. Please go on."
-    sent, calls, _context = _run(person, "act/0", _MAILER, context, go_on)
-    assert sent["state"] == "done"
-    answered = [(c["outcome"], c["answers"]) for c in calls]
-    assert answered == [("ok", question["approval_id"])]
-    _run(person, "act/0", _MAILER, context, go_on)
-    assert [call["tool"] for call in fleet.calls()] == ["listmonk_start_campaign"]
-
-    # The run that asked is done now, and its own record says how its call ended.
-    now, calls = _again(person, first)
+    now, calls = _after(person, asked)
     assert (now["state"], now["open_questions"]) == ("done", [])
-    assert [c["outcome"] for c in calls] == ["asked", "ok"]
-    assert calls[1]["answers"] == question["approval_id"]
+    assert [call["tool"] for call in fleet.calls()] == ["listmonk_start_campaign"]
+    assert calls[-1]["outcome"] == "ok"
+    assert calls[-1]["answers"] == question["approval_id"]
 
 
 def _refused_call_never_leaves(person: Any, fleet: CapturedFleet) -> None:
     before = len(fleet.calls())
-    asked, _calls, context = _run(person, "act/0", _MAILER)
+    asked = _waits(person, "act/0", _MAILER)
     person.refuse(asked["open_questions"][0]["approval_id"])
-    now, _calls = _again(person, asked)
+    now, calls = _after(person, asked)
     assert now["open_questions"] == []
-    _state, calls, _context = _run(person, "act/0", _MAILER, context, "Please go on.")
     assert len(fleet.calls()) == before, calls
 
 
-def _approved(person: Any) -> tuple[dict[str, Any], str]:
-    """A run whose question a person has approved, and its conversation."""
-    asked, _calls, context = _run(person, "act/0", _MAILER)
-    person.approve(asked["open_questions"][0]["approval_id"])
-    return asked, context
-
-
-def _restart_keeps_the_approved_call(
-    person: Any, fleet: CapturedFleet, stack: Any
-) -> None:
+def _restart_keeps_the_question(person: Any, fleet: CapturedFleet, stack: Any) -> None:
     before = len(fleet.calls())
-    _asked, context = _approved(person)
+    asked = _waits(person, "act/0", _MAILER)
     stack["restart_arbora"]()
     cases._until_read(stack, _NAMES)
-    _run(person, "act/0", _MAILER, context, "Please go on.")
+    person.approve(asked["open_questions"][0]["approval_id"])
+    _after(person, asked)
     assert len(fleet.calls()) == before + 1
 
 
@@ -206,7 +199,7 @@ def _tightened_release_binds_at_once(
     person: Any, fleet: CapturedFleet, stack: Any, room: Path
 ) -> None:
     before = len(fleet.calls())
-    asked, context = _approved(person)
+    asked = _waits(person, "act/0", _MAILER)
     tight, pack = room / "tightened", "listmonk-mcp.gz"
     shutil.copytree(_PACKS, tight)
     prompt, tool = "listmonk-mcp-operator", "listmonk_start_campaign"
@@ -222,19 +215,19 @@ def _tightened_release_binds_at_once(
     stack["restart_arbora"]()
     cases._until_read(stack, _NAMES)
 
-    # Nobody was asked again, and the new limits hold for the approved call as well.
-    after, calls, _context = _run(person, "act/0", _MAILER, context, "Please go on.")
-    assert after["template"]["entry_revision"] > asked["template"]["entry_revision"]
-    assert [call["outcome"] for call in calls] == ["beyond_limits"]
+    # The approved call of the run is held to the new limits as well.
+    person.approve(asked["open_questions"][0]["approval_id"])
+    _after(person, asked)
     assert len(fleet.calls()) == before
+    _limits_of(person, "act/0", _MAILER)
 
 
 @pytest.mark.spec("ARBORA-A2A-R040")
 @pytest.mark.spec("ARBORA-A2A-R039")
 def test_a_person_starts_an_imported_agent_and_answers_it(tmp_path: Path) -> None:
     with _served(tmp_path) as (person, fleet, stack):
-        _limits_and_origin(person)
+        _limits_of(person, "beyond/0", _READER)
         _approved_call_arrives_once(person, fleet)
         _refused_call_never_leaves(person, fleet)
-        _restart_keeps_the_approved_call(person, fleet, stack)
+        _restart_keeps_the_question(person, fleet, stack)
         _tightened_release_binds_at_once(person, fleet, stack, tmp_path)

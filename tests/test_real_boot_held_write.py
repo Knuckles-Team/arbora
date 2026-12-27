@@ -24,6 +24,7 @@ from tests.test_real_boot import (
     FIXTURES,
     TENANT,
     _booted_stack,
+    _wait,
     pytestmark,
 )
 from tests.test_real_boot_governance import PERSON_ROLES, Door
@@ -50,11 +51,20 @@ def host() -> Iterator[dict[str, Any]]:
             def token() -> str:
                 return str(held["issuer"].token(AGENT, roles=PERSON_ROLES))
 
-            yield {
-                "door": Door(stack, token),
-                "token": token,
-                "url": stack["base_url"],
-            }
+            door = Door(stack, token)
+            _wait(
+                lambda: _is_a_change(door),
+                timeout=120,
+                what="the pack of the connector",
+                logs=stack["logs"],
+            )
+            yield {"door": door, "token": token, "url": stack["base_url"]}
+
+
+def _is_a_change(door: Door) -> bool:
+    """Until arbora has the pack, each writing call counts as one that destroys."""
+    held = door.post("fleet.call", {**call("add", name="look"), "require_plan": True})
+    return bool(held.json()["error"]["details"].get("effect") == "write")
 
 
 def call(tool: str, **arguments: str) -> dict[str, Any]:
@@ -92,7 +102,8 @@ def test_a_writing_tool_answers_with_its_plan_and_runs_once_it_comes_back(
     assert held.status_code == 428, held.text
     assert "add-http" not in ran(host)
     details = held.json()["error"]["details"]
-    assert details["cause"] == "uncalibrated" and details["next_step"]
+    assert details.get("cause") == "uncalibrated", details
+    assert details["next_step"]
     plan = {"Arbora-Plan-Ref": details["plan_ref"]}
     host["door"].answer("fleet.call", params, **plan, **key)
     assert ran(host).count("add-http") == 1
