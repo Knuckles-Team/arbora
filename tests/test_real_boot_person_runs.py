@@ -87,6 +87,11 @@ def test_two_people_get_answers_and_each_sees_only_their_own_run(
             assert ("result" in read) is (who == owner), read
 
 
+def _run_of(task: dict[str, Any]) -> str:
+    """The id of the run that works on ``task``."""
+    return str(task["metadata"]["arbora"]["runId"])
+
+
 def _read(stack: dict[str, Any], who: str, task: str) -> dict[str, Any]:
     return dict(_rpc(stack, "tasks/get", {"id": task}, _token(stack, who)).json())
 
@@ -122,7 +127,7 @@ def test_the_answer_and_the_history_of_a_run_stay_with_its_person(
     read = _read(stack, "ada", task)
     print("read", json.dumps(read)[-1500:])
     assert REPLY in json.dumps(read["result"]["artifacts"])
-    params = {"run_id": task}
+    params = {"task_id": task, "run_id": _run_of(read["result"])}
     events = _as_person(stack, "ada", "runs.events", params)
     print("events", json.dumps(events)[-1500:])
     page = events["result"]["value"]
@@ -238,7 +243,7 @@ def test_a_person_starts_a_run_and_leads_it_while_it_works(
     began = time.monotonic()
     started = _lead(stack, "ada", "agents.run", asked)["result"]["value"]
     assert time.monotonic() - began < 20, "the start waited for the answer"
-    named, run = {"task_id": started["id"]}, {"run_id": started["id"]}
+    named, run = {"task_id": started["id"]}, {"run_id": _run_of(started)}
     _until_asked(stack, text)
     read = _lead(stack, "ada", "agents.tasks.get", named)["result"]["value"]
     assert (read["task_id"], read["state"]) == (started["id"], "active")
