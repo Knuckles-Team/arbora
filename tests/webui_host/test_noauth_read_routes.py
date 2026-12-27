@@ -3,6 +3,7 @@
 import pytest
 
 from arbora.identity.ports import IdentityUnavailable
+from arbora.security import anonymous
 from arbora.webui_host.session_boundary import identity_factory_kwargs
 
 
@@ -65,6 +66,32 @@ def test_none_mode_refuses_a_public_listener_and_an_empty_declaration():
             listener_host="127.0.0.1",
             read_routes=lambda: _DECLARED,
         )
+
+
+@pytest.mark.parametrize("missing", ["", "hosts", "secret", "mode"])
+@pytest.mark.spec("ARBORA-IDENTITY-R004.7.3")
+def test_a_wide_page_needs_the_listed_hosts_and_the_local_secret(monkeypatch, missing):
+    """The page leaves loopback under the conditions of every other door."""
+    hosts = frozenset() if missing == "hosts" else frozenset({"localhost:8080"})
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", hosts)
+    monkeypatch.setattr(anonymous, "_ACCESS", None if missing == "secret" else object())
+    mode = "external" if missing == "mode" else "none"
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", mode)
+
+    def made():
+        return identity_factory_kwargs(
+            "none",
+            None,
+            factory=_factory_with_policy,
+            listener_host="0.0.0.0",
+            read_routes=lambda: _DECLARED,
+        )
+
+    if missing:
+        with pytest.raises(IdentityUnavailable, match="loopback"):
+            made()
+    else:
+        assert made()["auth_mode"] == "none"
 
 
 @pytest.mark.parametrize("mode", ["required", "oidc"])

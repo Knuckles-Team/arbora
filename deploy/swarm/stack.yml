@@ -69,6 +69,8 @@ services:
       ALLOWED_HOSTS: ${ARBORA_ALLOWED_HOSTS:-localhost,127.0.0.1}
       ENABLE_WEB_UI: "true"
       ARBORA_WEBUI_PORT: "8080"
+      # The page listens beyond the loopback of the container, or no port reaches it.
+      HOST: 0.0.0.0
       # Unified topology, child placement: arbora starts the engine itself.
       GRAPH_SERVICE_ENDPOINTS: ""
       GRAPH_SERVICE_PERSIST_DIR: /var/lib/arbora/engine

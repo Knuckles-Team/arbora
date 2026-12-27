@@ -20,14 +20,37 @@ name: arbora
 services:
   arbora:
     image: ${ARBORA_IMAGE:?set ARBORA_IMAGE to an immutable arbora image reference, e.g. registry.example/arbora@sha256:<digest>}
+    # A new store gets a data key, made once and kept on the data volume (mode
+    # 0600). Media (documents, images, audio, video) can not be stored without
+    # one, and a store that already holds plain rows can not get one later.
+    # The key lies on the same volume as the data: it makes media possible, but
+    # does not protect the data from somebody who has the volume or a backup of
+    # it. For that, set your own key from another place.
+    # MEDULLA_ENCRYPTION_KEY of your own, in arbora.env, wins.
     command:
-      - arbora
-      - --transport
-      - streamable-http
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
+      - sh
+      - -c
+      - |
+        set -eu
+        key=/var/lib/arbora/engine.key
+        if [ -z "$${MEDULLA_ENCRYPTION_KEY:-}" ]; then
+          if [ ! -e "$$key" ] && [ ! -e /var/lib/arbora/engine ] &&
+             [ ! -e /var/lib/arbora/data/arbora/engine ]; then
+            (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$$key.new")
+            sync "$$key.new"
+            mv "$$key.new" "$$key"
+            sync /var/lib/arbora
+          fi
+          if [ -e "$$key" ]; then
+            if [ ! -s "$$key" ]; then
+              echo "arbora: the data key /var/lib/arbora/engine.key is empty; put the key back, or remove the file if nothing was stored yet" >&2
+              exit 1
+            fi
+            MEDULLA_ENCRYPTION_KEY="$$(cat "$$key")"
+            export MEDULLA_ENCRYPTION_KEY
+          fi
+        fi
+        exec arbora --transport streamable-http --host 0.0.0.0 --port 8000
     restart: unless-stopped
     # Arbora drains first (90 seconds at most), then the engine closes its store.
     stop_grace_period: 1890s

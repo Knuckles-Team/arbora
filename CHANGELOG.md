@@ -4,6 +4,7 @@
 
 ### Added
 
+- `deploy/compose/local.yaml` starts arbora with its page on your own computer from one file, without a sign-in. It is reachable from this computer only.
 - An agent can work in a folder on your computer over arbora's own door (`/acp`), with the rights that you have at that moment. Your client shows each change with its difference and each command with its text, and one yes counts for exactly that step, once. "Yes, in this session" covers changes inside the folder and reads at one connector only. After a restart or on another computer you load the session again and see what became of each step. `ACP_FOLDER_ONLY` limits an installation to the tools of the folder.
 - Arbora says for each connector whether its system is an own one of the installation, an outside one or unknown. In a folder session a read at an outside or unknown system shows you what would leave. An administrator sets the mark; a connector that says nothing counts as unknown.
 - The approval bypass has two parts now. Root of the host allows it to named people, and each of them switches it on at arbora's page after a new sign-in, for one session or for a time. It covers files and commands in a folder session and changes of arbora's own open page too, and it never covers rights and people. Everybody can end theirs from any client with `approvals.bypass.off`, and in a chat of a linked account with `bypass off`. **Before you upgrade:** `arbora-identity bypass on` and `off` are now `allow` and `forbid`, and a switch of before counts as off.
@@ -279,6 +280,7 @@
 
 ### Fixed
 
+- The page is reachable where Compose, Swarm and the chart publish it. Before, it listened inside its container only, unless `HOST` was set.
 - A step of a plan whose call was carried out stays done, also when its result cannot be written; it is never called again for that. Arbora writes an unknown object nowhere as a line of text, and a run can decide neither about a skill nor about an access to data.
 - `rlm.run` works on a served arbora again. It always answered `operation_failed` there, because the program got ports that work only for a run.
 - An answer of `rlm.run` names in `limit_reached` the limit that ended the program. A wrong field is refused with its name and its limit. A request with a larger body than arbora reads is refused with `PAYLOAD_TOO_LARGE` and the limit in bytes, for every operation.

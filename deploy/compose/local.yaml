@@ -1,0 +1,123 @@
+# The quick way for development: arbora without a sign-in, on this computer only.
+# This one file is all you need.
+#
+#   docker compose -f local.yaml up -d --wait
+#   docker compose -f local.yaml exec arbora arbora open --print
+#
+# The second command prints the address of the page with a one-time code. Whoever
+# has that address decides as you, so open it yourself and give it to no agent.
+#
+# ARBORA_IMAGE overrides the released image. A local.env file beside this one is
+# optional, for your own settings such as a model; never put it into git.
+#
+# The ports are published on 127.0.0.1 only. Keep it that way: arbora does not
+# check how a port is published. For other people, use compose.yaml with an
+# identity provider.
+name: arbora-quick
+
+services:
+  arbora:
+    image: ${ARBORA_IMAGE:-knucklessg1/arbora-unified:0.1.12}
+    # A new store gets a data key, made once and kept on the data volume (mode
+    # 0600). Media (documents, images, audio, video) can not be stored without
+    # one, and a store that already holds plain rows can not get one later.
+    # The key lies on the same volume as the data: it makes media possible, but
+    # does not protect the data from somebody who has the volume or a backup of
+    # it. For that, set your own key from another place.
+    # MEDULLA_ENCRYPTION_KEY of your own, in local.env, wins.
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        key=/var/lib/arbora/engine.key
+        if [ -z "$${MEDULLA_ENCRYPTION_KEY:-}" ]; then
+          if [ ! -e "$$key" ] && [ ! -e /var/lib/arbora/engine ] &&
+             [ ! -e /var/lib/arbora/data/arbora/engine ]; then
+            (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$$key.new")
+            sync "$$key.new"
+            mv "$$key.new" "$$key"
+            sync /var/lib/arbora
+          fi
+          if [ -e "$$key" ]; then
+            if [ ! -s "$$key" ]; then
+              echo "arbora: the data key /var/lib/arbora/engine.key is empty; put the key back, or remove the file if nothing was stored yet" >&2
+              exit 1
+            fi
+            MEDULLA_ENCRYPTION_KEY="$$(cat "$$key")"
+            export MEDULLA_ENCRYPTION_KEY
+          fi
+        fi
+        exec arbora --transport streamable-http --host 0.0.0.0 --port 8000 --auth-type none
+    restart: unless-stopped
+    stop_grace_period: 1890s
+    environment:
+      APP_PROFILE: dev
+      DEPLOYMENT_PROFILE: tiny
+      ARBORA_AUTH_MODE: none
+      # The names under which a browser or a client on this computer reaches
+      # the service. A bind inside a container is never loopback without this.
+      ARBORA_AUTH_NONE_HOSTS: localhost:8000,127.0.0.1:8000,localhost:8080,127.0.0.1:8080
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      # A browser names the page it calls from; only these are this service.
+      MCP_ALLOWED_ORIGINS: http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080
+      EUNOMIA_TYPE: none
+      # Secrets stay in the encrypted store on the data volume.
+      SECRETS_BACKEND: engine
+      # The engine runs as a child process of arbora, in this container.
+      # The page is where you decide what waits for you, such as a new connector.
+      # Its port is the same outside: its address and the allowed names hold it.
+      ENABLE_WEB_UI: "true"
+      # Every listener in the container; the ports below reach this computer only.
+      HOST: 0.0.0.0
+      WEBUI_AUTH_MODE: none
+      ARBORA_WEBUI_PORT: "8080"
+      GRAPH_SERVICE_ENDPOINTS: ""
+      GRAPH_SERVICE_PERSIST_DIR: /var/lib/arbora/engine
+      ENGINE_LIFECYCLE: persistent
+      ENGINE_START_TIMEOUT_S: "5400"
+      ENGINE_STOP_GRACE_S: "1800"
+      KG_DAEMON_ROLE: host
+      HOME: /var/lib/arbora/home
+      XDG_CONFIG_HOME: /var/lib/arbora/config
+      XDG_DATA_HOME: /var/lib/arbora/data
+      XDG_STATE_HOME: /var/lib/arbora/state
+      XDG_CACHE_HOME: /tmp/cache
+      XDG_RUNTIME_DIR: /run/medulla
+    env_file:
+      - path: ./local.env
+        required: false
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # The data and the local secret (mode 0600) live here.
+      - arbora-data:/var/lib/arbora
+      - arbora-run:/run/medulla
+    tmpfs:
+      - /tmp
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request as u; [u.urlopen(u.Request(f'http://127.0.0.1:{at}', headers={'Host': 'localhost:' + at[:4]}), timeout=5) for at in ('8000/health/ready', '8080/health')]"
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      # The engine reads a large store after an unclean stop before it answers.
+      start_period: 5400s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  arbora-data: {}
+  arbora-run: {}
