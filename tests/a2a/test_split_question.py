@@ -11,6 +11,7 @@ from arbora.a2a.agent_start import AgentStartRefused
 from arbora.a2a.choice import plan_shown
 from arbora.a2a.question_parts import PartsUnusable, ProposedParts
 from arbora.api.ops.agents import ChoiceMade, PlanShown
+from arbora.builtin_agents.catalog import FOLDER_AGENTS
 from arbora.core.budget_scope import note_early_use
 from arbora.core.run_graph import ANSWER_STEP, RunGraph
 from arbora.core.tree_budget import Amount
@@ -236,3 +237,21 @@ async def test_the_plan_shows_the_parts_and_starts_nothing(
         None,
     ]
     assert all(step.run_id is None for step in shown.graph.steps)
+
+
+@pytest.mark.spec("ARBORA-A2A-R045", "ARBORA-BUILTIN-R097")
+async def test_an_agent_that_needs_a_folder_is_chosen_for_nothing(
+    engine: ChoosingEngine, model: Model, authority: Authority
+) -> None:
+    [coder] = FOLDER_AGENTS
+    engine.agents = {coder: 0.7, "arbora": 0.2}
+    start = await _start(authority, "Read the note")
+    assert (start.route, start.graph) == (ASSISTANT, None)
+    assert f"{coder}: it works only in the folder" in start.choice["reason"]
+    # Nobody else speaks of the question, so no model is asked for its parts.
+    assert model.asked == 0
+
+    engine.agents = {coder: 0.7, MAILER: 0.4}
+    engine.takes["read the logs"] = coder
+    agents = _agents((await _start(authority, ASKED)).graph)
+    assert (agents["part-1"], agents["part-2"]) == (MAILER, "arbora")

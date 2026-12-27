@@ -17,6 +17,7 @@ from typing import Any
 
 from arbora.api.domain.a2a.models import A2ARouteDecision
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.builtin_agents.catalog import FOLDER_AGENTS
 from arbora.builtin_agents.content import DEFAULT_AGENT_IDS
 from arbora.core.a2a_errors import A2AIdempotencyConflict
 from arbora.core.agent_names import FLEET_AGENT_NAME
@@ -76,6 +77,8 @@ _MOVED = MappingProxyType(
         "AGENT_AMBIGUOUS": "an agent of the plan that fits shares its name with another one",
     }
 )
+#: Why an agent that fits is not chosen: only its session names it (ARBORA-BUILTIN-R097).
+_NO_FOLDER = "it works only in the folder that a person opened"
 _NO_WORKFLOW = MappingProxyType(
     {
         "WORKFLOW_TIE": "two workflows fit equally well",
@@ -223,7 +226,7 @@ class AgentChoice:
         """
         try:
             one = await self._agent(text, str(session.tenant))
-            split = one.way == "agent"
+            split = _has_a_doer(one)
         except _NotIt as none:
             one = Chosen("assistant", none.reason, candidates=none.candidates)
             split = none.ties_agents
@@ -271,16 +274,11 @@ class AgentChoice:
             except _NotIt as none:
                 # The engine names the first of many and counts the others, so it is asked
                 # again. Each round names at least one more part, so this ends.
-                more = {
-                    step.step_id: _why_left(none.parts[step.step_id])
-                    for step in graph.steps
-                    if step.step_id in none.parts.keys() - left.keys()
-                }
-                if not more:
-                    raise PartsUnusable(none.reason) from none
-                left |= more
+                left |= _newly_left(none, graph, left)
                 continue
-            return list(record["answer"]["value"].get("agent_choices") or ()), left
+            rows = list(record["answer"]["value"].get("agent_choices") or ())
+            left |= {row["task_id"]: _NO_FOLDER for row in _in_a_folder(rows)}
+            return [row for row in rows if row["task_id"] not in left], left
 
     async def _workflow(self, text: str, tenant: str) -> Chosen:
         from medulla.decision_client import workflow_question_request
@@ -316,7 +314,7 @@ class AgentChoice:
         if speakers[0].id in DEFAULT_AGENT_IDS:
             # Each of them is the assistant of the person, under the name of its door.
             return Chosen("assistant", reason, candidates=speakers)
-        return Chosen("agent", reason, speakers[0].id, speakers)
+        return _of_one(speakers, reason)
 
     async def _answered(
         self, asked: dict[str, Any], tenant: str, reasons: Mapping[str, str]
@@ -336,6 +334,39 @@ class AgentChoice:
             raise _abstained(record, reasons)
         verify_task_plan_receipt(record, asked, expected_principal=self._principal())
         return dict(record)
+
+
+def _newly_left(
+    none: _NotIt, graph: RunGraph, left: Mapping[str, str]
+) -> dict[str, str]:
+    """The parts that the engine names now for the first time, each with its reason."""
+    more = {
+        step.step_id: _why_left(none.parts[step.step_id])
+        for step in graph.steps
+        if step.step_id in none.parts.keys() - left.keys()
+    }
+    if not more:
+        raise PartsUnusable(none.reason) from none
+    return more
+
+
+def _in_a_folder(rows: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The choices of an agent that can not start outside a folder."""
+    return [row for row in rows if row["agent_id"] in FOLDER_AGENTS]
+
+
+def _of_one(speakers: tuple[Candidate, ...], reason: str) -> Chosen:
+    """The best speaker, or the assistant when that one can not start here."""
+    best = speakers[0].id
+    if best in FOLDER_AGENTS:
+        return Chosen("assistant", f"{best}: {_NO_FOLDER}", candidates=speakers)
+    return Chosen("agent", reason, best, speakers)
+
+
+def _has_a_doer(one: Chosen) -> bool:
+    """Whether an agent that can start here speaks of the question."""
+    able = [row.id for row in one.candidates if row.id not in FOLDER_AGENTS]
+    return bool(able) and able[0] not in DEFAULT_AGENT_IDS
 
 
 def _error_code(refused: Exception) -> str:

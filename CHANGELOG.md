@@ -281,6 +281,7 @@
 
 ### Fixed
 
+- A question without a named agent no longer goes to the agent that works only in the folder of a person, where its run failed.
 - To promote a skill to a tier and to ship a harness edit need the person at the approval page, also when an agent works under their login.
 - The refusal of a call without an approval rule says what helps, instead of naming an operation that refuses everybody.
 - `ingest.sources.list` names under `unavailable` each connector that Arbora has not read yet since its start. Before, the list was simply empty.

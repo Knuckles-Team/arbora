@@ -349,6 +349,12 @@ CATALOG = load_catalog()
 BUILTIN_AGENTS: tuple[BuiltinAgentSpec, ...] = CATALOG.agents
 FORGE_TEMPLATES: tuple[ForgeTemplate, ...] = CATALOG.forge_templates
 CATALOG_VERSION: str = CATALOG.catalog_version
+#: The agents that can start only in the folder of a person.
+FOLDER_AGENTS: frozenset[str] = frozenset(
+    spec.agent_id
+    for spec in BUILTIN_AGENTS
+    if not set(FOLDER_TOOLS).isdisjoint(spec.tools)
+)
 
 __all__ = [
     "ALLOWED_REQUIRES",
@@ -358,6 +364,7 @@ __all__ = [
     "CATALOG_VERSION",
     "Catalog",
     "CatalogError",
+    "FOLDER_AGENTS",
     "FORGE_TEMPLATES",
     "ForgeTemplate",
     "TemplateSource",
