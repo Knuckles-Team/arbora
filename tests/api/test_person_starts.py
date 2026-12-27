@@ -168,6 +168,17 @@ def test_an_empty_name_in_the_settings_is_no_program(
     assert person_clients(RuntimeConfig()) == frozenset()
 
 
+@pytest.mark.spec("ARBORA-IDENTITY-R030.4.10")
+def test_the_terminal_program_counts_where_arbora_declares_its_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Elsewhere nobody keeps password grants away from it, so the operator names it."""
+    monkeypatch.delenv("ARBORA_IDENTITY_CLIENT_CONTRACT", raising=False)
+    assert "arbora-terminal" not in person_clients(RuntimeConfig())
+    monkeypatch.setenv("ARBORA_IDENTITY_CLIENT_CONTRACT", '{"realm": "one"}')
+    assert "arbora-terminal" in person_clients(RuntimeConfig())
+
+
 # spec: ARBORA-OPS-R867.11
 @pytest.mark.parametrize("name", ["", "arbora-process", "arbora-broker"])
 def test_a_client_of_arbora_itself_stops_the_start(

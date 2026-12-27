@@ -31,7 +31,11 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
-from arbora.core.harness_profiles import native_redirect_uris
+from arbora.core.harness_profiles import (
+    TERMINAL_CLIENT_ID,
+    TERMINAL_REDIRECT_URI,
+    native_redirect_uris,
+)
 from arbora.identity.client_registrar import (
     CONTRACT_FAILURE_CODES,
     ClientRegistrar,
@@ -208,7 +212,14 @@ def build_contract(config: ContractConfig) -> ClientContract:
             name="Native MCP clients",
             redirect_uris=config.native_redirect_uris,
             default_scopes=NATIVE_DEFAULT_SCOPES,
-        )
+        ),
+        # A person writes the messages in this program, and no model holds its token.
+        ClientSpec(
+            client_id=TERMINAL_CLIENT_ID,
+            name="Terminal program",
+            redirect_uris=(TERMINAL_REDIRECT_URI,),
+            default_scopes=NATIVE_DEFAULT_SCOPES,
+        ),
     ]
     scopes = [
         ScopeSpec(name, audience if name == AUDIENCE_SCOPE else None)

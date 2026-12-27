@@ -16,6 +16,10 @@ from urllib.parse import urlsplit
 
 #: The native public client of ``ARBORA-IDENTITY-R030.4``.
 NATIVE_CLIENT_ID = "arbora-native-mcp"
+#: The public client of the terminal program, and where its sign-in comes back to
+#: (``ARBORA-IDENTITY-R030.4.10``).
+TERMINAL_CLIENT_ID = "arbora-terminal"
+TERMINAL_REDIRECT_URI = "http://127.0.0.1:33421/callback"
 #: The confidential client of a hosted agent (``ARBORA-HARNESS-PLUGINS-R010.2``).
 HOSTED_CLIENT_ID = "arbora-hosted-mcp"
 

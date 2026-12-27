@@ -254,6 +254,7 @@ No fixture or native lease JSON establishes factory or operation authority.
 | T-ARBORA-IDENTITY-R030.4.7 | ARBORA-IDENTITY-R030.4.7 | Test: `tests/identity/test_client_contract.py::test_native_redirects_and_scopes_follow_the_profile_table` (L2). (planned) |
 | T-ARBORA-IDENTITY-R030.4.8 | ARBORA-IDENTITY-R030.4.8 | Test: `tests/identity/test_native_signin_scopes.py::test_metadata_scopes_supported_equal_the_native_contract_scopes`, `::test_challenge_carries_the_same_scope_list` and `::test_advertising_scopes_does_not_require_them` (L1). `::test_served_sign_in_that_follows_the_advertised_scopes_gets_an_offline_token` (L3). |
 | T-ARBORA-IDENTITY-R030.4.9 | ARBORA-IDENTITY-R030.4.9 | Test: `tests/identity/test_native_signin_scopes.py::test_readiness_reports_each_identity_state` (L1). |
+| T-ARBORA-IDENTITY-R030.4.10 | ARBORA-IDENTITY-R030.4.10 | Test: `tests/identity/test_client_contract_served.py::test_deleted_native_client_is_recreated_and_readiness_follows` (L3); `tests/identity/test_client_contract.py::test_the_terminal_program_has_a_client_of_its_own` (L1). |
 
 ## Entries added for rows without a prior entry
 

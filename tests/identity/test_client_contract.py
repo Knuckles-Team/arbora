@@ -127,7 +127,7 @@ def factory(realm: FakeRealm):
 @pytest.mark.spec("ARBORA-IDENTITY-R030.4.1")
 def test_native_client_is_public_pkce_with_declared_scopes() -> None:
     contract = cc.build_contract(CONFIG)
-    (native,) = contract.clients
+    native = contract.clients[0]
     body = cc.client_representation(native)
     assert body["clientId"] == "arbora-native-mcp"
     assert body["publicClient"] is True
@@ -159,6 +159,19 @@ def test_native_client_is_public_pkce_with_declared_scopes() -> None:
     mapper = cc.audience_mapper(contract.scopes[1])
     assert mapper["protocolMapper"] == "oidc-audience-mapper"
     assert mapper["config"]["included.custom.audience"] == "agent-services"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R030.4.10")
+def test_the_terminal_program_has_a_client_of_its_own() -> None:
+    terminal = cc.build_contract(CONFIG).clients[1]
+    body = cc.client_representation(terminal)
+    assert body["clientId"] == "arbora-terminal"
+    assert body["redirectUris"] == ["http://127.0.0.1:33421/callback"]
+    assert (body["publicClient"], body["standardFlowEnabled"]) == (True, True)
+    assert body["attributes"]["pkce.code.challenge.method"] == "S256"
+    grants = ("implicitFlowEnabled", "directAccessGrantsEnabled")
+    assert not any(body[one] for one in (*grants, "serviceAccountsEnabled"))
+    assert terminal.default_scopes == cc.NATIVE_DEFAULT_SCOPES
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R030.4.1")
@@ -301,7 +314,8 @@ def test_hosted_client_has_vendor_redirect_and_no_loopback() -> None:
     vendor = "https://vendor.example.test/oauth/callback"
     # Empty by default: no hosted client is written.
     assert [c.client_id for c in cc.build_contract(CONFIG).clients] == [
-        "arbora-native-mcp"
+        "arbora-native-mcp",
+        "arbora-terminal",
     ]
     config = cc.ContractConfig.from_mapping(
         {

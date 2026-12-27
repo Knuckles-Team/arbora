@@ -282,6 +282,7 @@ You start an agent, go on with your chat, and save your own settings and your ow
 What arbora declares:
 
 - A public client (default id `arbora-native-mcp`) that allows the authorization-code flow only and requires PKCE `S256`. It has no secret, no implicit flow, no password grant and no service account.
+- A public client `arbora-terminal` of the same kind for the terminal program, with the callback `http://127.0.0.1:33421/callback`. A person writes the messages there, so it counts as named in `AUTH_PERSON_CLIENTS`. With a provider where you create the clients yourself, create it with these settings and name it in `AUTH_PERSON_CLIENTS`.
 - Loopback redirect URIs for the native clients: by default `http://localhost:33418/callback` and `http://127.0.0.1:19876/mcp/oauth/callback`.
 - The default client scopes `mcp-fleet`, `roles`, `agent-services`, `offline_access`, `profile` and `email`. `offline_access` makes the refresh token an offline token, so a long session does not need a new login.
 - The client scopes `mcp-fleet` and `agent-services`. `agent-services` carries an audience mapper for the configured audience, so issued tokens carry the audience that arbora verifies. `mcp-fleet` is shared with other clients, so arbora only makes sure it exists.
