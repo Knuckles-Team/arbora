@@ -59,6 +59,11 @@ INTERRUPTED = "RUN_INTERRUPTED"
 #: The agent of a step was interrupted, or its end is not on the record.
 RESULT_NOT_KNOWN = "RESULT_NOT_KNOWN"
 _NOT_FOUND = "RUN_NOT_FOUND"
+#: The engine's answers to a record that comes from a worker without the live lease, or
+#: from the second of two that write.
+_NOT_THE_HOLDER = frozenset(
+    {"CHECKPOINT_FENCE_STALE", "CONFLICT", "LEASE_HELD_BY_ANOTHER"}
+)
 _PROTECTED = "RUN_RECORD_PROTECTED"
 
 
@@ -238,9 +243,12 @@ class RunWorker:
         tenant: str,
         submitter: str,
         standing: Callable[[], str | None],
+        records: Any = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._door = door
+        #: The engine under the process identity, for the checkpoint and the plan.
+        self._records = records
         self.work_item_graph = graph
         self._submitter = {"principal": submitter, "tenant": tenant}
         self._standing = standing
@@ -325,6 +333,30 @@ class RunWorker:
             raise RunWorkerRefused(_PROTECTED)
         return self._door.cas_metadata(**fields)
 
+    async def record(
+        self, send: Callable[..., Awaitable[Any]], request: Mapping[str, Any]
+    ) -> Any:
+        """Write the checkpoint or the plan of the run as the holder of its lease.
+
+        Only the worker with the live lease writes them. When the engine knows another
+        one, this worker ends here and causes no later effect.
+        """
+        self._require_claim(request, item=self._item)
+        self._require_lease()
+        try:
+            return await send(
+                self._records,
+                {"request": dict(request)},
+                self.work_item_graph,
+                idempotency_key=request["idempotency_key"],
+            )
+        except Exception as failed:
+            if getattr(failed, "code", None) not in _NOT_THE_HOLDER:
+                raise
+            self.lose()
+            self.refused = self.refused or TAKEN_OVER
+            raise RunWorkerRefused(self.refused) from failed
+
     def commit_result(
         self,
         *,
@@ -404,10 +436,8 @@ class RunWorker:
         A worker that was refused once stays refused, so a run that catches the refusal
         causes no later effect.
         """
-        if self.refused is None and (
-            self._fence is None or self._clock() >= self._until
-        ):
-            self._refuse(TAKEN_OVER)
+        if self.refused is None:
+            self._require_lease()
         self._require_right()
         self.worked = True
 
@@ -423,6 +453,10 @@ class RunWorker:
         self.refused = self.refused or reason
         raise RunWorkerRefused(self.refused)
 
+    def _require_lease(self) -> None:
+        if self._fence is None or self._clock() >= self._until:
+            self._refuse(TAKEN_OVER)
+
     def _require_right(self) -> None:
         reason = self.refused or self._standing()
         if reason is not None:
@@ -434,11 +468,12 @@ class RunWorker:
         if reason not in (None, DELEGATION_ENDED):
             self._refuse(reason)
 
-    def _require_claim(self, fields: Mapping[str, Any]) -> None:
+    def _require_claim(self, fields: Mapping[str, Any], *, item: str = "") -> None:
+        """Refuse other names than the claim's; a plan names its run and no ``item``."""
         same = (
             self._fence is not None
             and fields.get("tenant") == self._submitter["tenant"]
-            and fields.get("work_item_id") == self._item
+            and fields.get("work_item_id", item) == self._item
             and _fence_of(fields, "worker_id") == self._fence
         )
         if not same:

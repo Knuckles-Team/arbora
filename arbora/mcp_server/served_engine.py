@@ -535,8 +535,10 @@ class _TaskWorkItemEngine:
         if not self._needs_worker(session, submitter != principal):
             return None
         graph = self._engine.work_item_graph
+        process = self._engine.process_read_client(graph)
         return RunWorker(
-            _BlockingWorkItems(self._engine.process_read_client(graph).work_items),
+            _BlockingWorkItems(process.work_items),
+            records=process,
             graph=graph,
             tenant=tenant,
             submitter=submitter,

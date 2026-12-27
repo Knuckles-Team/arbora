@@ -99,6 +99,15 @@ async def admit(host: Any, caller: Any, op_id: str) -> Any:
     return op
 
 
+async def _sent_by_the_holder(
+    owner: Any, send: Any, client: Any, payload: dict[str, Any]
+) -> Any:
+    """Send the plan as the worker that holds the run, or as the process's own run."""
+    if owner.worker is not None:
+        return await owner.worker.record(send, payload)
+    return await send(client, {"request": payload}, owner.owner_graph)
+
+
 async def _publish(
     host: Any, caller: Any, owner: Any, plan: Any, proposal: Any, eg: Any
 ) -> Any:
@@ -149,8 +158,8 @@ async def _publish(
             existing, owner.run_id, snapshot["task_plan"]
         )
         receipt = eg.decode_publish_current_plan(
-            await eg.send_publish_current_plan(
-                context.client, {"request": payload}, graph
+            await _sent_by_the_holder(
+                owner, eg.send_publish_current_plan, context.client, payload
             )
         )
         await admit(host, caller, publish)

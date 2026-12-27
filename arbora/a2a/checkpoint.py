@@ -23,6 +23,8 @@ from arbora.core.call_texts import beside_the_loop
 from arbora.semantic_provisioning import CONTROL_GRAPH
 from arbora.work_items import BEGINS_ANEW
 
+from .run_worker import RunWorkerRefused
+
 logger = logging.getLogger(__name__)
 
 
@@ -136,13 +138,30 @@ class EngineHostCheckpoint:
             return None
         return _hidden_again(content)
 
-    async def save(self, content: str) -> None:
-        """Save ``content`` as the next revision; a concurrent writer conflicts."""
+    async def _written(self, request: dict[str, Any]) -> Any:
+        """The engine's receipt of ``request``, sent by who holds the run."""
         from medulla.generated.coordination import (
             decode_publish_run_checkpoint,
             send_publish_run_checkpoint,
         )
 
+        worker, key = self._owner.worker, request["idempotency_key"]
+        try:
+            if worker is None:
+                answer = await send_publish_run_checkpoint(
+                    self._client, {"request": request}, self._graph, idempotency_key=key
+                )
+            else:
+                answer = await worker.record(send_publish_run_checkpoint, request)
+            return decode_publish_run_checkpoint(answer)
+        except RunWorkerRefused:
+            raise
+        except Exception:
+            logger.warning("save failed", exc_info=True)
+            raise CheckpointUnavailable("checkpoint save failed") from None
+
+    async def save(self, content: str) -> None:
+        """Save ``content`` as the next revision; a concurrent writer conflicts."""
         if not self._known:
             await self.restore()
         owner = self._owner
@@ -173,14 +192,7 @@ class EngineHostCheckpoint:
             "work_item_id": owner.work_item_id,
             **self._fence,
         }
-        try:
-            answer = await send_publish_run_checkpoint(
-                self._client, {"request": request}, self._graph, idempotency_key=key
-            )
-            receipt = decode_publish_run_checkpoint(answer)
-        except Exception:
-            logger.warning("save failed", exc_info=True)
-            raise CheckpointUnavailable("checkpoint save failed") from None
+        receipt = await self._written(request)
         self._revision = receipt.revision
 
 

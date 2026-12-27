@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
@@ -15,6 +16,7 @@ from arbora.a2a.checkpoint import (
     EngineHostCheckpoint,
     checkpoint_store,
 )
+from arbora.a2a.run_worker import RunWorkerRefused
 from arbora.agent_runs import NativeRunContext
 from arbora.core.call_secrets import MASK, call_secrets, hidden
 from tests.test_native_run_scope import scope
@@ -295,3 +297,24 @@ def test_the_places_of_the_test_fit() -> None:
             assert hidden("copper lantern") == MASK
 
     asyncio.run(run())
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2")
+def test_the_checkpoint_of_a_person_goes_out_by_the_worker_that_holds_the_run() -> None:
+    mine, process = Engine(), Engine()
+    lost = False
+
+    async def record(send: Any, request: Any) -> Any:
+        if lost:
+            raise RunWorkerRefused("RUN_TAKEN_OVER")
+        return await send(process, {"request": request}, "control")
+
+    held = replace(owner(), worker=SimpleNamespace(record=record))
+    port = EngineHostCheckpoint(mine, held)
+    asyncio.run(port.save('{"step":1}'))
+    assert [method for method, _ in process.sent] == ["PublishRunCheckpoint"]
+    # The person reads the own run, and writes nothing.
+    assert [method for method, _ in mine.sent] == ["GetRunCheckpoint"]
+    lost = True
+    with pytest.raises(RunWorkerRefused, match="RUN_TAKEN_OVER"):
+        asyncio.run(port.save('{"step":2}'))

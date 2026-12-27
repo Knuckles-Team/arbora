@@ -219,6 +219,7 @@ async def test_native_plan_publication_caps_expiry_at_claim_lease(chain, monkeyp
         run_id="run",
         claim={**CLAIM, "lease_expires_at_ms": 1_200},
         owner_graph="owner-graph",
+        worker=None,
     )
     monkeypatch.setattr(task_plan_runtime.time, "time", lambda: 1.0)
 
@@ -226,6 +227,22 @@ async def test_native_plan_publication_caps_expiry_at_claim_lease(chain, monkeyp
 
     assert state["published"][0]["snapshot"]["observed_at_ms"] == 1_000
     assert state["published"][0]["snapshot"]["expires_at_ms"] == 1_200
+
+
+@pytest.mark.asyncio
+async def test_the_worker_that_holds_a_run_of_a_person_sends_the_admitted_plan():
+    recorded = []
+
+    async def record(send, request):
+        recorded.append((send, request))
+        return "receipt"
+
+    owner = SimpleNamespace(worker=SimpleNamespace(record=record))
+    send, payload = AsyncMock(), {"idempotency_key": "one"}
+    sent = task_plan_runtime._sent_by_the_holder(owner, send, object(), payload)
+    assert await sent == "receipt"
+    assert recorded == [(send, payload)]
+    send.assert_not_awaited()
 
 
 @pytest.mark.asyncio

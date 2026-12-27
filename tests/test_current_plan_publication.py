@@ -16,6 +16,7 @@ from meristem import host_ports
 from meristem.host_ports import PlanItem, PlanState
 
 from arbora import current_plan_publication as publication
+from arbora.a2a.run_worker import HeldClaim
 from arbora.semantic_provisioning import CONTROL_GRAPH
 
 REAL_ADMIT = publication._admit
@@ -669,3 +670,29 @@ async def test_served_client_view_binds_real_transport_not_view(
         [] if wrong_transport else ["GetCurrentPlan", "PublishCurrentPlan"]
     )
     assert len(contexts) == (0 if anonymous_mode or wrong_transport else 2)
+
+
+@pytest.mark.asyncio
+async def test_the_worker_that_holds_a_run_of_a_person_sends_its_plan(
+    transport: Any,
+) -> None:
+    session, recorded = Session(), []
+
+    async def record(_send: Any, request: Any) -> Any:
+        recorded.append(request)
+        return {"request": request}
+
+    held = HeldClaim(claim(), SimpleNamespace(record=record))  # type: ignore[arg-type]
+    with publication.bind_admitted_claim(
+        engine(),
+        hosted_invocation=object(),
+        session=session,
+        run_id="run",
+        work_item_id="work-item:one",
+        claim=held,
+    ):
+        request = SimpleNamespace(run_id="run", metadata={"session": session})
+        async with scaffold_scope(request, PlanState()):
+            pass
+    assert [sent["fencing_token"] for sent in recorded] == [7]
+    assert transport == []

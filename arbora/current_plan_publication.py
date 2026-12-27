@@ -76,6 +76,19 @@ class _Binding:
             self.first_revision = revision
         return self.revision_offset
 
+    async def _send(self, send: Any, request: dict[str, Any]) -> Any:
+        """Send the plan as the holder of the run's lease, or as the process's own run."""
+        client = self.engine.graph_compute.for_graph(self.owner_graph).async_client
+        with _session_client_scope(client, self.session):
+            if self.worker is not None:
+                return await self.worker.record(send, request)
+            return await send(
+                client,
+                {"request": request},
+                self.owner_graph,
+                idempotency_key=request["idempotency_key"],
+            )
+
     async def _publish(self, revision: int, items: tuple[Any, ...]) -> None:
         self.require_active()
         first = self._native_first(revision)
@@ -124,16 +137,11 @@ class _Binding:
             send_publish_current_plan,
         )
 
-        client = self.engine.graph_compute.for_graph(self.owner_graph).async_client
         await _admit(self, "eg.coordination.PublishCurrentPlan")
         self.require_active()
-        with _session_client_scope(client, self.session):
-            response = await send_publish_current_plan(
-                client,
-                {"request": json.loads(json.dumps(self.payload))},
-                self.owner_graph,
-                idempotency_key=self.payload["idempotency_key"],
-            )
+        response = await self._send(
+            send_publish_current_plan, json.loads(json.dumps(self.payload))
+        )
         await _admit(self, "eg.coordination.PublishCurrentPlan")
         self.require_active()
         receipt = decode_publish_current_plan(response)

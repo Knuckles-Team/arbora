@@ -355,3 +355,81 @@ async def test_a_run_whose_renewals_fail_stops_before_its_lease_ends() -> None:
 
 def test_the_lease_is_renewed_before_half_of_it_is_gone() -> None:
     assert run_worker._RENEW_PART == 3
+
+
+class Coded(RuntimeError):
+    code = ""
+
+
+def written(claim: Any, **other: Any) -> dict[str, Any]:
+    """A checkpoint or a plan under ``claim``; a plan names no item."""
+    fence = {name: claim[name] for name in ("lease_epoch", "fencing_token")}
+    mine = {"tenant": TENANT, "worker_id": claim["lease_holder_ref"], **fence}
+    return {**mine, "idempotency_key": "one", **other}
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2")
+def test_only_the_holder_of_the_live_lease_writes_the_record_of_a_run() -> None:
+    engine, process = Engine(), object()
+    at = RunWorker(
+        engine,
+        graph="__control__",
+        tenant=TENANT,
+        submitter="bea",
+        standing=lambda: None,
+        records=process,
+        clock=lambda: engine.now,
+    )
+    sent: list[Any] = []
+
+    async def send(client: Any, params: Any, graph: str, **key: Any) -> str:
+        sent.append((client, params["request"], graph, key))
+        return "kept"
+
+    claim = claimed(at)
+    request = written(claim)
+    assert asyncio.run(at.record(send, request)) == "kept"
+    assert sent == [(process, request, "__control__", {"idempotency_key": "one"})]
+    for foreign in (
+        written(claim, tenant="other"),
+        written(claim, work_item_id="other"),
+        written(claim, fencing_token=99),
+    ):
+        with pytest.raises(RunWorkerRefused, match="RUN_NOT_FOUND"):
+            asyncio.run(at.record(send, foreign))
+    engine.now = 31
+    with pytest.raises(RunWorkerRefused, match="RUN_TAKEN_OVER"):
+        asyncio.run(at.record(send, request))
+    assert len(sent) == 1
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2")
+@pytest.mark.parametrize(
+    ("code", "over"),
+    [
+        ("LEASE_HELD_BY_ANOTHER", True),
+        ("CHECKPOINT_FENCE_STALE", True),
+        ("CONFLICT", True),
+        ("UNAVAILABLE", False),
+    ],
+)
+def test_a_worker_whose_record_the_engine_refuses_causes_no_later_effect(
+    code: str, over: bool
+) -> None:
+    engine = Engine()
+    at = worker(engine)
+    request = written(claimed(at))
+
+    failed = Coded(code)
+    failed.code = code
+
+    async def send(*_args: Any, **_key: Any) -> None:
+        raise failed
+
+    with pytest.raises(RunWorkerRefused if over else Coded):
+        asyncio.run(at.record(send, request))
+    if over:
+        with pytest.raises(RunWorkerRefused, match="RUN_TAKEN_OVER"):
+            at.require_effect()
+    else:
+        at.require_effect()
