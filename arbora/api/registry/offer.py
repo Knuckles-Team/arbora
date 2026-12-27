@@ -49,6 +49,7 @@ HOST_ONLY: frozenset[str] = frozenset(
     {
         "agents.certify",
         "decisions.evaluations.read",
+        "deploy.ontology.import",
         "eg.cluster.ListRegisteredServers",
         "eg.cluster.PlanMatViewGet",
         "eg.messaging.AwaitWatermark",

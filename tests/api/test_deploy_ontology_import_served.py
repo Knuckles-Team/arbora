@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from arbora.security.actor_context import ActorType
 from tests.api._loopback_engine import loopback  # noqa: F401
 from tests.test_served_operation_api import served  # noqa: F401
 
@@ -34,7 +35,7 @@ def _source(origin: dict[str, Any], sha: str) -> dict[str, Any]:
         "ontology_sha256": sha,
         "origin": origin,
         "shapes_bytes": 0,
-        "source_id": IRI,
+        "source_id": f"ontology:{origin['connector']}/{IRI}",
     }
 
 
@@ -76,6 +77,8 @@ def _serve(loop: Any, schema: Schema) -> None:
 
 
 def _run(loop: Any, schema: Schema, key: str) -> Any:
+    """The import as arbora itself, the only one that may ask for it."""
+    loop.caller_type, loop.own_process = ActorType.AUTOMATED_SERVICE, True
     _serve(loop, schema)
     return loop.call("deploy.ontology.import", _params(), key)
 
@@ -98,13 +101,13 @@ def test_import_reads_back_the_served_digest(loopback: Any) -> None:  # noqa: F8
 
 @pytest.mark.spec("ARBORA-DEPLOY-R009.3")
 def test_drift_and_duplicate_refuse(loopback: Any) -> None:  # noqa: F811
-    mine = {"origin": "pack", "connector": "arbora", "record_id": "r"}
+    mine = {"origin": "ontology", "connector": "arbora", "ontology_iri": IRI}
     drifted = Schema([_source(mine, "sha256:" + "e" * 64)])
     refused = _run(loopback, drifted, "drift-1")
     assert refused.json()["error"]["code"] == "ONTOLOGY_DRIFT", refused.text
     assert drifted.commits == []
 
-    other = {"origin": "pack", "connector": "someone-else", "record_id": "r"}
+    other = {"origin": "ontology", "connector": "someone-else", "ontology_iri": IRI}
     duplicate = Schema([_source(other, DIGEST)])
     _serve(loopback, duplicate)
     refused = loopback.call("deploy.ontology.import", _params(), "dup-1")

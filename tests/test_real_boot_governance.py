@@ -9,6 +9,7 @@ approval is complete.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import uuid
 from collections.abc import Iterator
@@ -40,6 +41,7 @@ PERSON_ROLES = (
     *ROLES, "operator", "approvals:decide", "approvals:read", "kg:write", "kv:write",
     "registry:read",
 )  # fmt: skip
+IMPORTS = ("administrator", "fleet:control", "owl:read", "security:admin")
 RULE: dict[str, Any] = {
     "action_kind": "approvals.rules.remove",
     "required_role": "operator",
@@ -105,6 +107,9 @@ def doors() -> Iterator[dict[str, Any]]:
                 ),
             ),
             "agent": Door(stack, assistant),
+            "administrator": Door(
+                stack, lambda: issuer.token(OWNER, roles=(*PERSON_ROLES, *IMPORTS))
+            ),
             "worker": Door(
                 stack,
                 lambda: issuer.token(
@@ -320,3 +325,18 @@ def test_a_stored_rule_holds_an_engine_method_also_inside_another_one(
     assert [one.get("details") for one in held] == [told, told], json.dumps(held)
     directly = answer("eg.graph.CreateNodeIfAbsent", node)
     assert directly["code"] in ("CONFIRMATION_REQUIRED", "APPROVAL_REQUIRED"), directly
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R009.3", "ARBORA-OPS-R931.3")
+def test_no_person_is_led_through_a_plan_to_import_an_ontology(
+    doors: dict[str, Any],
+) -> None:
+    """The engine asks for its administration right, which no signed-in person has."""
+    text = "<urn:shop> a <http://www.w3.org/2002/07/owl#Ontology> .\n"
+    digest = f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
+    wish = {"connector": "shop", "ontology_iri": "urn:shop", "version": "1.0.0"}
+    wish |= {"ontology_ttl": text, "sha256": digest}
+    key = {"Idempotency-Key": uuid.uuid4().hex}
+    who = doors["administrator"]
+    refused = carried_out(who, "deploy.ontology.import", wish, **key)
+    assert refused.json()["error"]["code"] == "PRINCIPAL_NOT_ALLOWED", refused.text

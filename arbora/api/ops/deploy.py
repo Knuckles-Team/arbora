@@ -319,7 +319,11 @@ def _sha256(text: str) -> str:
 async def _existing_ontology(
     context: Any, params: Mapping[str, Any]
 ) -> tuple[Mapping[str, Any], Mapping[str, Any] | None]:
-    """The served source listing and the source already serving this ontology."""
+    """The served source listing and the source already serving this ontology.
+
+    The engine keys such a source by its connector too, so only its origin tells that
+    another connector serves the same ontology.
+    """
     from arbora.api.invoke.pipeline import OperationRefused
 
     listing = await engine_send(context, "GraphSchemaList", {})
@@ -327,13 +331,15 @@ async def _existing_ontology(
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "the engine returned a malformed listing"}
         )
-    for source in listing.get("dynamic_sources") or []:
-        if (
-            isinstance(source, Mapping)
-            and source.get("source_id") == params["ontology_iri"]
-        ):
-            return listing, source
-    return listing, None
+    sources = listing.get("dynamic_sources") or []
+    serving = (one for one in sources if _serves(one, params["ontology_iri"]))
+    return listing, next(serving, None)
+
+
+def _serves(source: Any, iri: str) -> bool:
+    """Whether a source of the engine is the imported ontology ``iri``."""
+    origin = source.get("origin") if isinstance(source, Mapping) else None
+    return isinstance(origin, Mapping) and origin.get("ontology_iri") == iri
 
 
 async def handle_ontology_import(
@@ -357,11 +363,7 @@ async def handle_ontology_import(
         )
     _, existing = await _existing_ontology(context, params)
     if existing is not None:
-        origin = existing.get("origin") or {}
-        if (
-            origin.get("origin") != "pack"
-            or origin.get("connector") != params["connector"]
-        ):
+        if existing["origin"].get("connector") != params["connector"]:
             raise OperationRefused(
                 "ONTOLOGY_DUPLICATE", {"ontology_iri": params["ontology_iri"]}
             )

@@ -85,6 +85,8 @@ class Loopback:
         self.process_scopes: list[tuple[str, str]] = []
         #: What the verified caller is; a service holds rights that no person does.
         self.caller_type = ActorType.HUMAN
+        #: Whether the caller is arbora itself, by the login that it holds.
+        self.own_process = False
 
     @property
     def invocation(self) -> Any:
@@ -115,6 +117,7 @@ class Loopback:
                 "fixture-verified": replace(
                     one,
                     actor_type=self.caller_type,
+                    own_process=self.own_process,
                     roles=(*one.roles, "fleet:control", *scopes),
                 )
             },

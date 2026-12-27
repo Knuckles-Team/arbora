@@ -8,6 +8,7 @@ tool is called: by the person, and by a run that the person started.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import sys
@@ -475,3 +476,40 @@ def test_a_run_keeps_its_own_notes_and_reports_without_a_question(
     flag = {"target": "topic:demo", "kind": "missing", "observation": "it failed"}
     said = _run(local, {"tool": "knowledge_flag", "with": flag})
     assert '"state": "completed"' in said, f"{said}\n{local.logs()}"
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R009.3", "ARBORA-OPS-R931.3")
+def test_the_local_person_imports_an_ontology_and_the_engine_serves_it(
+    local: _Local,
+) -> None:
+    iri = "https://example.org/shop"
+    text = (
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+        f"<{iri}> a owl:Ontology . <{iri}#Item> a owl:Class .\n"
+    )
+    digest = f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
+    wish = {"connector": "shop", "ontology_iri": iri, "version": "1.0.0"}
+    wish |= {"ontology_ttl": text, "sha256": digest}
+    done = local.confirmed("deploy.ontology.import", wish)
+    assert done["ok"] is True, f"{done}\n{local.logs()}"
+    assert done["result"]["sha256"] == digest
+    listed = local.ask("ontology.schema.list", {})["result"]["dynamic_sources"]
+    origins = [source["origin"] for source in listed]
+    assert iri in [origin.get("ontology_iri") for origin in origins], origins
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R009.3")
+def test_an_imported_ontology_is_neither_changed_nor_taken_over(local: _Local) -> None:
+    iri = "https://example.org/stock"
+
+    def code(connector: str, name: str) -> str | None:
+        text = f"<{iri}#{name}> a <http://www.w3.org/2002/07/owl#Class> .\n"
+        digest = f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
+        wish = {"connector": connector, "ontology_iri": iri, "version": "1.0.0"}
+        wish |= {"ontology_ttl": text, "sha256": digest}
+        done = local.confirmed("deploy.ontology.import", wish)
+        return (done.get("error") or {}).get("code")
+
+    assert code("stock", "Item") is None, local.logs()
+    assert code("stock", "Shelf") == "ONTOLOGY_DRIFT", local.logs()
+    assert code("other", "Item") == "ONTOLOGY_DUPLICATE", local.logs()
