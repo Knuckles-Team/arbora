@@ -27,6 +27,7 @@ from arbora.fleet.child_machines import ChildState
 from arbora.fleet.child_resilience import ChildRuntime
 from arbora.fleet.client_toolsets import build_url_toolset, open_tool_client
 from arbora.fleet.configured_fleet import ConfiguredView
+from arbora.fleet.operator_file import Writer
 from arbora.fleet.reachable_address import (
     ADDRESS_NOT_ALLOWED,
     ALLOW_HOST,
@@ -302,6 +303,7 @@ def started(
     source = settings.mcp_config_path()
     mux = multiplexer_from_fixture(source, mcp_http_allowed_private_hosts=[])
     view = fleet_start.install_configured_fleet(mux)
+    view.writer = Writer.OPERATOR
     view.replace(())  # the engine answered, and holds no record
     mux.install_registered()
     yield mux
@@ -380,6 +382,7 @@ async def test_a_mistyped_address_ends_the_start_of_no_other_server(
     declare({"good": good, "notes": {"url": unusable}})
     mux = multiplexer_from_fixture(path, mcp_http_allowed_private_hosts=["127.0.0.1"])
     view = fleet_start.install_configured_fleet(mux)
+    view.writer = Writer.OPERATOR
     view.replace(())
     mux.install_registered()
     asked: list[str] = []

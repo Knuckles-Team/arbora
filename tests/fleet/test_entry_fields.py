@@ -57,6 +57,12 @@ def _no_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     install_registry_view(None)
 
 
+def _record(engine: FakeEngine) -> dict[str, Any]:
+    """The one server record, beside the mark of the first start."""
+    [found] = (node for node in engine.nodes.values() if "body_json" in node)
+    return found
+
+
 def _start(path: Path, engine: Any = None, **entries: Any) -> ConfiguredView:
     """What a start of arbora makes of a fleet file."""
     file = _file(path, **entries)
@@ -171,7 +177,7 @@ def test_a_record_does_not_run_without_the_fields_of_its_lost_entry(
     registry.set_desired("notes", "disabled", actor="person:admin")
     registry.set_desired("notes", "enabled", actor="person:admin")
     registry.remember_settings()
-    body = json.loads(next(iter(engine.nodes.values()))["body_json"])
+    body = json.loads(_record(engine)["body_json"])
     assert body["settings"] == ["disabledTools"], "names, and no value"
     lost = _start(tmp_path)
     _registry(engine, lost).load()
@@ -184,7 +190,7 @@ def test_a_field_that_the_file_names_later_is_recorded_too(tmp_path: Path) -> No
     registry.set_desired("notes", "disabled", actor="person:admin")
     registry.set_desired("notes", "enabled", actor="person:admin")
     _start(tmp_path, engine, notes={**INSIDE, "disabledTools": ["write"]})
-    body = json.loads(next(iter(engine.nodes.values()))["body_json"])
+    body = json.loads(_record(engine)["body_json"])
     assert body["settings"] == ["disabledTools"]
 
 

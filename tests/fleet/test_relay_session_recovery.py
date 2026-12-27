@@ -10,7 +10,6 @@ re-establish the session and succeed, without an arbora restart.
 from __future__ import annotations
 
 import asyncio
-import socket
 import subprocess
 import sys
 import time
@@ -24,7 +23,10 @@ from tests.fleet.catalog_fixture import multiplexer_from_fixture
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R040.2")
 
 _CHILD = """
+import socket
 import sys
+
+import uvicorn
 from fastmcp import FastMCP
 
 generation = sys.argv[2]
@@ -52,31 +54,27 @@ def triage() -> str:
     return "triage from generation " + generation
 
 
-mcp.run(transport="http", host="127.0.0.1", port=int(sys.argv[1]), path="/mcp",
-        show_banner=False, log_level="error")
+# The child takes its port itself and says which, so nobody else can answer there.
+taken = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+print(taken.getsockname()[1], flush=True)
+app = mcp.http_app(path="/mcp")
+uvicorn.Server(uvicorn.Config(app, log_level="error")).run(sockets=[taken])
 """
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-def _start(port: int, generation: str) -> subprocess.Popen:
+def _start(port: int, generation: str) -> tuple[subprocess.Popen, int]:
+    """A child that serves; port 0 lets it take a free one."""
     process = subprocess.Popen(  # noqa: S603 - fixed argv, this interpreter
         [sys.executable, "-c", _CHILD, str(port), generation],
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
+        text=True,
     )
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        with socket.socket() as sock:
-            if sock.connect_ex(("127.0.0.1", port)) == 0:
-                return process
-        time.sleep(0.1)
-    process.kill()
-    raise RuntimeError("child did not start")
+    assert process.stdout is not None
+    said = process.stdout.readline()
+    if not said:
+        raise RuntimeError("child did not start")
+    return process, int(said)
 
 
 def _stop(process: subprocess.Popen) -> None:
@@ -86,8 +84,8 @@ def _stop(process: subprocess.Popen) -> None:
 
 @pytest.fixture
 def child_port():
-    port = _free_port()
-    processes: list[subprocess.Popen] = [_start(port, "1")]
+    process, port = _start(0, "1")
+    processes: list[subprocess.Popen] = [process]
     yield port, processes
     for process in processes:
         if process.poll() is None:
@@ -144,7 +142,8 @@ async def test_relay_reads_reestablish_the_session_after_a_real_child_restart(
         before = runtime.generation
 
         _stop(processes[0])
-        processes.append(await asyncio.to_thread(_start, port, "2"))
+        again, _ = await asyncio.to_thread(_start, port, "2")
+        processes.append(again)
 
         assert await _read(mux) == "generation 2"
         assert runtime.generation == before + 1

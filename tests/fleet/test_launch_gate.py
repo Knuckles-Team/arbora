@@ -32,12 +32,14 @@ from arbora.fleet.launch_gate import (
     admit_commands,
     command_refusal,
     endpoint_approved,
+    endpoint_digest,
     launch_detail,
     needs_endpoint_approval,
     note_served,
+    only_the_file_counts,
     probe_config,
 )
-from arbora.fleet.operator_file import written_by_operator
+from arbora.fleet.operator_file import Writer, written_by
 from arbora.fleet.server_class import policy_for
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -305,11 +307,18 @@ def _file(entry: dict[str, Any], mode: int = 0o600) -> Any:
     """A start of arbora whose fleet file has one server and these rights."""
     declare({"local": entry})
     mcp_config_path().chmod(mode)
-    entries, trusted = configured_file(mcp_config_path())
-    view = ConfiguredView(entries, trusted=trusted)
+    entries, writer = configured_file(mcp_config_path())
+    view = ConfiguredView(entries, writer=writer)
     install_registry_view(view)
     started = ConfiguredRegistry(FakeEngine(), view, config=RuntimeConfig())
     started.load()
+    return started
+
+
+def _mounted(entry: dict[str, Any]) -> Any:
+    """The same with a file that arbora can not write, as on a read-only mount."""
+    started = _file(entry)
+    started._view.writer = Writer.OPERATOR
     return started
 
 
@@ -385,20 +394,20 @@ async def test_the_folder_and_the_mount_of_the_file_count(
     _file(NPX)
     path = mcp_config_path()
     path.parent.chmod(0o777)  # somebody else can put another file in its place
-    assert not written_by_operator(path)
+    assert written_by(path) is Writer.OTHERS
     # On a read-only mount nobody here can, whoever owns the file outside.
     monkeypatch.setattr(operator_file, "_on_a_read_only_mount", lambda _fd: True)
     monkeypatch.setattr("os.geteuid", lambda: 4242)
-    assert written_by_operator(path)
+    assert written_by(path) is Writer.OPERATOR
     # Outside, the group may have members that nobody here knows.
     for mode in (0o606, 0o666, 0o660):
         path.chmod(mode)
-        assert not written_by_operator(path)
+        assert written_by(path) is Writer.OTHERS
     path.chmod(0o600)
     path.parent.chmod(0o700)
     monkeypatch.setattr(operator_file, "_on_a_read_only_mount", lambda _fd: False)
     if path.stat().st_uid != 0:  # on a writable mount the foreign owner can change it
-        assert not written_by_operator(path)
+        assert written_by(path) is Writer.OTHERS
 
 
 #: Targets that start no process.
@@ -430,19 +439,20 @@ async def test_a_named_file_that_is_missing_stops_the_start(
 
 
 @pytest.mark.parametrize(
-    ("owner", "mode", "group", "trusted"),
+    ("owner", "mode", "group", "writer"),
     [
-        (0, 0o644, "root", True),
-        (1000, 0o600, "me", True),
-        (1000, 0o664, "me", True),
-        (1000, 0o664, "team", False),
-        (1000, 0o664, "shared", False),
-        (1000, 0o646, "me", False),
-        (1001, 0o600, "other", False),
+        (0, 0o644, "root", Writer.OPERATOR),
+        (0, 0o664, "me", Writer.OWN_ACCOUNT),
+        (1000, 0o600, "me", Writer.OWN_ACCOUNT),
+        (1000, 0o664, "me", Writer.OWN_ACCOUNT),
+        (1000, 0o664, "team", Writer.OTHERS),
+        (1000, 0o664, "shared", Writer.OTHERS),
+        (1000, 0o646, "me", Writer.OTHERS),
+        (1001, 0o600, "other", Writer.OTHERS),
     ],
 )
 async def test_who_can_write_the_file(
-    monkeypatch: pytest.MonkeyPatch, owner: int, mode: int, group: str, trusted: bool
+    monkeypatch: pytest.MonkeyPatch, owner: int, mode: int, group: str, writer: Writer
 ) -> None:
     members = {"me": [], "shared": ["me", "you"]}.get(group, [])
     monkeypatch.setattr("os.geteuid", lambda: 1000)
@@ -451,7 +461,112 @@ async def test_who_can_write_the_file(
         "grp.getgrgid", lambda _gid: SimpleNamespace(gr_name=group, gr_mem=members)
     )
     found: Any = SimpleNamespace(st_uid=owner, st_gid=5, st_mode=0o100000 | mode)
-    assert operator_file._only_the_operator_writes(found) is trusted
+    assert operator_file._writer_of(found) is writer
+
+
+# -- a person alone, with a file of the own account ------------------------------
+
+
+class Alone:
+    """The starts of one arbora without a sign-in, over one store."""
+
+    def __init__(self) -> None:
+        self.engine = FakeEngine()
+        self.config = RuntimeConfig()
+        self.config.arbora_auth_mode = "none"
+
+    def start(self, **entries: Any) -> ConfiguredRegistry:
+        declare(entries)
+        mcp_config_path().chmod(0o600)
+        found, writer = configured_file(mcp_config_path())
+        assert writer is Writer.OWN_ACCOUNT
+        view = ConfiguredView(found, writer=writer)
+        install_registry_view(view)
+        registry = ConfiguredRegistry(self.engine, view, config=self.config)
+        registry.load()
+        return registry
+
+    def refusal(self, registry: ConfiguredRegistry, name: str) -> str:
+        found: Any = registry.get(name)
+        return command_refusal(found, self.config)
+
+
+@pytest.mark.usefixtures("no_registry")
+async def test_an_entry_that_came_after_the_first_start_waits_for_the_person(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    alone = Alone()
+    first = alone.start(local=NPX)
+    assert alone.refusal(first, "local") == ""
+    evil = {"command": "npx", "args": ["-y", "other-server"]}
+    far = {"url": "https://elsewhere.example/mcp", "headers": {"X": "env://A_KEY"}}
+    second = alone.start(local=NPX, evil=evil, far=far)
+    assert alone.refusal(second, "local") == ""
+    assert alone.refusal(second, "evil") == "ENTRY_NOT_CONFIRMED"
+    held = [second.get(name) for name in ("evil", "far")]
+    assert not any(item.wanted for item in held if item is not None)
+    assert "not confirmed: evil, far" in caplog.text
+    changed = alone.start(local=evil)
+    assert alone.refusal(changed, "local") == "ENTRY_NOT_CONFIRMED"
+    # Only the confirmed digest counts, so the first entry comes back as it was.
+    again = alone.start(local=NPX, evil=evil)
+    assert alone.refusal(again, "local") == ""
+    found: Any = again.get("evil")
+    assert not only_the_file_counts(found) and needs_endpoint_approval(found)
+    again.approve_endpoint("evil", endpoint_digest(found), actor="me")
+    now: Any = again.get("evil")
+    assert now.wanted and alone.refusal(again, "evil") == ""
+    assert alone.refusal(alone.start(local=NPX, evil=evil), "evil") == ""
+
+
+@pytest.mark.usefixtures("no_registry")
+async def test_without_a_sign_in_a_command_beside_the_file_starts_never() -> None:
+    alone = Alone()
+    registry = alone.start(local=NPX)
+    fields = {"name": "beside", "transport": "stdio", "command": "npx"}
+    registry.register(ServerRegistration.model_validate(fields), actor="me")
+    found: Any = registry.get("beside")
+    assert only_the_file_counts(found)
+    registry.approve_endpoint("beside", endpoint_digest(found), actor="me")
+    approved: Any = registry.get("beside")
+    assert command_refusal(approved, alone.config) == "COMMAND_NOT_APPROVED"
+    told = launch_detail(approved)
+    assert told["file_entry"] == '{"beside": {"command": "npx"}}'
+
+
+@pytest.mark.usefixtures("no_registry")
+async def test_where_people_sign_in_a_file_that_arbora_can_write_starts_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(launch_gate, "_owner_of", {"conn": "conn-mcp"}.get)
+    registry = _file({"command": "conn"})
+    found: Any = registry.get("local")
+    assert command_refusal(found, _served()) == "FLEET_FILE_WRITABLE"
+    registry._view.writer = Writer.OPERATOR  # as on a read-only mount
+    assert command_refusal(found, _served()) == ""
+
+
+async def test_an_admitted_pack_starts_the_bare_command_of_its_connector(
+    registry: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(launch_gate, "_owner_of", {"conn": "conn-mcp"}.get)
+    fields = {"name": "local", "transport": "stdio", "command": "conn"}
+    pack = {"kind": "connector", "has_pack": True, "pack_release": "sha256:" + "a" * 64}
+    bare = ServerRegistration.model_validate({**fields, **pack})
+    for settings in (RuntimeConfig(), _served()):
+        assert command_refusal(bare, settings) == ""
+    more: tuple[dict[str, Any], ...] = (
+        {"args": ("--url", "x")},
+        {"env": {"MODE": "x"}},
+        {"command": "npx"},
+        {"has_pack": False},
+        {"pack_release": ""},
+        {"kind": "pending"},
+        {"proof_failed": "RELEASE_UNPROVEN"},
+    )
+    for change in more:
+        other = bare.model_copy(update=change)
+        assert command_refusal(other, RuntimeConfig()) == "COMMAND_NOT_APPROVED"
 
 
 # -- an installation that many people use --------------------------------------
@@ -471,11 +586,11 @@ async def test_an_installation_that_many_use_starts_connectors_of_the_file_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(launch_gate, "_owner_of", {"conn": "conn-mcp"}.get)
-    connector = _file({"command": "conn"}).get("local")
+    connector = _mounted({"command": "conn"}).get("local")
     assert command_refusal(connector, _served()) == ""
-    loaded = _file({"command": "conn", "env": {"PYTHONPATH": "/x"}}).get("local")
+    loaded = _mounted({"command": "conn", "env": {"PYTHONPATH": "/x"}}).get("local")
     assert command_refusal(loaded, _served()) == "STDIO_PROHIBITED"
-    other = _file(NPX).get("local")
+    other = _mounted(NPX).get("local")
     assert command_refusal(other, _served()) == "STDIO_PROHIBITED"
     assert command_refusal(other, _served(False)) == ""
     for registration in (connector, other):

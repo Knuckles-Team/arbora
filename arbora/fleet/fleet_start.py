@@ -38,6 +38,7 @@ from arbora.fleet.first_answer_machine import AnswerEvent, AnswerState, FirstAns
 from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.listed_servers import warn_of_unregistered
 from arbora.fleet.listener_key import key_refused, take_replaced_key
+from arbora.fleet.operator_file import Writer
 from arbora.fleet.reachable_address import ALLOW_HOST, server_refusal
 from arbora.fleet.release_proof import (
     EVIDENCE,
@@ -536,12 +537,12 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     fault, refused = "", {}
     hosts = multiplexer.fleet.config.mcp_http_allowed_private_hosts
     try:
-        configured, trusted = configured_file(path, hosts)
+        configured, writer = configured_file(path, hosts)
         refused = refused_entries(path, hosts)
     except (OSError, ValueError) as exc:
         logger.error("the fleet file is not readable: %s", exc, exc_info=True)
-        configured, trusted, fault = {}, False, type(exc).__name__
-    view = ConfiguredView(configured, refused, trusted=trusted)
+        configured, writer, fault = {}, Writer.OTHERS, type(exc).__name__
+    view = ConfiguredView(configured, refused, writer=writer)
     if fault:
         view.faults["fleet_file"] = fault
     view.private_hosts = tuple(multiplexer.fleet.config.mcp_http_allowed_private_hosts)

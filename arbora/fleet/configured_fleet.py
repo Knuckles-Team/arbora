@@ -34,8 +34,13 @@ from arbora.fleet.entry_fields import (
     connection_of,
     entry_fault,
 )
+from arbora.fleet.launch_gate import (
+    FIRST_START_ACTOR,
+    endpoint_approved,
+    endpoint_digest,
+)
 from arbora.fleet.mcp_catalog import parse_mcp_servers
-from arbora.fleet.operator_file import read_operator_file
+from arbora.fleet.operator_file import Writer, read_operator_file
 from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
@@ -196,30 +201,30 @@ def configured_registrations(
 
 def configured_file(
     path: Path | None, private_hosts: Collection[str] = ()
-) -> tuple[dict[str, ServerRegistration], bool]:
-    """The registrations of the fleet file, and whether only the operator writes it.
+) -> tuple[dict[str, ServerRegistration], Writer]:
+    """The registrations of the fleet file, and who can write it.
 
     A file that others can write also decides no login: each of its servers is then an
     outside one and gets no declared header (ARBORA-FLEET-R101.33).
     """
     if path is None or not path.is_file():
-        return {}, False
-    content, trusted = read_operator_file(path)
+        return {}, Writer.OTHERS
+    content, writer = read_operator_file(path)
     read = (
         _registration(str(name), entry, private_hosts)
         for name, entry in parse_mcp_servers(content).items()
     )
     found = {item.name: item for item in read if item is not None}
-    if not trusted:
+    if not writer:
         found = {name: _without_login(item) for name, item in found.items()}
     _log_kept_back(found)
-    if found and not trusted:
+    if found and not writer:
         logger.error(
             "others than the operator can write %s, so its commands do not start and its "
             "remote servers get no login",
             path,
         )
-    return found, trusted
+    return found, writer
 
 
 def _without_login(item: ServerRegistration) -> ServerRegistration:
@@ -254,12 +259,12 @@ class ConfiguredView(ServerRegistryView):
         configured: Mapping[str, ServerRegistration],
         refused: Mapping[str, str] = MappingProxyType({}),
         *,
-        trusted: bool = False,
+        writer: Writer = Writer.OTHERS,
     ) -> None:
         super().__init__()
         self.configured = dict(configured)
-        #: Whether only the operator writes the file, so that a command in it may start.
-        self.trusted = trusted
+        #: Who can write the file; that decides what its entries may do.
+        self.writer = writer
         #: The servers that the fleet file names in a way that arbora does not take, and
         #: why. None of them is served, also not as an earlier start recorded it.
         self.refused_entries = dict(refused)
@@ -510,9 +515,22 @@ class ConfiguredView(ServerRegistryView):
         endpoint, reason = self._failed.get(item.name, ((), ""))
         return reason if item.endpoint_fields() == endpoint else ""
 
+    def awaits_a_person(self, item: ServerRegistration) -> bool:
+        """Whether an entry came into the file after the first start, unconfirmed.
+
+        An agent under the person's own account can write the file as this person can, so a
+        new or changed entry is not served before the person confirms it (R101.33).
+        """
+        alone = not getattr(self.settings, "serves_people", False)
+        own = self.writer is Writer.OWN_ACCOUNT and item.name in self.configured
+        return own and alone and not endpoint_approved(item)
+
+    def _is_held(self, item: ServerRegistration) -> bool:
+        return bool(self._reason(item)) or self.awaits_a_person(item)
+
     def _without_failed(self, item: ServerRegistration) -> ServerRegistration:
         self._set[item.name] = item.desired
-        off = item.wanted and bool(self._reason(item))
+        off = item.wanted and self._is_held(item)
         return item.model_copy(update={"desired": "disabled"}) if off else item
 
     def first_sight(
@@ -742,6 +760,11 @@ def _names_of(row: Mapping[str, Any]) -> list[str]:
 _WRITE_TRIES = 5
 
 
+#: Says that this store has seen a fleet file; entries that come later need a person.
+FIRST_START = "mcp:fleet-file:first-start"
+FIRST_START_LABEL = "FleetFileFirstStart"
+
+
 class ConfiguredRegistry(ServerRegistry):
     """The registry of record; a configured server gets a record with its first change."""
 
@@ -762,7 +785,44 @@ class ConfiguredRegistry(ServerRegistry):
                 "switched off, their records are unreadable: %s", ", ".join(unreadable)
             )
         self._view.replace(tuple(found), unreadable)
+        self._take_the_first_start()
         return self._view.snapshot()
+
+    def _take_the_first_start(self) -> None:
+        """Confirm what the fleet file names at the very first start, and name the rest.
+
+        The mark is written before the confirmations: a start that ends in between leaves
+        entries that wait for a person, and none that starts unseen.
+        """
+        waiting = [
+            item
+            for name in self._view.configured
+            if (item := self._view.get(name)) and self._view.awaits_a_person(item)
+        ]
+        if self._is_the_first_start():
+            waiting = [item for item in waiting if not self._confirmed_now(item)]
+        if waiting:
+            logger.warning(
+                "not served, new or changed in the fleet file and not confirmed: %s",
+                ", ".join(sorted(item.name for item in waiting)),
+            )
+
+    def _is_the_first_start(self) -> bool:
+        try:
+            return bool(self._engine.create_node(FIRST_START, FIRST_START_LABEL, {}))
+        except Exception:  # an entry without its confirmation is not served
+            logger.warning("the first start is not recorded", exc_info=True)
+            return False
+
+    def _confirmed_now(self, item: ServerRegistration) -> bool:
+        """One entry that can not be recorded holds up no other one."""
+        try:
+            digest = endpoint_digest(item)
+            self.approve_endpoint(item.name, digest, actor=FIRST_START_ACTOR)
+        except Exception:
+            logger.warning("%s is not confirmed", item.name, exc_info=True)
+            return False
+        return True
 
     def get(self, name: str) -> ServerRegistration | None:
         """The registration as the engine records it now; an unreadable record is off."""

@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from arbora.fleet.mcp_catalog import parse_mcp_servers
-from arbora.fleet.operator_file import written_by_operator
+from arbora.fleet.operator_file import written_by
 from arbora.security.service_addresses import bind_address_rule
 
 #: Where a declaration names the fields that its record had from the fleet file and that
@@ -95,7 +95,7 @@ def _servers(path: str, _changed_ns: int, _size: int) -> tuple[Mapping[str, Any]
 def _from_the_operator(path: Path, read: Any) -> Iterable[Any]:
     """Whoever else can write the file decides no address and no secret reference."""
     state = path.stat()
-    if not written_by_operator(path):
+    if not written_by(path):
         return ()
     return read(str(path), state.st_mtime_ns, state.st_size)
 

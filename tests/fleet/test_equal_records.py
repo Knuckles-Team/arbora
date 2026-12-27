@@ -16,6 +16,7 @@ from arbora.fleet.configured_fleet import (
     ConfiguredView,
     configured_registrations,
 )
+from arbora.fleet.operator_file import Writer
 from arbora.fleet.server_registry import (
     ServerRegistration,
     install_registry_view,
@@ -192,7 +193,7 @@ async def test_a_change_between_two_checks_of_one_open_approval_counts(
     async def approved(_plan: Any) -> Any:
         if change is not None:
             other = _registry(
-                engine, ConfiguredView(host.view.configured, trusted=True)
+                engine, ConfiguredView(host.view.configured, writer=Writer.OPERATOR)
             )
             other.load()
             change(other)
