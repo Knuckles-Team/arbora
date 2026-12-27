@@ -10,6 +10,7 @@ endpoint is approved.
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 import shutil
@@ -26,6 +27,7 @@ from scion_sdk.connector_identity import ConnectorIdentityError
 from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.fleet.operator_file import Writer
 
 if TYPE_CHECKING:
     from arbora.fleet.server_class import ConnectionPolicy
@@ -42,6 +44,7 @@ __all__ = [
     "launch_detail",
     "needs_endpoint_approval",
     "note_served",
+    "only_the_file_counts",
     "probe_config",
     "stdio_off",
     "unpinned_image",
@@ -51,6 +54,9 @@ STDIO_PROHIBITED = "STDIO_PROHIBITED"
 COMMAND_NOT_APPROVED = "COMMAND_NOT_APPROVED"
 RECORDS_NOT_PROTECTED = "RECORDS_NOT_PROTECTED"
 FLEET_FILE_WRITABLE = "FLEET_FILE_WRITABLE"
+ENTRY_NOT_CONFIRMED = "ENTRY_NOT_CONFIRMED"
+#: Who confirmed the entries that the fleet file had at the very first start.
+FIRST_START_ACTOR = "the first start"
 #: What an operator reads beside the code of a command that does not start.
 _HELP = MappingProxyType(
     {
@@ -60,9 +66,14 @@ _HELP = MappingProxyType(
         "stored approval proves nothing. Update the engine, or name the server in "
         "mcp_config.json.",
         FLEET_FILE_WRITABLE: "Others than the operator can write mcp_config.json, so its "
-        "commands do not start. Give the file and its folder to root or to the account "
-        "that runs arbora, take the write right from everybody else, and restart arbora.",
-        COMMAND_NOT_APPROVED: "An administrator must approve exactly this command first.",
+        "commands do not start. Where people sign in, arbora itself counts as one of "
+        "them: mount the file read-only, or give it and its folder to root without a "
+        "write right for anybody else. Then restart arbora.",
+        ENTRY_NOT_CONFIRMED: "This entry of mcp_config.json is new or changed. Look at it "
+        "and confirm it on arbora's page; until then it is not used.",
+        COMMAND_NOT_APPROVED: "An administrator must approve exactly this command first, "
+        "or an operator names it in mcp_config.json. Without a sign-in only the file "
+        "counts.",
     }
 )
 _NO_LOGIN_HELP = (
@@ -175,7 +186,17 @@ def needs_endpoint_approval(registration: ServerRegistration) -> bool:
     if endpoint_approved(registration):
         return False
     if registration.transport == "stdio":
-        return not _named_by_operator(registration)
+        return not _starts_unasked(registration, _settings())
+    return _awaits_a_person(registration) or _pending_needs_it(registration)
+
+
+def _starts_unasked(registration: ServerRegistration, settings: Any) -> bool:
+    """Whether the fleet file or an admitted pack is the approval of this command."""
+    named = _file_says(registration, settings) == ""
+    return named or _admitted_connector(registration)
+
+
+def _pending_needs_it(registration: ServerRegistration) -> bool:
     return registration.kind == "pending" and (
         registration.auth.kind != "none"
         or bool(_shared_keys(registration))
@@ -183,43 +204,77 @@ def needs_endpoint_approval(registration: ServerRegistration) -> bool:
     )
 
 
-def _leads_inside(registration: ServerRegistration) -> bool:
-    """Whether the server is reached only because a private host is named, here or for all."""
+def _settings() -> Any:
     from arbora.fleet.server_registry import registry_view
 
-    settings = getattr(registry_view(), "settings", None)
-    named = getattr(settings, "mcp_http_allowed_private_hosts", None) or ()
+    return getattr(registry_view(), "settings", None)
+
+
+def _leads_inside(registration: ServerRegistration) -> bool:
+    """Whether the server is reached only because a private host is named, here or for all."""
+    named = getattr(_settings(), "mcp_http_allowed_private_hosts", None) or ()
     host = (urlsplit(registration.url).hostname or "").lower()
     return bool(registration.allowed_private_hosts) or host in map(str.lower, named)
 
 
-def _operator_entries() -> tuple[Mapping[str, ServerRegistration], bool]:
-    """The entries of the fleet file, and whether only the operator writes it."""
+def _file_entries() -> tuple[Mapping[str, ServerRegistration], Writer]:
+    """The entries of the fleet file, and who can write it."""
     from arbora.core.settings import mcp_config_path
     from arbora.fleet.configured_fleet import ConfiguredView, configured_file
     from arbora.fleet.server_registry import registry_view
 
     view = registry_view()
     if isinstance(view, ConfiguredView):
-        return view.configured, view.trusted
+        return view.configured, view.writer
     try:
         return configured_file(mcp_config_path())
     except (OSError, ValueError):
-        return {}, False
+        return {}, Writer.OTHERS
 
 
-def _in_file(registration: ServerRegistration) -> tuple[bool, bool]:
-    """Whether the fleet file holds exactly this command, and whether that counts."""
-    entries, trusted = _operator_entries()
+def _file_says(registration: ServerRegistration, settings: Any) -> str | None:
+    """Why the entry of the fleet file starts nothing; ``""`` when it does.
+
+    ``None``: the file holds no entry with exactly this command.
+    """
+    entries, writer = _file_entries()
     entry = entries.get(registration.name)
-    same = entry is not None and (
-        entry.endpoint_fields() == registration.endpoint_fields()
+    if entry is None or entry.endpoint_fields() != registration.endpoint_fields():
+        return None
+    alone = not getattr(settings, "serves_people", False)
+    if writer is Writer.OPERATOR:
+        return ""
+    if writer is Writer.OTHERS or not alone:
+        return FLEET_FILE_WRITABLE
+    return ENTRY_NOT_CONFIRMED if _awaits_a_person(registration) else ""
+
+
+def _awaits_a_person(registration: ServerRegistration) -> bool:
+    """Whether this entry is newer than the first start and nobody confirmed it."""
+    from arbora.fleet.configured_fleet import ConfiguredView
+    from arbora.fleet.server_registry import registry_view
+
+    view = registry_view()
+    # Without a registry it is the command line, where the person is there.
+    return isinstance(view, ConfiguredView) and view.awaits_a_person(registration)
+
+
+def _admitted_connector(registration: ServerRegistration) -> bool:
+    """Whether this is a connector of ours with an admitted pack, and nothing else.
+
+    The admission of a pack says nothing about arguments, environment or keys, so a command
+    with one of these needs the fleet file or a person.
+    """
+    more = (
+        registration.args,
+        registration.env,
+        _shared_keys(registration),
+        registration.auth.kind != "none",
+        registration.proof_failed,
     )
-    return same, same and trusted
-
-
-def _named_by_operator(registration: ServerRegistration) -> bool:
-    return _in_file(registration)[1]
+    pack = registration.kind == "connector" and registration.has_pack
+    admitted = pack and bool(registration.pack_release) and _records_protected()
+    return admitted and not any(more) and _own_command(registration)
 
 
 def _own_command(registration: ServerRegistration) -> bool:
@@ -250,7 +305,13 @@ def _kept_out(registration: ServerRegistration, settings: Any) -> bool:
     undecided = getattr(settings, "mcp_stdio_prohibited", None) is None
     if not undecided or not getattr(settings, "serves_people", False):
         return False
-    return not (_in_file(registration)[0] and _own_command(registration))
+    return not _is_ours(registration, settings)
+
+
+def _is_ours(registration: ServerRegistration, settings: Any) -> bool:
+    """Whether it is an installed connector that the operator named or a pack admitted."""
+    named = _file_says(registration, settings) is not None
+    return (named and _own_command(registration)) or _admitted_connector(registration)
 
 
 def _records_protected() -> bool:
@@ -263,30 +324,71 @@ def command_refusal(registration: ServerRegistration, settings: Any) -> str:
     """Why this command does not start, or ``""``."""
     if _kept_out(registration, settings):
         return STDIO_PROHIBITED
-    in_file, counts = _in_file(registration)
-    if counts:
+    if _starts_unasked(registration, settings):
         return ""
-    if endpoint_approved(registration):
+    says = _file_says(registration, settings)
+    if _approved_by_a_person(registration, says, settings):
         return "" if _records_protected() else RECORDS_NOT_PROTECTED
-    return FLEET_FILE_WRITABLE if in_file else COMMAND_NOT_APPROVED
+    return says or COMMAND_NOT_APPROVED
+
+
+def _approved_by_a_person(
+    registration: ServerRegistration, says: str | None, settings: Any
+) -> bool:
+    """The first start of a person alone confirms its file; that is no approval for others."""
+    by_nobody = registration.endpoint_approved_by == FIRST_START_ACTOR
+    asked = endpoint_approved(registration) and not by_nobody
+    return asked and _a_person_can_approve(says, settings)
+
+
+def only_the_file_counts(registration: ServerRegistration) -> bool:
+    """Whether an approval of this command would start nothing."""
+    if registration.transport != "stdio":
+        return False
+    settings = _settings()
+    return not _a_person_can_approve(_file_says(registration, settings), settings)
+
+
+def _a_person_can_approve(says: str | None, settings: Any) -> bool:
+    """Without a sign-in nobody is known as an administrator: only the file counts."""
+    return says is not None or getattr(settings, "arbora_auth_mode", None) != "none"
+
+
+def _remote_detail(registration: ServerRegistration) -> dict[str, str]:
+    """What holds a remote server back: a confirmation, or a file that others can write."""
+    if not _awaits_a_person(registration):
+        return _login_detail(registration)
+    code = ENTRY_NOT_CONFIRMED
+    return {"not_started": code, "not_started_help": _HELP[code]}
 
 
 def _login_detail(registration: ServerRegistration) -> dict[str, str]:
     """Why a remote server of the fleet file is called without a login; or nothing."""
-    entries, trusted = _operator_entries()
-    if registration.name not in entries or trusted:
+    entries, writer = _file_entries()
+    if writer or registration.name not in entries:
         return {}
     return {"no_login": FLEET_FILE_WRITABLE, "no_login_help": _NO_LOGIN_HELP}
 
 
 def launch_detail(registration: ServerRegistration) -> dict[str, str]:
     """Why the command of this server does not start, with a sentence; or nothing."""
-    from arbora.fleet.server_registry import registry_view
-
     if registration.transport != "stdio":
-        return _login_detail(registration)
-    code = command_refusal(registration, getattr(registry_view(), "settings", None))
-    return {"not_started": code, "not_started_help": _HELP[code]} if code else {}
+        return _remote_detail(registration)
+    code = command_refusal(registration, _settings())
+    if not code:
+        return {}
+    told = {"not_started": code, "not_started_help": _HELP[code]}
+    return told | {"file_entry": _entry_to_add(registration)}
+
+
+def _entry_to_add(registration: ServerRegistration) -> str:
+    """The entry that an operator puts into the fleet file; it holds no value."""
+    entry: dict[str, Any] = {"command": registration.command}
+    if registration.args:
+        entry["args"] = list(registration.args)
+    if registration.env:
+        entry["env"] = dict.fromkeys(sorted(registration.env), "")
+    return json.dumps({registration.name: entry})
 
 
 def probe_config(
@@ -324,7 +426,7 @@ def _described(
     if registry_view() is not None:
         return None
     # A process without a registry, such as the command line: the file is all there is.
-    entry = _operator_entries()[0].get(server)
+    entry = _file_entries()[0].get(server)
     names = set(config.get("env") or {})
     same = entry is not None and (
         (entry.command, entry.args) == _command_of(config)

@@ -19,11 +19,11 @@ from meristem.host_ports import ClientCapabilityRefused
 
 from .client_answers import checked_name, checked_text
 from .client_refusals import client_refusal, refused
-from .coding_session import READS, ClientCapability
+from .coding_session import READS, ClientCapability, FolderKind
 from .dangers import without_secret_files
 from .effect_book import UNKEPT, EffectBook, Entry
 from .effect_question import about, options, preview, question
-from .effects import Effect
+from .effects import Effect, spare_the_operators_files
 from .session_policy import AcpRefusal, AcpRefusalReason
 from .trace import AcpTraceRecord, emit_acp_record
 
@@ -163,8 +163,10 @@ class ClientTransport:
 
     def _effect(self, method: str, params: Mapping[str, Any]) -> tuple[Effect, Any]:
         session = self._agent._session(self._session_id)
-        root = session.admission.request.workspace_root
-        return Effect.of(method, params, root), session
+        request = session.admission.request
+        effect = Effect.of(method, params, request.workspace_root)
+        spare_the_operators_files(effect, links=request.folder is not FolderKind.CLIENT)
+        return effect, session
 
     def _trace(
         self, method: str, outcome: str | None, reason: AcpRefusalReason | None

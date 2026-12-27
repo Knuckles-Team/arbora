@@ -17,9 +17,11 @@ from typing import Any
 
 from meristem.host_ports import ClientCapabilityRefused
 
+from arbora.core.operator_files import is_operator_file, names_operator_file
+
 from .dangers import command_dangers, path_dangers
 
-__all__ = ["Effect", "absolute_path", "text_digest"]
+__all__ = ["Effect", "absolute_path", "spare_the_operators_files", "text_digest"]
 
 
 def text_digest(text: str) -> str:
@@ -40,6 +42,21 @@ def _require_command(sent: Mapping[str, Any]) -> None:
     """A command is a word and words; anything else can not be shown to a person."""
     words = [sent.get("command"), *(sent.get("args") or ())]
     if not all(isinstance(word, str) and "\x00" not in word for word in words):
+        raise ClientCapabilityRefused("permission_denied")
+
+
+def spare_the_operators_files(effect: Effect, *, links: bool) -> None:
+    """No yes lets an agent change what arbora starts (ARBORA-FLEET-R101.33).
+
+    ``links`` says that the folder lies on this machine, so that a link in it is followed.
+    """
+    sent = effect.params
+    if effect.method == "terminal/create":
+        kept = names_operator_file(effect.line, sent["cwd"], links=links)
+    else:
+        writes = effect.method == "fs/write_text_file"
+        kept = writes and is_operator_file(sent["path"], links=links)
+    if kept:
         raise ClientCapabilityRefused("permission_denied")
 
 

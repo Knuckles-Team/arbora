@@ -92,12 +92,21 @@ An MCP server with the transport `stdio` runs as a process with the rights of
 Arbora. So Arbora starts only a command that somebody allowed:
 
 - **An entry of `mcp_config.json`.** The entry is the approval of exactly this
-  command with its arguments and environment. This holds while the file and its folder
-  belong to root or to the account that runs Arbora, and nobody else can write them. On a
-  read-only mount the owner may be somebody else. Otherwise the commands of the file do
-  not start, and its remote servers are called without Arbora's login and without a
-  declared header. Correct the rights and restart Arbora, for example with
-  `chmod 600 mcp_config.json`.
+  command with its arguments and environment, while only the operator can write the file:
+  - Where people sign in over the network, the file is on a read-only mount, or it and its
+    folder belong to root and Arbora has no write right on them.
+  - Where you use Arbora alone, over stdio or without a sign-in, a file of your own account
+    counts too, if nobody else can write it. An agent under your account can write it as
+    well. So Arbora remembers which entries it had at the very first start. It names each
+    entry that is new or changed after that in its log and in `fleet.servers` as
+    `ENTRY_NOT_CONFIRMED`, and uses it only after you confirmed it on Arbora's own page.
+
+  Otherwise the commands of the file do not start. If somebody else than your account can
+  write it, its remote servers are also called without Arbora's login and without a
+  declared header. Correct the rights and restart Arbora.
+- **The bare command of an installed connector whose pack is admitted.** With an argument,
+  an environment entry or a login it needs one of the other two ways, because a pack says
+  nothing about these. `fleet.servers` shows the entry to add, without values.
 - **A server that came another way**, for example from an operation, the console, an
   agent or a catalog. An administrator approves exactly this command in the console with
   `fleet.server.approve_endpoint`. `fleet.servers` shows the text to check and
@@ -106,9 +115,10 @@ Arbora. So Arbora starts only a command that somebody allowed:
   by digest (`name@sha256:...`); with a tag alone the approval is refused as
   `IMAGE_NOT_PINNED`. This helps the person who reads and is no barrier: Arbora does not
   see a container that a wrapper such as `sh -c` starts. The engine must protect the server records, because a stored
-  approval proves nothing without that. The administrator must have confirmed a second
-  factor in the last 15 minutes, on Arbora's own page. Without a second factor only the
-  entries of the file count.
+  approval proves nothing without that. Arbora asks the administrator to sign in
+  again for exactly this approval, on its own page; a second factor of the last 15 minutes
+  counts too. A run or a bypass approves no command. Without a sign-in nobody is known as an
+  administrator, so only the entries of the file count.
 
 The file is `mcp_config.json` in Arbora's configuration folder, or the one that
 `ARBORA_MCP_CONFIG_FILE` names. In a container, name a file on a read-only mount, so that
@@ -123,7 +133,7 @@ right for the group or for others blocks the commands of the file.
 Every program that runs with the account of Arbora can write the file too. Do not give an
 agent a shell or a file tool with this account outside a sandbox. The command
 `arbora plugin connector add` writes the command of a registered connector into the file
-in this way.
+in this way; where you use Arbora alone, confirm it on the page afterwards.
 
 An installation that serves people over the network with a sign-in starts only the
 commands of installed connectors that `mcp_config.json` names. Set

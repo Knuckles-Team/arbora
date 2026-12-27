@@ -29,6 +29,7 @@ from arbora.api.ops.engine_calls import unavailable_until
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.registry import Effect, OpSpec, Verb
 from arbora.core.environment import read_env
+from arbora.core.operator_files import is_operator_file
 
 READ_SCOPE = "workspace:read"
 WRITE_SCOPE = "workspace:write"
@@ -105,10 +106,8 @@ def _sealed(root: Path) -> list[Path]:
 
 def _writable(root: Path, path: str) -> Path:
     """A path that an operation may change: arbora's own configuration is not one."""
-    from arbora.core.settings import config_dir
-
     target = resolve_under_root(root, path)
-    if target.is_relative_to(config_dir().resolve()):
+    if is_operator_file(target):
         raise OperationRefused(
             "INVALID_ARGUMENT",
             {"field": "path", "reason": "the configuration belongs to the deployment"},

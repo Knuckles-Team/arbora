@@ -29,6 +29,7 @@ from arbora.fleet.launch_gate import (
     endpoint_text,
     launch_detail,
     needs_endpoint_approval,
+    only_the_file_counts,
     unpinned_image,
 )
 from arbora.fleet.release_proof import (
@@ -102,6 +103,12 @@ def _check_approvable(current: ServerRegistration, shown: Any) -> None:
         raise RegistryRefused("ENDPOINT_CHANGED", current.name)
     if unpinned_image(current):
         raise RegistryRefused("IMAGE_NOT_PINNED", current.name)
+    _check_counts(current)
+
+
+def _check_counts(current: ServerRegistration) -> None:
+    if only_the_file_counts(current):
+        raise RegistryRefused("COMMAND_NOT_APPROVED", "name it in the fleet file")
 
 
 def endpoint_notice(registration: ServerRegistration) -> dict[str, Any]:

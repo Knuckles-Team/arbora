@@ -1,44 +1,56 @@
-"""Whether only the operator can write the fleet file (ARBORA-FLEET-R101.33).
+"""Who can write the fleet file (ARBORA-FLEET-R101.33).
 
-Whoever writes ``mcp_config.json`` decides which commands arbora starts, so a command in
-it needs no further approval while the file and its folder belong to root or to the
-account that runs arbora and nobody else can write them. No served operation of arbora
-writes this file.
+Whoever writes ``mcp_config.json`` decides which commands arbora starts. The file is the
+operator's while it and its folder belong to root, or while it is on a read-only mount:
+arbora itself can not write it then. A file of the account that runs arbora is a weaker
+word, because an agent under the same account can write it. It counts where one person
+uses arbora, and there each new entry waits for this person.
 """
 
 from __future__ import annotations
 
+import enum
 import os
 import stat
 from pathlib import Path
 
-__all__ = ["read_operator_file", "written_by_operator"]
+__all__ = ["Writer", "read_operator_file", "written_by"]
 
 
-def read_operator_file(path: Path) -> tuple[bytes, bool]:
-    """The content, and whether only root or the operator could have written it.
+class Writer(enum.StrEnum):
+    """Who beside root can write the fleet file; false when that is anybody else."""
+
+    OTHERS = ""
+    OWN_ACCOUNT = "own_account"
+    OPERATOR = "operator"
+
+
+def read_operator_file(path: Path) -> tuple[bytes, Writer]:
+    """The content, and who could have written it.
 
     The rights are those of the file that was opened, not of whatever has its name later.
     The folder counts too, because its writer can put another file in this place.
     """
     with path.open("rb") as stream:
-        return stream.read(), _written_by_operator(path, stream.fileno())
+        return stream.read(), _writer(path, stream.fileno())
 
 
-def written_by_operator(path: Path) -> bool:
-    """Whether only root or the operator could have written the file."""
+def written_by(path: Path) -> Writer:
+    """Who could have written the file."""
     with path.open("rb") as stream:
-        return _written_by_operator(path, stream.fileno())
+        return _writer(path, stream.fileno())
 
 
-def _written_by_operator(path: Path, descriptor: int) -> bool:
+def _writer(path: Path, descriptor: int) -> Writer:
     found = os.fstat(descriptor)
     if _on_a_read_only_mount(descriptor):
         # The deployment put it there. Its owner and group are accounts of the host, which
         # have no known name here, so any write right beside the owner's counts.
-        return not found.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-    folder = path.resolve().parent.stat()
-    return all(map(_only_the_operator_writes, (found, folder)))
+        writable = bool(found.st_mode & (stat.S_IWGRP | stat.S_IWOTH))
+        return Writer.OTHERS if writable else Writer.OPERATOR
+    writers = {_writer_of(found), _writer_of(path.resolve().parent.stat())}
+    weakest = (Writer.OTHERS, Writer.OWN_ACCOUNT, Writer.OPERATOR)
+    return next(writer for writer in weakest if writer in writers)
 
 
 def _on_a_read_only_mount(descriptor: int) -> bool:
@@ -46,11 +58,16 @@ def _on_a_read_only_mount(descriptor: int) -> bool:
     return read is not None and bool(read(descriptor).f_flag & os.ST_RDONLY)
 
 
-def _only_the_operator_writes(found: os.stat_result) -> bool:
+def _writer_of(found: os.stat_result) -> Writer:
     own_account = getattr(os, "geteuid", None)
     if own_account is None:  # no owner and mode to read on this system
-        return False
-    return found.st_uid in (0, own_account()) and not _open_to_others(found)
+        return Writer.OTHERS
+    if found.st_uid not in (0, own_account()) or _open_to_others(found):
+        return Writer.OTHERS
+    # An arbora that runs as root can write everything, and one with the group of root
+    # what that group can write.
+    by_root = found.st_uid == 0 != own_account() and not found.st_mode & stat.S_IWGRP
+    return Writer.OPERATOR if by_root else Writer.OWN_ACCOUNT
 
 
 def _open_to_others(found: os.stat_result) -> bool:

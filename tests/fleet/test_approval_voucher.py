@@ -25,6 +25,7 @@ from arbora.core.settings import mcp_config_path
 from arbora.fleet import approval_voucher, proxied_calls
 from arbora.fleet.approval_voucher import ApprovalVouchers
 from arbora.fleet.configured_fleet import ConfiguredView, configured_file
+from arbora.fleet.operator_file import Writer
 from arbora.fleet.server_registry import install_registry_view
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 from tests.fleet.conftest import stdio_fleet_authority  # noqa: F401
@@ -51,8 +52,8 @@ class Host:
         config = mcp_config_path()
         self.effects = tmp_path / "effects"
         self.engine = Engine()
-        entries, trusted = configured_file(config, ("127.0.0.1",))
-        self.view = ConfiguredView(entries, trusted=trusted)
+        entries, _writer = configured_file(config, ("127.0.0.1",))
+        self.view = ConfiguredView(entries, writer=Writer.OPERATOR)
         self.view.replace(())
         install_registry_view(self.view)
         self.mux = multiplexer_from_fixture(
