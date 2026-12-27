@@ -113,7 +113,7 @@ from arbora.api.invoke.steps import (
     freeze_claims,
     validate_params,
 )
-from arbora.api.invoke.stored_rule import held_by_rule
+from arbora.api.invoke.stored_rule import carried_under_rule, held_by_rule
 from arbora.api.invoke.told_ends import (
     APPLIED_DETAIL,
     LOST,
@@ -686,7 +686,7 @@ async def _admission_gate(call: _Call) -> Mapping[str, str] | OpError:
 
 async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     """Refuse malformed requests, or answer an unconfirmed plan with a preview."""
-    refused = _request_refusal(call)
+    refused = await carried_under_rule(call, _request_refusal(call))
     if refused is not None:
         return refused
     if call.plans_itself and call.plan_ref is None:

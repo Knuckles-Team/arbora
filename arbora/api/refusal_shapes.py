@@ -9,11 +9,15 @@ from __future__ import annotations
 import re
 from types import MappingProxyType
 
-__all__ = ["APPROVAL_TEXTS", "ROLE", "SENTENCE"]
+__all__ = ["APPROVAL_TEXTS", "POLICY_TEXTS", "ROLE", "SENTENCE"]
 
 #: A sentence that arbora wrote: letters and plain signs, so no address and no number.
 SENTENCE = re.compile(r"[A-Za-z][A-Za-z ,.:_'-]{0,239}")
 _APPROVAL = r"action_approval:[A-Za-z0-9:_-]{1,128}"
+#: What a refusal by a rule names: the way on, and the engine method that needs its own call.
+POLICY_TEXTS = MappingProxyType(
+    {"next_step": SENTENCE, "method": re.compile(r"[A-Z][A-Za-z0-9]{1,63}")}
+)
 ROLE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")
 APPROVAL_TEXTS = MappingProxyType(
     {

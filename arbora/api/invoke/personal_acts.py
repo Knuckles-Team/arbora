@@ -28,7 +28,9 @@ __all__ = [
     "FREE_VALUES",
     "PERSONAL_OPERATIONS",
     "STATES_AN_APPROVAL",
+    "carried_operations",
     "content_refusal",
+    "direct_call_required",
     "inner_action",
     "is_own_act",
     "is_personal",
@@ -249,6 +251,24 @@ def _carried(op_id: str, params: Any) -> list[Any]:
     return found
 
 
+def _engine_methods(registry: Iterable[OpSpec]) -> dict[str, OpSpec]:
+    return {op.id.rpartition(".")[2]: op for op in registry if op.id.startswith("eg.")}
+
+
+def carried_operations(
+    op_id: str, params: Any, registry: Iterable[OpSpec]
+) -> dict[str, OpSpec | None]:
+    """Each method inside ``op_id`` with its operation; the name of an unreadable is empty.
+
+    One that no operation serves has none, and :func:`content_refusal` refuses it.
+    """
+    if op_id not in CARRIERS:
+        return {}
+    served = _engine_methods(registry)
+    names = [str(_part(one, "method") or "") for one in _carried(op_id, params)]
+    return {name: served.get(name) for name in names}
+
+
 def _is_ordinary(op: OpSpec | None, params: Any) -> bool:
     return (
         op is not None
@@ -265,7 +285,8 @@ def _is_more(op_id: str, params: Any) -> bool:
     return any(judge(op_id, params) for judge in judges)
 
 
-def _call_it_directly(method: str) -> OpError:
+def direct_call_required(method: str) -> OpError:
+    """The refusal of a method that nobody may send inside another one."""
     details = {"reason": "direct_call_required", "method": method[:128]}
     return OpError("POLICY_DENIED", details)
 
@@ -306,11 +327,9 @@ def _judged_content(
 ) -> OpError | None:
     if op_id not in CARRIERS:
         return _said_openly(op_id, params)
-    served = {
-        op.id.rpartition(".")[2]: op for op in registry if op.id.startswith("eg.")
-    }
+    served = _engine_methods(registry)
     for inside in _carried(op_id, params):
         method = str(_part(inside, "method") or "")
         if not _is_ordinary(served.get(method), _part(inside, "params")):
-            return _call_it_directly(method)
+            return direct_call_required(method)
     return None

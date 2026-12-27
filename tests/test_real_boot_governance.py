@@ -98,6 +98,12 @@ def doors() -> Iterator[dict[str, Any]]:
             "runtime": held["runtime"],
             "ann": person(OWNER),
             "bob": person(AGENT),
+            "writer": Door(
+                stack,
+                lambda: issuer.token(
+                    OWNER, roles=(*PERSON_ROLES, "graph:write", "ingest:write")
+                ),
+            ),
             "agent": Door(stack, assistant),
             "worker": Door(
                 stack,
@@ -286,3 +292,31 @@ def test_a_stored_rule_holds_an_ordinary_write_also_inside_another_operation(
         "APPROVAL_REQUIRED",
         "CONFIRMATION_REQUIRED",
     ], json.dumps(held)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.2")
+def test_a_stored_rule_holds_an_engine_method_also_inside_another_one(
+    doors: dict[str, Any],
+) -> None:
+    """Under the rule of the real engine the method has to be called itself."""
+    node = {"node_id": f"carried-{uuid.uuid4().hex}", "properties": {}}
+    method = {"method": "CreateNodeIfAbsent", "params": node}
+    inside: dict[str, dict[str, Any]] = {
+        "eg.cluster.BranchWrite": {"branch": "main", "mutation": method},
+        "eg.transactions.ApplyChangeEnvelope": {
+            "envelope": {"mutation": {"operations": [{"method": method}]}}
+        },
+    }
+
+    def answer(op_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        key = {"Idempotency-Key": uuid.uuid4().hex}
+        return doors["writer"].post(op_id, params, **key).json().get("error") or {}
+
+    free = [answer(*call) for call in inside.items()]
+    assert "direct_call_required" not in json.dumps(free), free
+    asyncio.run(_write_rule(doors["runtime"], "eg.graph.CreateNodeIfAbsent", 1))
+    held = [answer(*call) for call in inside.items()]
+    told = {"reason": "direct_call_required", "method": "CreateNodeIfAbsent"}
+    assert [one.get("details") for one in held] == [told, told], json.dumps(held)
+    directly = answer("eg.graph.CreateNodeIfAbsent", node)
+    assert directly["code"] in ("CONFIRMATION_REQUIRED", "APPROVAL_REQUIRED"), directly

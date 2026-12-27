@@ -33,7 +33,7 @@ from arbora.api.error_texts import (
     RUNS_OF_THE_DAY_MESSAGE,
     STALE_REASONS,
 )
-from arbora.api.refusal_shapes import APPROVAL_TEXTS, ROLE, SENTENCE
+from arbora.api.refusal_shapes import APPROVAL_TEXTS, POLICY_TEXTS, ROLE, SENTENCE
 from arbora.api.sandbox_details import sandbox_details
 from arbora.core.run_end import run_end_details
 from arbora.security.people import SENTENCES
@@ -813,7 +813,7 @@ def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:
         connector = details.get("connector")
         if isinstance(connector, str) and 0 < len(connector) <= 128:
             projected["connector"] = connector
-        projected.update(_texts(details, {"next_step": SENTENCE}))
+        projected.update(_texts(details, POLICY_TEXTS))
     return projected
 
 
