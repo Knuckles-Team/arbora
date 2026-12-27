@@ -150,17 +150,34 @@ def test_an_administrator_confirms_changes_of_five_kinds() -> None:
         plan = {"name": "hourly", "task_kind": "association.refresh", "spec": interval}
         made = _sent_with_its_plan(root, "schedules.create", plan)
         assert made.status_code == 200, made.text
-        # Like every removal, this one waits for an approver after the plan.
-        waits = _sent_with_its_plan(root, "schedules.delete", {"name": "hourly"})
-        assert waits.json()["error"]["code"] == "APPROVAL_REQUIRED", waits.text
-        assert "hourly" in _schedules(root)
-        _approved_by_who_asked(provider, root, waits.json()["error"]["details"])
-        plan = {"Arbora-Plan-Ref": waits.request.headers["Arbora-Plan-Ref"]}
-        plan["Idempotency-Key"] = secrets.token_hex(8)
-        path = "/api/v1/ops/schedules.delete"
-        done = root.send("POST", path, json={"name": "hourly"}, headers=plan)
-        assert done.status_code == 200, done.text
+        # A schedule is the person's own, so their word on the plan is enough.
+        ended = _sent_with_its_plan(root, "schedules.delete", {"name": "hourly"})
+        assert ended.status_code == 200, ended.text
         assert "hourly" not in _schedules(root)
+        _a_shared_query_waits_for_an_approver(provider, root)
+
+
+def _queries(person: Any) -> str:
+    status, answer = call(person, "query.workspace.list", {})
+    assert status == 200, answer
+    return json.dumps(answer)
+
+
+def _a_shared_query_waits_for_an_approver(provider: Any, root: Any) -> None:
+    query = {"name": "spare", "language": "uql", "text": "MATCH (:Agent) |> LIMIT 1"}
+    saved = _sent_with_its_plan(root, "query.workspace.save", query)
+    assert saved.status_code == 200, saved.text
+    gone = {"name": "spare", "reason": "superseded"}
+    waits = _sent_with_its_plan(root, "query.workspace.delete", gone)
+    assert waits.json()["error"]["code"] == "APPROVAL_REQUIRED", waits.text
+    assert "spare" in _queries(root)
+    _approved_by_who_asked(provider, root, waits.json()["error"]["details"])
+    plan = {"Arbora-Plan-Ref": waits.request.headers["Arbora-Plan-Ref"]}
+    plan["Idempotency-Key"] = secrets.token_hex(8)
+    path = "/api/v1/ops/query.workspace.delete"
+    done = root.send("POST", path, json=gone, headers=plan)
+    assert done.status_code == 200, done.text
+    assert "spare" not in _queries(root)
 
 
 def _approved_by_who_asked(provider: Any, person: Any, waits: Any) -> None:
@@ -170,7 +187,7 @@ def _approved_by_who_asked(provider: Any, person: Any, waits: Any) -> None:
     assert status == 200, answer
     item = answer["result"]["item"]
     decision = {**given, "plan_digest": item["plan_digest"], "decision": "approved"}
-    decision["reason"] = "the schedule is not needed"
+    decision["reason"] = "the query is not needed"
     # Without a second factor the request is no confirmation, so it is previewed first.
     sent = _sent_with_its_plan(person, "approvals.decide", decision)
     answer = sent.json()

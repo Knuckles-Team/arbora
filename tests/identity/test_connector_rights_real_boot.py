@@ -31,7 +31,11 @@ BASIC = {"groups": ["staff"]}
 #: The same person through a client whose tokens name one right only.
 CUT = {**BASIC, "scope": "kg:read"}
 READ = {"server": CONNECTOR, "tool": "echo", "arguments": {"text": "boot"}}
-WRITE = {"server": CONNECTOR, "tool": "send_message", "arguments": {"text": "boot"}}
+WRITE = {
+    "server": CONNECTOR,
+    "tool": "send_message",
+    "arguments": {"chat_url": "chat-1", "text": "boot"},
+}
 
 
 def _over_mcp(stack: dict[str, Any], token: str, params: dict[str, Any]) -> Any:
@@ -95,6 +99,7 @@ def test_a_person_calls_a_connector_by_the_rights_in_the_store() -> None:
         for way in ("http", "page"):
             status, answer = seen[way]
             assert (status, "echo:boot" in str(answer)) == (200, True), (way, answer)
+        assert "plan" in seen["mcp write"]["meta"], str(seen["mcp write"]["error"])
         assert seen["mcp write"]["meta"]["plan"]["op"] == "fleet.call"
         assert (seen["http write"][0], seen["page write"][0]) == (428, 428), seen
 
