@@ -595,15 +595,16 @@ class RunLifecycle:
         from .run_delegation import delegation_of_work
         from .run_worker import RunWorkerRefused
 
-        now, task_id = self._get_clock()(), names["task_id"]
+        # The engine may give the task a name of its own; the delegation has the run's.
+        now, run = self._get_clock()(), run_id or names["task_id"]
         try:
             return working_session(
                 session,
-                run_id=run_id or task_id,
+                run_id=run,
                 ends_at=run_ends_at(session, now=now, seconds=self.seconds),
                 rights_of=self._people.rights,
                 delegation=await delegation_of_work(
-                    self._get_standing_reader(), session, task_id
+                    self._get_standing_reader(), session, run
                 ),
             )
         except RunWorkerRefused as refused:
@@ -611,7 +612,7 @@ class RunLifecycle:
                 work_engine,
                 session,
                 item_id,
-                run_id or task_id,
+                run,
                 sign_in=_sign_in_of(session),
             )
             reason = refused.reason

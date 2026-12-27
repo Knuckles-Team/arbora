@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from arbora import agent_runs
-from arbora.a2a import run_lifecycle
+from arbora.a2a import run_delegation, run_lifecycle
 from arbora.a2a.run_worker import RunWorkerRefused
 from arbora.core.settings import RuntimeConfig
 from arbora.security.people import directory_people
@@ -286,3 +286,40 @@ def test_the_time_of_a_run_is_the_bound_of_the_operator(
 
     monkeypatch.setenv("ARBORA_RUN_BOUNDS", json.dumps(bounds))
     assert run_seconds(RuntimeConfig()) == seconds
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.5")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("run_id", "asked"), [("run-1", "run-1"), (None, "item-1")])
+async def test_a_run_finds_its_delegation_under_its_own_name(
+    monkeypatch: pytest.MonkeyPatch, run_id: str | None, asked: str
+) -> None:
+    """The engine may name the task after its item; the admission wrote the run's name."""
+    found: list[str] = []
+
+    async def delegation(_read: Any, _session: Any, name: str) -> None:
+        found.append(name)
+
+    given: dict[str, Any] = {}
+    monkeypatch.setattr(run_delegation, "delegation_of_work", delegation)
+    monkeypatch.setattr(run_lifecycle, "run_ends_at", lambda *_args, **_times: 1)
+    monkeypatch.setattr(
+        run_lifecycle, "working_session", lambda _session, **names: given.update(names)
+    )
+    host = SimpleNamespace(
+        seconds=1,
+        _get_clock=lambda: lambda: 0,
+        _get_standing_reader=lambda: None,
+        _people=SimpleNamespace(rights=None),
+    )
+    await run_lifecycle.RunLifecycle._own_or_end(
+        host,  # type: ignore[arg-type]
+        None,
+        "item-1",
+        None,
+        run_id,
+        task_id="item-1",
+        context_id="",
+    )
+    assert found == [asked]
+    assert given["run_id"] == asked
