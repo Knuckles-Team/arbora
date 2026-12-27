@@ -84,11 +84,12 @@ async def test_failed_plan_terminal_ledger_exactly_once(chain, monkeypatch, phas
     assert result.usage == USAGE
     assert len(events) == 1
     # The terminal event carries the result's wire form: the status by value, and
-    # neither the held output nor the media fallback count.
+    # neither the held output nor the media fallback count. What stayed empty is left out.
     wire = asdict(result)
     wire["status"] = result.status.value
     wire.pop("held_output")
     wire.pop("media_fallbacks")
+    assert (wire.pop("program_calls"), wire.pop("went_without")) == ({}, ())
     assert events[0]["result"] == wire
     assert len(calls) == 1
 

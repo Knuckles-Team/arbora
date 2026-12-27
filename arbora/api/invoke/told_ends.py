@@ -51,10 +51,16 @@ def conflict_code(refused: str) -> str:
     )
 
 
+def _for_the_caller(exc: OperationRefused) -> bool:
+    """Whether the caller can do something with the refusal as it is."""
+    asked_wrong = exc.code == "INVALID_ARGUMENT"
+    return asked_wrong or exc.details.get("reason") in TOLD_REASONS
+
+
 def refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpError:
     if exc.code == "UNAVAILABLE":
         return OpError("UNAVAILABLE", {**not_ready, **exc.details})
-    if exc.details.get("reason") in TOLD_REASONS:
+    if _for_the_caller(exc):
         return OpError(exc.code, exc.details)
     _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
     return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
@@ -72,7 +78,7 @@ def refused_by_authority(exc: OperationRefused | FleetRefusal) -> OpError:
 def unresolved_effect(exc: Exception) -> OpError:
     """The refusal of a fleet call whose effect could not be decided."""
     if isinstance(exc, ToolNotCallable):
-        return OpError("UNKNOWN_TOOL")
+        return OpError("UNKNOWN_TOOL", {"nearest": list(exc.nearest)})
     return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
 
 

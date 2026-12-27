@@ -113,7 +113,7 @@ class NativeRunContext:
     worker: Any = field(default=None, repr=False)
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
     #: Why arbora ended the run, when it did: the harness hands on only a text.
-    ended: list[RunEnded] = field(default_factory=list, repr=False)
+    ended: list[Any] = field(default_factory=list, repr=False)
     #: Reads the earlier turns of the run's conversation (ARBORA-A2A-R040).
     history: Any = field(default=None, repr=False)
     #: The first run above this one; itself when no run started it.
@@ -122,8 +122,10 @@ class NativeRunContext:
     conversation_above: str = field(default="", repr=False)
     #: Holds the run while a person has paused it or a run above it.
     pauses: Any = field(default=None, repr=False)
+    #: The questions that its calls wait for (ARBORA-PTE-R005); ``None`` without an item.
+    waits: Any = field(default=None, repr=False)
 
-    def end(self, why: RunEnded) -> RunEnded:
+    def end(self, why: Any) -> Any:
         """Note why the run ends, for its record; the caller raises it."""
         self.ended.append(why)
         return why
@@ -483,6 +485,7 @@ def native_run_scope(
     definition: Any = None,
     history: Any = None,
     pauses: Any = None,
+    waits: Any = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
     # The run is owned by the session without the scopes that decide approvals.
@@ -508,6 +511,7 @@ def native_run_scope(
             root_run=_root_of(definition, run_id),
             conversation_above=_conversation_of(definition),
             pauses=pauses,
+            waits=waits,
         ),
         outer=_outer_of(definition),
     )
@@ -545,6 +549,13 @@ async def read_own_history(request: Any) -> str | None:
     if earlier is None:
         return None
     return cast("str | None", await earlier.of(current_native_run(request)))
+
+
+def run_tools() -> frozenset[str]:
+    """The tools that the agent of the run that works here was given."""
+    scope = NATIVE_RUN.get()
+    definition = None if scope is None else scope.ownership.definition
+    return frozenset(getattr(definition, "tools", None) or ())
 
 
 def _nothing_to_stop() -> None:
@@ -981,7 +992,7 @@ def record_run_event(
     event_type = event.get("type")
     step = event.get("step", 0)
     if not _valid_event_identity(run_id, event_type, step):
-        logger.warning("run event not persisted: invalid event identity")
+        logger.warning("run event %r not persisted: invalid event identity", event_type)
         return
     from arbora.api.domain.agent_host.usage_ledger import forward_step_usage
 
@@ -1012,7 +1023,7 @@ def record_run_event(
     if properties["event_type"] == "tool_call":
         # Queryable provenance: which governed verb and connector tool the run
         # used (UQL filters on properties; the payload is an opaque string).
-        for key in ("tool_name", "op", "server", "tool", "bypass_of"):
+        for key in ("tool_name", "op", "server", "tool", "bypass_of", "approved_by"):
             properties[key] = str(event.get(key) or "")[:256]
         properties["ok"] = bool(event.get("ok"))
         properties["at_ms"] = event.get("at_ms", 0)

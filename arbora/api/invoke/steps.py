@@ -9,12 +9,14 @@ from typing import Any, cast
 
 from pydantic import BaseModel, ValidationError
 
-from arbora.api.registry import EgSchemaRef, PrincipalRule
+from arbora.api.registry import Effect, EgSchemaRef, PrincipalRule
 from arbora.api.registry.spec import CALLED
 from arbora.core.agent_names import with_own_work
 from arbora.core.claims import freeze_claims
 from arbora.security.operation_result import OpError
+from arbora.security.run_carried import carried
 from arbora.security.run_limits import RUN_LIMIT_EXCEEDED, RunLimits, call_name
+from arbora.security.session import scopes_in_claims
 
 _logger = logging.getLogger(__name__)
 #: Bound on a logged diagnostic line (it may quote request content).
@@ -107,6 +109,8 @@ class AnonymousCaller(_CallerFacts):
     """Explicit local admission, with no assertion of authenticated identity."""
 
 
+#: Why a run is refused a right that its starter holds (ARBORA-A2A-R001.2.2.5).
+NOT_IN_A_RUN = "not_carried_by_a_run"
 #: What the check of a request without sign-in records for arbora's own page.
 LOCAL_PAGE = "page"
 
@@ -299,7 +303,10 @@ def _claims_match(caller: RequestCaller) -> bool:
     return (
         claims.get("principal") == caller.principal
         and claims.get("tenant") == caller.tenant
-        and _scopes_match(claims.get("scopes"), caller.effective_scopes)
+        and _scopes_match(
+            claims.get("scopes"),
+            scopes_in_claims(caller.session, caller.effective_scopes),
+        )
         and claims.get("policy_version") == caller.policy_revision
         and _delegation_matches(claims.get("delegation"), caller.delegated)
     )
@@ -353,7 +360,23 @@ def refuse_host_read_in_run(op: Any, *, inside_run: bool) -> OpError | None:
 
 def require_scopes(op: Any, caller: RequestCaller) -> OpError | None:
     missing = sorted(set(op.scopes) - with_own_work(caller.effective_scopes))
-    return OpError("SCOPE_REQUIRED", {"missing_scopes": missing}) if missing else None
+    if missing:
+        return OpError("SCOPE_REQUIRED", {"missing_scopes": missing})
+    return _refuse_read_outside(op, caller)
+
+
+def _refuse_read_outside(op: Any, caller: RequestCaller) -> OpError | None:
+    """Refuse a run the read that needs a right which no run carries, and name the right.
+
+    A change with such a right waits for a person instead (ARBORA-A2A-R001.2.2.6).
+    """
+    if op.effect is not Effect.READ or not getattr(
+        caller.session, "run_delegation", ""
+    ):
+        return None
+    lacking = sorted(set(op.scopes) - carried(op.scopes))
+    details = {"missing_scopes": lacking, "reason": NOT_IN_A_RUN}
+    return OpError("SCOPE_REQUIRED", details) if lacking else None
 
 
 def require_within_limits(

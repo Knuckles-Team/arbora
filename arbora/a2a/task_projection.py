@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import Any, cast
 
 from arbora.a2a.run_lifecycle import _MAX_OUTPUT_CHARS
+from arbora.a2a.run_waits import pages_of
 from arbora.a2a.run_worker import INTERRUPTED
 from arbora.api.domain.a2a.models import (
     A2AArtifact,
@@ -25,6 +26,7 @@ from arbora.api.domain.a2a.models import (
 from arbora.core.a2a_errors import A2AInvalid
 from arbora.core.tree_budget import began_with
 from arbora.core.work_item_status import WorkItemStatus
+from arbora.work_items import waits_of
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +147,17 @@ def _reply_artifacts(task_id: str, text: str) -> list[A2AArtifact] | None:
     return [A2AArtifact(artifact_id=f"{task_id}:reply", name="reply", parts=parts)]
 
 
+def _waits_facts(item: Mapping[str, Any]) -> dict[str, Any]:
+    """What a held run waits for; only its person decides, on the page of arbora."""
+    waits = waits_of(item) if item.get("status") in ("leased", "running") else {}
+    return {"waitsFor": pages_of(waits)} if waits else {}
+
+
+def _shown_state(item: Mapping[str, Any], state: A2ATaskState) -> A2ATaskState:
+    """The state of the run, or that it waits for its person."""
+    return A2ATaskState.INPUT_REQUIRED if _waits_facts(item) else state
+
+
 class TaskProjection:
     """Projects a stored WorkItem and its reply to the A2A task shape.
 
@@ -176,7 +189,7 @@ class TaskProjection:
         artifacts: list[A2AArtifact] | None = None,
     ) -> A2ATask:
         raw_state = str(item.get("status") or "")
-        state = self._state_of(item, raw_state)
+        state = _shown_state(item, self._state_of(item, raw_state))
         metadata = item.get("metadata")
         if not isinstance(metadata, dict):
             raise RuntimeError("canonical WorkItem lacks A2A metadata")
@@ -230,6 +243,7 @@ class TaskProjection:
             "runId": run_id,
             "routing": route if isinstance(route, dict) else {},
             "runTraceRef": canonical_trace_id(run_id),
+            **_waits_facts(item),
             **_task_record_facts(item, metadata),
         }
 

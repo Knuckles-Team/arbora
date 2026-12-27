@@ -7,19 +7,18 @@ from typing import Any
 
 import pytest
 from meristem.graph import (
-    RunBudget,
     RunFailed,
-    RunPlan,
     RunRequest,
     RunResult,
     RunStatus,
     run,
 )
+from meristem.graph.own_settings import own_budget, own_plan
 from pydantic_ai import FunctionToolset
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models.function import FunctionModel
 
-from arbora.a2a.run_lifecycle import _refusal_message
+from arbora.a2a.run_end_notes import refusal_message
 from arbora.agent_runs import (
     AgentRunPort,
     canonical_run_statuses,
@@ -36,6 +35,7 @@ from arbora.core.run_end import (
 )
 from arbora.mcp_server.runtime import _call_native_intent
 from arbora.run_origin import RunOriginRegistry
+from tests import program_calls
 from tests.a2a.test_person_runs import (
     ACTIVE,
     CONFIG,
@@ -121,7 +121,7 @@ def test_only_a_completed_run_has_a_reply_to_read_again() -> None:
 def test_the_person_reads_why_the_run_ended(reason: RunEnd) -> None:
     from arbora.a2a.run_worker import _TEXT, CLAIM_REFUSED
 
-    text = _refusal_message("task", None, reason)["parts"][0]["text"]
+    text = refusal_message("task", None, reason)["parts"][0]["text"]
     assert text.startswith(_TEXT[reason])
     assert _TEXT[reason] != _TEXT[CLAIM_REFUSED]
 
@@ -142,18 +142,18 @@ class _Harness:
         self, request: Any, *, session: Any, stream_observer: Any = None
     ) -> Any:
         async def answer(_messages: Any, _info: Any) -> ModelResponse:
-            return ModelResponse(parts=[ToolCallPart("look", {})])
+            return ModelResponse(parts=[program_calls.part("look", {})])
 
         async def look() -> str:
             return "more"
 
         return await run(
             RunRequest(task=request.task, run_id=request.run_id),
-            plan=RunPlan(
+            plan=own_plan(
                 model=FunctionModel(answer),
                 steps=("t",),
                 toolsets=(FunctionToolset([look]),),
-                budget=RunBudget(request_limit=2),
+                budget=own_budget(request_limit=2),
             ),
         )
 
@@ -165,7 +165,9 @@ class _NotReady:
         self, request: Any, *, session: Any, stream_observer: Any = None
     ) -> Any:
         async def answer(_messages: Any, _info: Any) -> ModelResponse:
-            return ModelResponse(parts=[ToolCallPart("ask", {"op": "fleet.call"})])
+            return ModelResponse(
+                parts=[program_calls.part("ask", {"op": "fleet.call"})]
+            )
 
         async def verb(**_asked: Any) -> Any:
             details = {"reason": "connector_is_being_read", "retry_after_s": 1}
@@ -180,7 +182,7 @@ class _NotReady:
 
         return await run(
             RunRequest(task=request.task, run_id=request.run_id),
-            plan=RunPlan(
+            plan=own_plan(
                 model=FunctionModel(answer),
                 steps=("t",),
                 toolsets=(FunctionToolset([ask]),),

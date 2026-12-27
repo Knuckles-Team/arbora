@@ -28,7 +28,7 @@ As an operator, I need every tool call inside a composed program to carry the sa
 **Acceptance Scenarios**:
 
 1. **Given** a caller and an admitted tool whose authority can change mid-run, **When** the program calls that tool, **Then** the call rechecks item authority at call time through the fleet gateway, exactly as a direct `fleet.call` does.
-2. **Given** a program that calls a destructive-effect item, **When** the call arrives at the bridge, **Then** the call refuses with a typed refusal naming the item, and no effect occurs.
+2. **Given** a program that calls a tool whose effect needs a yes, **When** the call is made, **Then** the program waits there, the person sees the exact call, and it is sent once after the yes.
 3. **Given** a composed run, **When** its calls finish, **Then** the audit trail holds one privacy-safe record per call under the run's trace, and no record carries program text or argument values.
 
 ### User Story 3 - Bounded and isolated execution (Priority: P2)
@@ -37,15 +37,15 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 
 **Acceptance Scenarios**:
 
-1. **Given** a run over its wall-clock budget, **When** the budget expires, **Then** the sandbox ends, every in-flight call settles and no process is left; a resource kill reports distinctly from a timeout.
-2. **Given** program text running in the code step sandbox, **When** it attempts filesystem, network or credential access, **Then** the attempt fails; secrets reach tools only host-side at call time and never appear to program text.
+1. **Given** a run over its wall-clock budget, **When** the budget expires, **Then** its process ends, every open call settles and no process is left; a resource kill reports distinctly from a timeout.
+2. **Given** program text running in its closed process, **When** it attempts filesystem, network or credential access, **Then** the attempt fails; secrets reach tools only host-side at call time and never appear to program text.
 
 ### Edge Cases
 
 - A requested tool name outside the admitted set refuses with the closed code `UNKNOWN_TOOL`; nothing is silently dropped and nothing is added.
-- A tool call that never settles is settled when the run door closes, and the sandbox is disposed in `finally`.
+- A tool call that never settles ends with its run, and the process of the program ends with it.
 - The authorization policy is unavailable at invoke time: the operation refuses and no degraded path runs.
-- The harness code step or a sandbox layer is missing: the operation refuses with the typed code `UNAVAILABLE`.
+- No closed process can be made: no program runs, and the operation refuses with the typed code `UNAVAILABLE`.
 - The registry generation changes between admission and a call: the call rechecks authority at call time and refuses on a mismatch.
 - Program output exceeds the output cap: the host truncates at the cap and records the truncation.
 - A run ends by memory kill: the exit classification reports the kill distinctly from a wall-clock timeout.
@@ -57,13 +57,15 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **FR-001**: One operation runs caller-supplied program text over exactly the caller's admitted tool set and returns the composed result with per-call audit records, captured logs and run identifiers. Rows: `ARBORA-PTE-R001`.
 - **FR-002**: The admitted tool set is the only tool set: admission is computed at invoke time, a requested subset is intersected and never expands, and program text cannot widen the exposed set. Rows: `ARBORA-PTE-R002`.
 - **FR-003**: Every in-program call rechecks item authority at call time through the fleet gateway and records one privacy-safe tool-call record under the run's trace. Rows: `ARBORA-PTE-R003`.
-- **FR-004**: Every run carries a wall-clock timeout, a tool-call count cap, an output-size cap and a memory limit; expiry ends the sandbox, settles in-flight calls and leaves no process. Rows: `ARBORA-PTE-R004`.
-- **FR-005**: A composed program performs no effect the caller could not perform directly: destructive items refuse inside programs and writes follow the direct-call rules. Rows: `ARBORA-PTE-R005`.
+- **FR-004**: Every program has bounds for time, memory, output and calls from the capacity configuration, and no process stays after its end. Rows: `ARBORA-PTE-R004`.
+- **FR-005**: A call in a program that needs the word of a person waits in its place; reads need none, and a no is not asked again. Rows: `ARBORA-PTE-R005`, `ARBORA-PTE-R005.1`, `ARBORA-PTE-R005.2`.
 - **FR-006**: Program text runs in a dedicated unprivileged environment with no filesystem, network or credential access beyond host-bridged calls; secrets stay host-side. Rows: `ARBORA-PTE-R006`.
-- **FR-008**: The host reports once, at startup, whether the code step can run, so a host without its sandbox says so in health output rather than failing each call. Rows: `ARBORA-PTE-R008`.
+- **FR-008**: Health names each layer that closes the process of a program, and each that is missing. Rows: `ARBORA-PTE-R008`.
 - **FR-009**: A running program can search the caller's tools through the same door without widening its run. Rows: `ARBORA-PTE-R009`.
 - **FR-010**: An operator can compare one composed run with the same calls made one by one, for tokens and latency. Rows: `ARBORA-PTE-R010`.
-- **FR-011**: The code-mode benchmark measures door round trips and wall time for one program calling several tools in one `execution.run` against sequential `fleet.call` for the same tools; the served `execution.run` request is the registered operation's own params model, validated at the door; a fan-out driver refuses the comparison. Rows: `ARBORA-PTE-R011`.
+- **FR-011**: The saving of programs is measured on the same tasks against one request for each call, in the test tool only. Rows: `ARBORA-PTE-R011`.
+- **FR-012**: Each connector tool is a function with names and types, made from the live catalogue. Rows: `ARBORA-PTE-R012`.
+- **FR-013**: Arbora offers, stores and withdraws programs that worked. Rows: `ARBORA-PTE-R013`.
 
 ## Success Criteria
 
@@ -71,19 +73,19 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **SC-002**: A requested tool outside the admitted set refuses every time with the closed code, and the tool never executes. Rows: `ARBORA-PTE-R002`.
 - **SC-003**: Every in-program call yields exactly one audit record carrying digests, counts and timing; zero records carry program text or argument values. Rows: `ARBORA-PTE-R003`.
 - **SC-004**: A run over its wall clock ends, settles every in-flight call and leaves no process; a memory end reports distinctly from a timeout. Rows: `ARBORA-PTE-R004`.
-- **SC-005**: A destructive item called inside a program refuses by item name; a write item follows the direct-call rules and the capacity partition. Rows: `ARBORA-PTE-R005`.
-- **SC-006**: The code step sandbox shows no host file, no network but the run door and no server credential; a missing runtime refuses with the typed code and never degrades silently. Rows: `ARBORA-PTE-R006`.
-- **SC-008**: A host whose code step lacks its own network namespace reports `execution.run` `UNAVAILABLE` in health. Rows: `ARBORA-PTE-R008`.
+- **SC-005**: A held call in a program is sent once after the yes and never after a no, a stop or a lost right. Rows: `ARBORA-PTE-R005`.
+- **SC-006**: A program reaches no host file, no network and no credential; without a closed process nothing runs. Rows: `ARBORA-PTE-R006`.
+- **SC-008**: Health names a missing layer, and a layer that an operator demands stops programs when it is missing. Rows: `ARBORA-PTE-R008`.
 - **SC-009**: A program finds only what its caller could find, and finding never widens the run. Rows: `ARBORA-PTE-R009`.
 - **SC-010**: The benchmark reports round trips, tokens and latency for both sides. Rows: `ARBORA-PTE-R010`.
-- **SC-011**: Code mode answers the door once for a program of several tool calls while sequential mode answers once per call; the benchmark measures both round trips and wall time over a stubbed door, and a fan-out driver refuses. Rows: `ARBORA-PTE-R011`.
+- **SC-011**: Programs give the same results with fewer model requests, and the report names both numbers. Rows: `ARBORA-PTE-R011`.
 
 ## Assumptions
 
 - The caller presents a verified principal, a tenant binding and the scope `mcp:delegate`; the invoke pipeline owns that check.
 - The admitted tool set comes from the caller's authorization projection, the same one `find` and the fleet catalog operations use.
 - Tool items carry effect annotations (read, write, destructive) owned by the fleet catalog; this family reads them, never redefines them.
-- The program is Python run by the harness code step; the operation contract is runtime-agnostic, so a later runtime changes the code step, not the contract.
+- The program is a safe part of Python, run by the interpreter of the harness in a closed process.
 - Durable per-run receipts and replay are a later decision; this family stays event-audited in the first slice.
 
 ## Why a new spec
@@ -99,7 +101,7 @@ Search first, in this repository and by ID prefix in the others:
 
 ## Scope and interfaces
 
-Owned behavior: the composed execution operation `execution.run` (verb `act`, effect write, audit event, scope `mcp:delegate`, HTTP `POST /api/v1/execution/run`), its admitted-set resolution, per-call governance, budgets, effect boundary and code step isolation.
+Owned behavior: the composed execution operation `execution.run` (verb `act`, effect write, audit event, scope `mcp:delegate`, HTTP `POST /api/v1/execution/run`), its admitted-set resolution, per-call governance, budgets, questions to the person and isolation.
 
 Public contracts: the operation parameters and result shape, the closed error members this family uses (`POLICY_DENIED`, `UNKNOWN_TOOL`, `SCOPE_REQUIRED`, `TIMEOUT`, `RATE_LIMITED`, `INTERNAL`), and the per-call audit record shape.
 
@@ -121,3 +123,5 @@ Non-goals: durable engine-backed receipts and replay, per-tenant concurrent-run 
 | FR-009 | `ARBORA-PTE-R009` | plan.md Phase 1 | T-009 |  |
 | FR-010 | `ARBORA-PTE-R010` | plan.md Phase 1 | T-010 |  |
 | FR-011 | `ARBORA-PTE-R011` | plan.md Phase 1 | T-011 |  |
+| FR-012 | `ARBORA-PTE-R012` | plan.md Phase 1 | T-012 |  |
+| FR-013 | `ARBORA-PTE-R013` | plan.md Phase 1 | T-013 |  |

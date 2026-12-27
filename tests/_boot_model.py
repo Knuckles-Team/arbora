@@ -13,7 +13,9 @@ import os
 import re
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 REPLY = "Arbora boot reply: see https://example.org/arbora-boot for details."
 MODEL = "boot-model"
@@ -29,8 +31,22 @@ TOOL_CALL_TRIGGER = "__arbora_test_tool_call__"
 #: The JSON after this text says how a run goes: ``{"requests", "seconds"}``. Each request
 #: takes so long, and each one before the last calls ``find``.
 STEPS_TRIGGER = "__arbora_test_steps__"
+#: The one tool of a run; every other tool is a function in its programs.
+PROGRAM = "run_code"
+_FUNCTION = re.compile(r"^async def (\w+)\(", re.MULTILINE)
 MAX_ASTRAL_REPLY = "😀" * 65_536
 OVERSIZED_EVENT_REPLY = "😀" * 100_000
+
+
+def code_of(tool: str, arguments: Mapping[str, Any]) -> str:
+    """A program with one call of ``tool``, whose answer is the answer of the program."""
+    given = ", ".join(f"{name}={value!r}" for name, value in arguments.items())
+    return f"await {tool}({given})"
+
+
+def _in_a_program(tool: str, arguments: Mapping[str, Any]) -> dict[str, str]:
+    code = code_of(tool, arguments)
+    return {"name": PROGRAM, "arguments": json.dumps({"code": code})}
 
 
 def _completion(reply: str = REPLY) -> dict:
@@ -89,7 +105,7 @@ def _tool_call(messages: list[dict]) -> dict | None:
     if not asked or _texts(messages, "tool"):
         return None
     order = json.loads(asked[-1].split(TOOL_CALL_TRIGGER, 1)[1])
-    function = {"name": order["tool"], "arguments": json.dumps(order["with"])}
+    function = _in_a_program(order["tool"], order["with"])
     return {"index": 0, "id": "call-boot", "type": "function", "function": function}
 
 
@@ -104,7 +120,7 @@ def _next_step(messages: list[dict]) -> dict | None:
     done = len(_texts(messages, "tool"))
     if done + 1 >= _steps(messages).get("requests", 0):
         return None
-    function = {"name": "find", "arguments": json.dumps({"intent": f"step {done}"})}
+    function = _in_a_program("find", {"intent": f"step {done}"})
     return {
         "index": 0,
         "id": f"call-{done}",
@@ -191,12 +207,16 @@ def _is_slow(request: dict, messages: str) -> bool:
     )
 
 
+def _told_first(messages: list[dict]) -> list[str]:
+    return [*_texts(messages, "system"), *_texts(messages, "developer")]
+
+
 def _record_request(request: dict) -> None:
     """Append what the model was given: the texts of each role and the tool names."""
     path = os.getenv("BOOT_MODEL_REQUESTS")
     if not path:
         return
-    messages = request.get("messages", [])
+    messages, offered = request.get("messages", []), request.get("tools", [])
     row = {
         "system": [
             m.get("content")
@@ -205,7 +225,12 @@ def _record_request(request: dict) -> None:
         ],
         "user": [m.get("content") for m in messages if m.get("role") == "user"],
         "told": _texts(messages, "tool"),
-        "tools": [t["function"]["name"] for t in request.get("tools") or ()],
+        "tools": [t["function"]["name"] for t in offered],
+        # What a program of this run can call.
+        "functions": _FUNCTION.findall("\n".join(_told_first(messages))),
+        "offered": offered,
+        "at": time.time(),
+        "settings": sorted(request.keys() - {"messages", "tools"}),
     }
     with Path(path).open("a") as requests:
         requests.write(json.dumps(row) + "\n")

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from meristem.graph.own_settings import own_plan, own_stop
 from pydantic import ValidationError
 
 from arbora.api.ops.run_graph import (
@@ -450,9 +451,7 @@ async def test_installed_au_runtime_events_match_flat_projection(monkeypatch, ou
         AgentRunExecutor,
         DependencyPlan,
         RunFailed,
-        RunPlan,
         RunTask,
-        StopRule,
     )
     from pydantic_ai.messages import ModelResponse, TextPart
     from pydantic_ai.models.function import FunctionModel
@@ -465,7 +464,7 @@ async def test_installed_au_runtime_events_match_flat_projection(monkeypatch, ou
         return ModelResponse(parts=[TextPart(content="PRIVATE OUTPUT")])
 
     tasks = native_plan()["task_plan"]["tasks"]
-    plan = RunPlan(
+    plan = own_plan(
         model=FunctionModel(respond),
         dependency_plan=DependencyPlan(
             tasks=tuple(
@@ -476,7 +475,7 @@ async def test_installed_au_runtime_events_match_flat_projection(monkeypatch, ou
             max_concurrency=2,
             plan_id="plan-one",
         ),
-        stop=StopRule(max_steps=4),
+        stop=own_stop(max_steps=4),
     )
     emitted = []
     executor = AgentRunExecutor(

@@ -49,6 +49,15 @@ RUN_RECORD_KINDS = frozenset(
         "render_receipt_checked",
         "program_reuse",
         "step_usage",
+        # What a run knew before its first request, what it remembered at its end, and
+        # what it went without.
+        "run_opened",
+        "run_remembered",
+        "alternative_taken",
+        "shortcut_taken",
+        # A run or a step of it is put aside until its person decided.
+        "run_parked",
+        "task_parked",
         # What arbora reports: an intent tool that the run called, and that a person's
         # pause holds the run or holds it no more (ARBORA-CAPACITY-R756.3).
         "tool_call",

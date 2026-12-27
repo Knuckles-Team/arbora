@@ -14,7 +14,9 @@ from arbora.api.errors import to_envelope
 from arbora.api.invoke.plan import EgPlanStore, bind_plan
 from arbora.api.ops.approval_host import Approvals
 from arbora.api.ops.approvals import handle_approvals_get
+from arbora.core.run_graph import PARENT_KEY
 from arbora.security.run_tool_subset import bind_run_tool_subset
+from arbora.work_items import RUN_ITEM, STOP_KEY, WAITS_KEY
 from tests.access.test_approval_leases import _held, _Host
 from tests.access.test_shown_arguments import CALLER
 from tests.api.approval_support import person_context
@@ -44,12 +46,13 @@ class Runs:
     def __init__(self, status: str, until: int = 2**60) -> None:
         self.status, self.until = status, until
         self.asked: list[dict[str, Any]] = []
+        self.said: dict[str, Any] = {}
 
     async def get(self, **which: Any) -> dict[str, Any] | None:
         self.asked.append(which)
         if self.status == "down":
             raise ConnectionError("the engine does not answer")
-        row = {"status": self.status, "lease_expires_at_ms": self.until}
+        row = {"status": self.status, "lease_expires_at_ms": self.until} | self.said
         return None if self.status == "absent" else row
 
 
@@ -73,6 +76,88 @@ async def test_the_record_of_the_run_decides(status, until, gone) -> None:
     assert runs.asked == [
         {"tenant": "t", "work_item_id": RUN, "include_lease_expiry": True}
     ]
+
+
+WAITS = {WAITS_KEY: {"action_approval:one": "digest"}}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.35", "ARBORA-PTE-R005.1")
+@pytest.mark.parametrize(
+    ("said", "gone"),
+    [
+        ({"metadata": WAITS}, False),
+        ({"metadata": {WAITS_KEY: {}}}, True),
+        ({"metadata": WAITS | {STOP_KEY: {RUN: 1}}}, True),
+        ({"metadata": WAITS, "cancel_requested": True}, True),
+    ],
+    ids=["waits", "waits for nothing", "was stopped", "was cancelled"],
+)
+async def test_a_run_that_was_put_aside_stands_until_its_person_decides(
+    said: dict[str, Any], gone: bool
+) -> None:
+    runs = Runs("running", 10)
+    runs.said = {"work_item_id": RUN, **said}
+    assert await run_did_not_finish(runs, "t", {"asked_by_run": RUN}, 11) is gone
+
+
+def _row_of(name: str, metadata: dict[str, Any]) -> dict[str, Any]:
+    row = {"work_item_id": RUN_ITEM + name, "status": "running"}
+    return {**row, "metadata": metadata}
+
+
+def _below(name: str) -> dict[str, Any]:
+    return {PARENT_KEY: {"run_id": name}}
+
+
+class Tree:
+    """The records of a waiting step, the agent above it, and the first run."""
+
+    def __init__(self, **first: Any) -> None:
+        self.rows = {
+            RUN_ITEM + "first": {**_row_of("first", {}), **first},
+            RUN_ITEM + "middle": _row_of("middle", _below("first")),
+            RUN_ITEM + "step": _row_of("step", _below("middle") | WAITS),
+        }
+
+    async def get(self, **which: Any) -> dict[str, Any] | None:
+        return self.rows.get(which["work_item_id"])
+
+
+def _stop_of(name: str) -> dict[str, Any]:
+    return {"metadata": {STOP_KEY: {RUN_ITEM + name: 1}}}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.35", "ARBORA-PTE-R005.1")
+@pytest.mark.parametrize(
+    ("first", "gone"),
+    [
+        ({}, False),
+        (_stop_of("first"), True),
+        (_stop_of("middle"), True),
+        (_stop_of("step"), True),
+        (_stop_of("another"), False),
+        ({"cancel_requested": True}, True),
+        ({"status": "failed"}, True),
+        ({"metadata": {PARENT_KEY: {"run_id": "step"}}}, True),
+        ({"metadata": {PARENT_KEY: {"run_id": "nobody"}}}, True),
+    ],
+    ids=[
+        "goes on",
+        "its tree was stopped",
+        "the agent above was stopped",
+        "it was stopped itself",
+        "a neighbour was stopped",
+        "its tree was cancelled",
+        "its tree ended",
+        "a circle",
+        "no first run",
+    ],
+)
+async def test_a_waiting_step_does_not_outlive_the_stop_of_its_tree(
+    first: dict[str, Any], gone: bool
+) -> None:
+    grant = {"asked_by_run": RUN_ITEM + "step"}
+    assert await run_did_not_finish(Tree(**first), "t", grant, 11) is gone
 
 
 async def test_a_request_outside_a_run_and_a_call_of_the_run_itself_ask_nothing() -> (

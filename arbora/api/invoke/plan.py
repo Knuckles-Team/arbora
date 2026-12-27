@@ -1162,6 +1162,18 @@ def _judged_class(binding: PlanBinding, gate: GateResolution | None) -> str:
 _WHERE_TO_DECIDE = "approvals.decide, or the console approvals inbox"
 
 
+def _another_gate(issued: Mapping[str, Any], now: Mapping[str, Any]) -> bool:
+    """Whether the rule of now is not the one that the plan was issued under.
+
+    A plan may have less time than its rule gives, because its run ends sooner. It never
+    has more.
+    """
+    time_, ends = "gate_expires_in_ms", issued.get("gate_expires_in_ms")
+    if not isinstance(ends, int) or ends > now.get(time_, 0):
+        return True
+    return {**issued, time_: 0} != {**now, time_: 0}
+
+
 def _gate_refusal(
     grant: Mapping[str, Any], binding: PlanBinding, gate: GateResolution | None
 ) -> OpError | None:
@@ -1178,7 +1190,7 @@ def _gate_refusal(
         return OpError("PLAN_STALE", {"reason": _UNREADABLE})
     rest = {k: v for k, v in grant.items() if k not in binding.as_grant()}
     rest.pop(_SEALED, None)
-    if gate is not None and rest != stored:
+    if gate is not None and _another_gate(rest, stored):
         return OpError("PLAN_STALE", {"reason": "the approval gate changed"})
     return None
 

@@ -282,6 +282,7 @@ def test_the_fleet_agent_toolset_binds_the_served_intent_verbs(monkeypatch) -> N
             "approval_id": None,
             "answers": None,
             "bypass_of": "",
+            "approved_by": "",
         }
     ]
 
@@ -411,5 +412,6 @@ def test_native_intent_event_emitted(monkeypatch) -> None:
             "approval_id": None,
             "answers": None,
             "bypass_of": "",
+            "approved_by": "",
         }
     ]

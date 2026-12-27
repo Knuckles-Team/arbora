@@ -52,4 +52,6 @@ def acting_context(session: Any, principal: str) -> dict[str, Any]:
     claims.update(
         principal=principal, agent_id=principal, scopes=["identity:self"], delegation=[]
     )
+    # A run may start another one, and only the person themself delegates.
+    claims.pop("delegation_id", None)
     return claims

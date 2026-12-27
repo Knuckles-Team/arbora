@@ -12,12 +12,14 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.asked_questions import QuestionState
 from arbora.core.call_ending import CallEnding
 from arbora.run_records import read_run_records
 from arbora.security.proposer import proposer_of
+from arbora.work_items import waits_of
 
 __all__ = [
     "DOUBTS_KEY",
@@ -44,6 +46,8 @@ _UNKNOWN = CallEnding.UNKNOWN.value
 _MAX_QUESTIONS = 20
 MAX_CALLS = 5_000
 _NAMES = ("op", "server", "tool")
+#: The states of a run in the engine while it works, waits or was put aside.
+_WORKS = frozenset({"leased", "running"})
 _NOT_DONE_YET = frozenset({QuestionState.OPEN, QuestionState.APPROVED})
 #: Endings after which the approval was not used, so the question stands as before.
 _UNUSED = frozenset({CallEnding.ASKED, CallEnding.PLANNED, CallEnding.REFUSED})
@@ -111,13 +115,21 @@ def kept_questions(metadata: Mapping[str, Any]) -> list[dict[str, str]]:
 async def states_of(
     port: Any, session: Any, item: Mapping[str, Any]
 ) -> list[tuple[dict[str, str], QuestionState]]:
-    """Each kept question of ``item`` and its state now, for the person of ``session``.
+    """Each question of ``item`` and its state now, for the person of ``session``.
 
-    A run that did not finish has no question that still counts.
+    A finished run kept those that it left; a working one names those that it waits for. A
+    run that ended without finishing has no question that still counts.
     """
-    kept = kept_questions(item.get("metadata") or {})
-    if port is None or not kept or item.get("status") != "succeeded":
+    if port is None:
         return []
+    read = _READS.get(str(item.get("status")))
+    return [] if read is None else await read(port, session, item)
+
+
+async def _left_open(
+    port: Any, session: Any, item: Mapping[str, Any]
+) -> list[tuple[dict[str, str], QuestionState]]:
+    kept = kept_questions(item.get("metadata") or {})
     principal, _kind = proposer_of(session)
     run_item = str(item.get("work_item_id") or "")
     found = [
@@ -128,6 +140,24 @@ async def states_of(
         for one in kept
     ]
     return [(one, state) for one, state in found if state is not None]
+
+
+async def _waited_for(
+    port: Any, session: Any, item: Mapping[str, Any]
+) -> list[tuple[dict[str, str], QuestionState]]:
+    principal, _kind = proposer_of(session)
+    run_item = str(item.get("work_item_id") or "")
+    found = [
+        await port.shown(session.tenant, principal, run_item, one)
+        for one in list(waits_of(item))[:_MAX_QUESTIONS]
+    ]
+    return [(names, state) for names, state in found if state is not None]
+
+
+#: How the questions of a run are read, by its status; any other run has none that count.
+_READS = MappingProxyType(
+    {"succeeded": _left_open, **dict.fromkeys(_WORKS, _waited_for)}
+)
 
 
 def says_doubts(count: int, unread: bool) -> str:
@@ -152,6 +182,13 @@ def _doubts(item: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _says_now(item: Mapping[str, Any], count: int) -> str:
+    """The same for a run that ended, or that waits for the decision."""
+    if item.get("status") in _WORKS:
+        return f"Waits for your decision, open questions: {count}."
+    return says_open(count)
+
+
 def says_open(count: int) -> str:
     """What a person reads about a run that ended with questions."""
     if count == 1:
@@ -162,9 +199,9 @@ def says_open(count: int) -> str:
 async def open_questions(
     port: Any, session: Any, item: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """What a finished run left: open questions, and calls whose end nobody knows.
+    """What a run waits for or left: open questions, and calls whose end nobody knows.
 
-    It is empty for a run that is simply done.
+    It is empty for a run that is simply done or that waits for nobody.
     """
     facts = _doubts(item)
     states = await states_of(port, session, item)
@@ -173,7 +210,8 @@ async def open_questions(
     ]
     if not still:
         return facts
-    told = " ".join(filter(None, (says_open(len(still)), facts.get("message"))))
+    said = _says_now(item, len(still))
+    told = " ".join(filter(None, (said, facts.get("message"))))
     return {**facts, "openQuestions": still, "message": told}
 
 

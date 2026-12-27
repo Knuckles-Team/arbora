@@ -3,6 +3,7 @@ from functools import partial
 from arbora.core.settings import RuntimeConfig
 from arbora.current_plan_publication import publication_scope
 from arbora.run_origin import RunOriginRegistry
+from tests import program_calls
 from tests._no_agent_stop import no_agent_stop
 
 """Actual governed ACP path; model and EG/effect owners are controlled test ports."""
@@ -20,7 +21,7 @@ import httpx
 import pytest
 from meristem import host_ports
 from meristem.host_ports import HostPorts
-from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart, ToolCallPart
+from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -256,7 +257,7 @@ async def central(http_server, chain, monkeypatch):
         ):
             return ModelResponse(parts=[TextPart("central answer")])
         return ModelResponse(
-            parts=[ThinkingPart("private thought"), ToolCallPart("find", {})]
+            parts=[ThinkingPart("private thought"), program_calls.part("find", {})]
         )
 
     controlled = FunctionModel(model)

@@ -121,6 +121,34 @@ def test_an_agent_that_is_being_set_up_says_at_the_a2a_door_when_to_come_again()
     assert denied.status_code == 403 and "Retry-After" not in denied.headers
 
 
+@pytest.mark.spec("ARBORA-OPS-R009.13")
+@pytest.mark.parametrize(
+    ("reason", "seconds"),
+    [
+        ("agent_being_set_up", 1),
+        ("agent_check_unavailable", 5),
+        ("agent_set_up_fails", 300),
+        ("arbora_may_not_ask", None),
+        ("agent_removed", None),
+    ],
+)
+def test_a_refusal_with_seconds_is_offered_for_a_repeat(
+    reason: str, seconds: int | None
+) -> None:
+    from arbora.a2a.agent_start import AgentStartRefused
+    from arbora.api.errors import to_envelope
+    from arbora.api.http.refusal_headers import refusal_headers
+
+    status, answer = to_envelope(
+        AgentStartRefused(reason), op="agents.run", request_id="r", registry_digest="d"
+    )
+    error = answer["error"]
+    assert error["details"].get("retry_after_s") == seconds
+    assert error["retryable"] is (seconds is not None)
+    header = refusal_headers(status, answer).get("Retry-After")
+    assert header == (None if seconds is None else str(seconds))
+
+
 async def test_agents_run_takes_no_workflow_identity_from_a_caller() -> None:
     message = {"metadata": {"workflow_identity": {"workflow_id": "nightly"}}}
     with pytest.raises(AgentStartRefused) as refused:

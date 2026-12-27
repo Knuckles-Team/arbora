@@ -19,7 +19,7 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from types import MappingProxyType
 from typing import Any
@@ -42,6 +42,9 @@ __all__ = [
     "engine_process_reader",
     "engine_run_delegations",
     "engine_identity_sender",
+    "carried_scopes",
+    "delegation_of_start",
+    "passed_on",
     "resolve_run_delegation",
     "run_delegation_id",
 ]
@@ -302,6 +305,89 @@ def run_standing(
     return ask
 
 
+async def delegation_of_start(
+    read: DelegationStateReader | None, *, tenant: str, task_id: str
+) -> ResolvedRunDelegation:
+    """The delegation that the admission of a run recorded, or refuse to begin it.
+
+    Without it the requests of the run would hold every right of the person, and nobody
+    would see it. So a missing record, or a host that can not read one, ends the run.
+    """
+    from .run_worker import RunWorkerRefused
+
+    state = None
+    if read is not None:
+        try:
+            state = await read(run_delegation_id(task_id))
+        except Exception:
+            logger.warning("the delegation of a run was not read", exc_info=True)
+    record = (state or {}).get("record")
+    whole = isinstance(record, Mapping) and (
+        record.get("tenant"),
+        record.get("run_id"),
+        _text(record.get("kind")),
+    ) == (tenant, task_id, AGENT_RUN_KIND)
+    if not whole or not isinstance(record, Mapping):
+        raise RunWorkerRefused(DELEGATION_INVALID)
+    return ResolvedRunDelegation(
+        delegation_id=run_delegation_id(task_id),
+        principal=str(record.get("principal") or ""),
+        operations=tuple(str(name) for name in record.get("operations") or ()),
+        expires_at_ms=_ends_at_ms(record),
+    )
+
+
+def passed_on(session: Any) -> Any:
+    """``session`` with the rights that it may give to a run which it starts.
+
+    A run gives at most those of its own delegation. The engine adds the bound of the
+    person: it takes no record with a right that the person does not hold now.
+    """
+    if not session.run_operations:
+        return session
+    return replace(session, scopes=session.run_operations)
+
+
+def passed_on_rights(session: Any, tools: Sequence[str]) -> dict[str, Any]:
+    """What the record of a run names, which ``session`` starts with ``tools``.
+
+    Scopes, never operation ids: what a run needs and the scopes of its tools that the
+    token carries. The engine bounds them by the role of the person.
+    """
+    giver = passed_on(session)
+    return {
+        "operations": needed_scopes(giver),
+        "optional": offered_tool_scopes(giver, tools),
+        "carried": carried_scopes(giver),
+        "within": granted_scopes(giver),
+    }
+
+
+async def delegation_of_work(
+    read: DelegationStateReader | None, session: Any, task_id: str
+) -> ResolvedRunDelegation | None:
+    """The delegation of the admission, or refuse.
+
+    There is none where nobody signs in, nor with an engine that takes none in a request of
+    the person.
+    """
+    from arbora.pin_lag.medulla import own_delegation_served
+    from arbora.security.anonymous import admitted_actor
+
+    if not own_delegation_served() or admitted_actor(session.actor):
+        return None
+    return await delegation_of_start(read, tenant=str(session.tenant), task_id=task_id)
+
+
+def carried_scopes(session: Any) -> tuple[str, ...]:
+    """The single rights of the starter that a run carries (ARBORA-A2A-R001.2.2.5)."""
+    from arbora.pin_lag.medulla import own_delegation_served
+    from arbora.security.run_carried import carried
+
+    # Any other engine never sees them: the requests of a run name no delegation there.
+    return tuple(sorted(carried(session.scopes))) if own_delegation_served() else ()
+
+
 def needed_scopes(session: Any) -> tuple[str, ...]:
     """The scopes every run needs; refuse a token without one, and name it.
 
@@ -346,6 +432,23 @@ def offered_tool_scopes(session: Any, tools: Sequence[str]) -> tuple[str, ...]:
     for tool in tools:
         wanted |= TOOL_REQUIRED_SCOPES.get(tool, frozenset())
     return tuple(sorted(wanted & set(session.scopes)))
+
+
+def _agent_part(agent: str) -> dict[str, str]:
+    """The agent of the run for its record, where the engine keeps it."""
+    from arbora.pin_lag.medulla import own_delegation_served
+
+    return {"agent": agent} if agent and own_delegation_served() else {}
+
+
+def _asked_in_turn(
+    needed: Sequence[str], optional: Sequence[str], carried: Sequence[str]
+) -> Iterator[tuple[str, ...]]:
+    """What is asked for: everything, then ``needed`` with less and less besides."""
+    if carried:
+        yield (*needed, *optional, *carried)
+    for extra in _widest_first(optional):
+        yield (*needed, *extra)
 
 
 def _widest_first(optional: Sequence[str]) -> Iterator[tuple[str, ...]]:
@@ -395,7 +498,9 @@ class EngineRunDelegations:
         operations: Sequence[str],
         ends_at: int,
         optional: Sequence[str] = (),
+        carried: Sequence[str] = (),
         within: Collection[str] = (),
+        agent: str = "",
         acting_as: Mapping[str, Any] | None = None,
     ) -> str:
         """Record the run's delegation and answer its id; refuse on the pinned release.
@@ -406,6 +511,10 @@ class EngineRunDelegations:
         the user's engine roles grant. Only the engine knows those roles and it stores
         nothing it refuses, so the widest set is asked first. When the needed scopes
         alone exceed the roles, the refusal names them.
+
+        ``carried`` are the single rights of the starter that a run may have. They are
+        recorded together or, when the engine does not grant them all, not at all. ``agent``
+        names the agent of the run, where the engine keeps it.
 
         An earlier try of the same admission may have recorded the delegation and then
         stopped. That record is used when it is this run's own, still active, and holds
@@ -418,10 +527,11 @@ class EngineRunDelegations:
             raise ValueError("an agent-run delegation names at least one operation")
         delegation_id = run_delegation_id(task_id)
         run = (delegation_id, tenant, principal, run_id)
+        sets = _asked_in_turn(operations, optional, carried)
         token = ACTING_USER.set(acting_as)
         try:
             await self._record_or_reuse(
-                run, operations, optional, frozenset(within), ends_at
+                (*run, agent), operations, sets, frozenset(within), ends_at
             )
         finally:
             ACTING_USER.reset(token)
@@ -431,13 +541,13 @@ class EngineRunDelegations:
         self,
         run: tuple[str, ...],
         operations: Sequence[str],
-        optional: Sequence[str],
+        sets: Iterator[tuple[str, ...]],
         within: frozenset[str],
         ends_at: int,
     ) -> None:
         """Record the run's delegation, or accept the one an earlier try recorded."""
         try:
-            await self._record_widest(run, operations, optional, ends_at)
+            await self._record_widest(run, operations, sets, ends_at)
         except A2ADelegationUnavailable as refusal:
             if refusal.reason != COLLISION or not await self._is_recorded(run, within):
                 raise
@@ -446,7 +556,7 @@ class EngineRunDelegations:
         """Whether the engine's record is this run's own and usable by this token."""
         if self._read is None:
             return False
-        delegation_id, tenant, principal, run_id = run
+        delegation_id, tenant, principal, run_id, _agent = run
         try:
             state = await self._read(delegation_id)
         except Exception:  # a record that can not be read proves nothing
@@ -472,12 +582,12 @@ class EngineRunDelegations:
         self,
         run: tuple[str, ...],
         operations: Sequence[str],
-        optional: Sequence[str],
+        sets: Iterator[tuple[str, ...]],
         ends_at: int,
     ) -> None:
         """Record the widest set of scopes the engine grants, never less than ``operations``."""
-        for extra in _widest_first(optional):
-            code = await self._attempt(*run, (*operations, *extra), ends_at)
+        for asked in sets:
+            code = await self._attempt(*run, asked, ends_at)
             if code is None:
                 return
             if code != EXCEEDS_GRANTS:
@@ -501,6 +611,7 @@ class EngineRunDelegations:
         tenant: str,
         principal: str,
         run_id: str,
+        agent: str,
         operations: Sequence[str],
         ends_at: int,
     ) -> None:
@@ -516,6 +627,7 @@ class EngineRunDelegations:
                         "tool": "",
                         "kind": AGENT_RUN_KIND,
                         "run_id": run_id,
+                        **_agent_part(agent),
                         "operations": sorted(set(operations)),
                         "expires_at": ends_at * 1000,
                     },

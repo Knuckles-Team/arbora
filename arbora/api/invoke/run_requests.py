@@ -26,6 +26,7 @@ from arbora.api.registry import Effect, FreeInRun
 from arbora.api.registry.spec import BRAKES
 from arbora.run_origin import acts_in_run, in_agent_run
 from arbora.security.operation_result import OpError
+from arbora.security.run_carried import carried
 
 __all__ = [
     "ASKS_A_PERSON",
@@ -115,8 +116,20 @@ async def with_run_rule(call: Any, held: Callable[[Any], Awaitable[bool]]) -> An
     return call
 
 
+def _needs_the_starter(call: Any) -> bool:
+    """Whether a run asks for a change that needs a right which no run carries."""
+    needed = frozenset(call.op.scopes)
+    in_delegation = bool(getattr(call.caller.session, "run_delegation", ""))
+    return in_delegation and carried(needed) != needed
+
+
 async def _is_held(call: Any, held: Callable[[Any], Awaitable[bool]]) -> bool:
-    known = (call.op.only_a_person, bool(call.arguments.get("approved_writes")))
+    known = (
+        call.op.only_a_person,
+        bool(call.arguments.get("approved_writes")),
+        # Only the yes of a person carries it out (ARBORA-A2A-R001.2.2.6).
+        _needs_the_starter(call),
+    )
     return any(known) or await held(call)
 
 

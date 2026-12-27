@@ -914,3 +914,83 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9230 [US1] ARBORA-FLEET-R101.38 Name the address that `fleet.server.update` replaces.
   - Files: `arbora/api/ops/fleet.py`, `arbora/fleet/server_registry.py`.
   - Release: the release after the current one.
+- [ ] T9231 [US1] ARBORA-FLEET-R170.1 One brief says what this person has and how it is used.
+  - Files: `arbora/ecosystem/brief.py`, `arbora/api/ops/ecosystem_guide.py`.
+  - Outcome: The answer must hold the text, its digest and its size, within the bound of the settings.
+  - Refusal triggers: SCOPE_REQUIRED.
+  - Accept: `pytest tests/ecosystem/test_brief.py::test_the_start_is_the_same_for_everybody_and_the_digest_is_not -q`.
+- [ ] T9232 [US1] ARBORA-FLEET-R170.2 The request is looked up once before the first model request.
+  - Files: `arbora/ecosystem/look.py`, `arbora/agent_host/ecosystem_guide.py`.
+  - Outcome: The run must get the fitting entries within the bound of the settings, and the names of what was not reachable.
+  - Refusal triggers: SCOPE_REQUIRED.
+  - Accept: `pytest tests/test_ecosystem_served.py::test_a_run_is_told_what_fits_before_its_first_request -q`.
+- [ ] T9233 [US1] ARBORA-FLEET-R170.3 A fitting connector tool is a tool of the run with its own schema.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The first model request must offer them with their schemas.
+  - Refusal triggers: UNKNOWN_TOOL.
+  - Accept: `pytest tests/agent_host/test_ecosystem_ports.py::test_a_typed_call_is_the_same_act_as_by_hand -q`.
+- [ ] T9234 [US1] ARBORA-FLEET-R170.4 A name that does not exist is refused with those that do.
+  - Files: `arbora/ecosystem/unknown_names.py`, `arbora/ecosystem/nearest.py`, `arbora/api/mcp/verbs.py`, `arbora/fleet/gateway_ops.py`.
+  - Outcome: Nothing must be sent, and the refusal must name what is near.
+  - Refusal triggers: UNKNOWN_OP, UNKNOWN_TOOL, VERB_MISMATCH, INVALID_ARGUMENT.
+  - Accept: `pytest tests/ecosystem/test_unknown_names.py::test_a_misspelt_argument_names_the_right_one -q`.
+- [ ] T9235 [US1] ARBORA-FLEET-R170.5 The own systems are asked before public knowledge.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The record must show the look and each source used.
+  - Refusal triggers: none.
+  - Accept: `pytest tests/test_ecosystem_served.py::test_the_record_of_a_run_shows_its_look -q`.
+- [ ] T9236 [US1] ARBORA-FLEET-R170.6 A run recalls what is remembered of its person.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The run must get the fitting memories that this person may read now.
+  - Refusal triggers: none.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_two_persons_and_two_agents_recall_only_their_own -q`.
+- [ ] T9237 [US1] ARBORA-FLEET-R170.7 A run keeps what is worth knowing, and never a secret.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The memory must hold the text with owner, author, source and time, or nothing.
+  - Refusal triggers: MEMORY_NOT_ALLOWED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_a_protected_answer_and_a_secret_are_not_kept -q`.
+- [ ] T9238 [US1] ARBORA-FLEET-R170.8 A memory of one agent is absent for every other agent.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: No agent must read the level of another one.
+  - Refusal triggers: MEMORY_NOT_ALLOWED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_content_can_not_make_an_agent_read_the_level_of_another -q`.
+- [ ] T9239 [US1] ARBORA-FLEET-R170.9 The person sees, corrects, moves, deletes and switches off.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The change must hold for the next run.
+  - Refusal triggers: SCOPE_REQUIRED, NOT_FOUND.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_a_switched_off_agent_keeps_and_recalls_nothing -q`.
+- [ ] T9240 [US1] ARBORA-FLEET-R170.10 A shared memory uses the sharing of the engine.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The next recall of each recipient must follow the share.
+  - Refusal triggers: SHARE_NOT_ALLOWED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py::test_a_share_taken_back_is_gone_from_the_next_recall -q`.
+- [ ] T9241 [US1] ARBORA-FLEET-R170.11 Every door tells the same.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: Equal persons must get the equal brief at each door.
+  - Refusal triggers: none.
+  - Accept: `pytest tests/test_ecosystem_served.py::test_every_door_gives_the_same_brief -q`.
+- [ ] T9242 [US1] ARBORA-FLEET-R170.12 What a run is offered is measured.
+  - Files: new: `tests/evals/test_ecosystem_questions.py`.
+  - Outcome: A report must show each number, and the time must have a p95 of at most 300 ms on a warm host.
+  - Refusal triggers: none.
+  - Accept: `pytest tests/evals/test_ecosystem_questions.py::test_the_expected_call_is_offered -q`.
+- [ ] T9243 [US1] ARBORA-FLEET-R170.13 A corrected mistake improves the next look.
+  - Files: new: `tests/ecosystem/test_learned_names.py`.
+  - Outcome: The next look for a like request must offer the right name first.
+  - Refusal triggers: none.
+  - Accept: `pytest tests/ecosystem/test_learned_names.py::test_an_approved_hint_comes_first -q`.
+- [ ] T9244 [US1] ARBORA-FLEET-R170.14 Allowed run records can be exported for training.
+  - Files: new: `tests/ecosystem/test_training_export.py`.
+  - Outcome: The export must hold only runs whose person allowed it.
+  - Refusal triggers: SCOPE_REQUIRED.
+  - Accept: `pytest tests/ecosystem/test_training_export.py::test_a_run_without_consent_is_absent -q`.
+- [ ] T9245 [US1] ARBORA-FLEET-R170.15 A memory shows who stated it.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: An answer must show the true author of each memory.
+  - Refusal triggers: MEMORY_NOT_ALLOWED.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.
+- [ ] T9246 [US1] ARBORA-FLEET-R170.16 A memory can be linked to what it is about.
+  - Files: `arbora/agent_host/ecosystem_ports.py`.
+  - Outcome: The recall must find what belongs to the record, and show no foreign one.
+  - Refusal triggers: NOT_FOUND.
+  - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.

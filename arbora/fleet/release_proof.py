@@ -47,6 +47,7 @@ __all__ = [
     "PackEffects",
     "PackScopes",
     "asked_scopes",
+    "may_know",
     "asks_no_more",
     "asks_until_proven",
     "as_declared_to",
@@ -651,6 +652,12 @@ def asked_scopes(server: str) -> frozenset[str] | None:
         return frozenset(found.pack_scopes)
     known = view.pack_scopes.get(server)
     return known if found.has_pack or server in view.pack_effects else frozenset()
+
+
+def may_know(caller: Any, server: str) -> bool:
+    """Whether the caller could use a connector whose tools nobody lists now."""
+    scopes, asked = caller.effective_scopes, asked_scopes(server)
+    return "fleet:control" in scopes or (asked is not None and asked <= scopes)
 
 
 def known_facts(server: str) -> Facts:

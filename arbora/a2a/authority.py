@@ -42,6 +42,7 @@ from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 from arbora.run_pauses import RunPauses
 from arbora.security.people import directory_people
+from arbora.security.run_rights import starts_for_the_run
 from arbora.tree_budgets import TreeBudgets
 
 from .agent_start import (
@@ -350,6 +351,8 @@ class WorkItemA2AAuthority:
         # holds a reference so a running turn is never garbage collected.
         self._detached: set[asyncio.Task[Any]] = set()
         self.task_plan_config = task_plan_config
+        #: Set by the served host: its engine names the item of each run.
+        self.engine_names_runs = False
         self.hosted_invocation = hosted_invocation
         #: Writes the team records and applies the coordination decision at admission
         #: (ARBORA-OPS-R877); ``None`` until the host binds one.
@@ -369,6 +372,7 @@ class WorkItemA2AAuthority:
             outputs=self.outputs,
             push=lambda: self.push,
             task_plan_config=lambda: self.task_plan_config,
+            native_runs=lambda: self.native_runs,
             agents=self.agents,
             history=RunHistory(
                 list_page=self._conversation_page,
@@ -438,6 +442,14 @@ class WorkItemA2AAuthority:
         ):
             raise A2AInvalid("idempotency_key_invalid", field="idempotency_key")
         return task_id_of(tenant, owner_ref, rendered)
+
+    @property
+    def native_runs(self) -> bool:
+        """Whether the engine names the item of each run, and so keeps its checkpoints.
+
+        A served host always works so (ARBORA-PTE-R005.1); a task plan needs it too.
+        """
+        return self.engine_names_runs or self.task_plan_config is not None
 
     @staticmethod
     def _work_item_id(task_id: str) -> str:
@@ -619,12 +631,9 @@ class WorkItemA2AAuthority:
     ) -> tuple[str, bool]:
         from arbora import work_items
 
-        native = self.task_plan_config is not None
+        native = self.native_runs
+        self._require_plan_config()
         if native:
-            from arbora.core.task_plan_config import TaskPlanConfig
-
-            if not isinstance(self.task_plan_config, TaskPlanConfig):
-                raise TypeError("trusted TaskPlanConfig is required")
             metadata = {**metadata, "a2a_run_id": task_id}
         from medulla import EngineResponseError
 
@@ -650,6 +659,13 @@ class WorkItemA2AAuthority:
             _refuse_submission(exc)
             raise
 
+    def _require_plan_config(self) -> None:
+        from arbora.core.task_plan_config import TaskPlanConfig
+
+        config = self.task_plan_config
+        if config is not None and not isinstance(config, TaskPlanConfig):
+            raise TypeError("trusted TaskPlanConfig is required")
+
     async def run_of_key(self, key: str) -> dict[str, Any] | None:
         """The item of the run that this caller started with ``key``, if there is one."""
         session = self._session(OWN_WORK_SCOPE)
@@ -665,7 +681,7 @@ class WorkItemA2AAuthority:
         A native run gets its item id from the engine, so the item is found by its run
         id. Any other item has the id that arbora gave it.
         """
-        named = self._work_item_id(task_id) if self.task_plan_config is None else ""
+        named = "" if self.native_runs else self._work_item_id(task_id)
         match = {"a2a_schema": _A2A_METADATA_SCHEMA}
         tenant = str(session.tenant)
         return item_of_run(work_engine, tenant, task_id, item_id=named, match=match)
@@ -678,6 +694,7 @@ class WorkItemA2AAuthority:
         session: Any,
         task_id: str,
         tools: tuple[str, ...],
+        agent: str,
         step: Any = None,
     ) -> dict[str, Any]:
         """Name the run's ``agent_run`` delegation in the item metadata.
@@ -698,10 +715,8 @@ class WorkItemA2AAuthority:
 
         from .run_delegation import (
             DELEGATION_KEY,
-            granted_scopes,
-            needed_scopes,
-            offered_tool_scopes,
             owner_ref_of,
+            passed_on_rights,
             run_delegation_id,
         )
         from .run_session import run_ends_at
@@ -717,14 +732,11 @@ class WorkItemA2AAuthority:
                 principal=principal,
                 task_id=task_id,
                 run_id=task_id,
-                # Scopes, never operation ids: what a run needs and the scopes of its
-                # tools that the token carries. The engine bounds them by the user's role.
-                operations=needed_scopes(session),
                 ends_at=run_ends_at(
                     session, now=self.clock(), seconds=self.runs.seconds
                 ),
-                optional=offered_tool_scopes(session, tools),
-                within=granted_scopes(session),
+                **passed_on_rights(session, tools),
+                agent=agent,
                 acting_as=acting_context(session, principal),
             )
         return {
@@ -800,10 +812,7 @@ class WorkItemA2AAuthority:
             owner_ref=owner_ref,
             request_digest=request_digest,
         )
-        if (
-            self.task_plan_config is not None
-            and item["metadata"].get("a2a_run_id") != run_id
-        ):
+        if self.native_runs and item["metadata"].get("a2a_run_id") != run_id:
             raise A2AIdempotencyConflict("A2A native run identity conflicts")
         return item
 
@@ -887,6 +896,7 @@ class WorkItemA2AAuthority:
             **fields,
         )
 
+    @starts_for_the_run
     async def admit_child_message(
         self,
         *,
@@ -949,6 +959,7 @@ class WorkItemA2AAuthority:
             "created": created,
         }
 
+    @starts_for_the_run
     async def admit_continuation(
         self,
         *,
@@ -1011,6 +1022,7 @@ class WorkItemA2AAuthority:
             session=session,
             task_id=run_id,
             tools=checked.tools,
+            agent=route.agent_name,
         )
         item_id, created = await asyncio.to_thread(
             self._admit,
@@ -1079,6 +1091,7 @@ class WorkItemA2AAuthority:
         )
         return {**metadata, **part}
 
+    @starts_for_the_run
     async def dispatch(
         self,
         *,
@@ -1145,6 +1158,7 @@ class WorkItemA2AAuthority:
             session=session,
             task_id=task_id,
             tools=checked.tools,
+            agent=decision.agent_name,
             step=step,
         )
         item_id, created = await asyncio.to_thread(
@@ -1157,7 +1171,7 @@ class WorkItemA2AAuthority:
             metadata=metadata,
         )
         run_id = task_id
-        if self.task_plan_config is not None:
+        if self.native_runs:
             task_id = item_id
         if item_id != self._work_item_id(task_id):
             raise RuntimeError("canonical A2A WorkItem returned an invalid identity")
@@ -1226,7 +1240,7 @@ class WorkItemA2AAuthority:
         """Keep native receipt attachment separate from dispatch control flow."""
         task = self.project_held(item, task_id=task_id)
         task.metadata["arbora"].update(_next_step(item))
-        if self.task_plan_config is not None:
+        if self.native_runs:
             await self._attach_run_usage(task, item, session)
         elif usage is not None:
             task.metadata["arbora"]["usage"] = {

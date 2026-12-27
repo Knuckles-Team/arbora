@@ -28,3 +28,9 @@ Each task names exactly one row and lands with its proof. Tasks run producer fir
 - [ ] T021 [US1] ARBORA-PTE-R010 Build the composition benchmark and its evals subcommand.
 - [ ] T022 [P] [US1] ARBORA-PTE-R010 Bind the benchmark test through the real invoke pipeline.
 - [x] T023 [P] [US1] ARBORA-PTE-R011 Bind the code-mode benchmark: one stubbed door, a four-call program in one `execution.run` against sequential `fleet.call`; round trips and wall time measured; the fan-out driver and the empty program refuse.
+- [x] T024 [US1] ARBORA-PTE-R005.1 A wait that lasts too long is put aside and goes on later.
+- [x] T025 [US1] ARBORA-PTE-R005.2 A refused call is not asked again in the same run.
+- [ ] T026 [US1] ARBORA-PTE-R012 Each connector tool is a function with names and types.
+- [ ] T9803 [US1] ARBORA-PTE-R013 Arbora offers, stores and withdraws programs that worked. Next release.
+- [x] T9756 ARBORA-PTE-R007.2 Each door gives the model programs and no other tool. Bound to tests/execution/test_programs_only_real_boot.py. Size: S.
+- [x] T9757 ARBORA-PTE-R004.1 The operator sets each bound of a program. Bound to tests/core/test_run_bounds.py. Size: S.

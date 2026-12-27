@@ -14,9 +14,12 @@ import hashlib
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
+from functools import partial
 from typing import Any
 
 from arbora.agent_runs import NativeRunContext, current_native_run
+from arbora.core.call_secrets import current_secrets
+from arbora.core.call_texts import beside_the_loop
 from arbora.semantic_provisioning import CONTROL_GRAPH
 from arbora.work_items import BEGINS_ANEW
 
@@ -25,6 +28,46 @@ logger = logging.getLogger(__name__)
 
 class CheckpointUnavailable(RuntimeError):
     """The engine cannot restore or save the checkpoint; nothing resumes from it."""
+
+
+#: The kept record is one JSON object with the conversation as it is, never a text in a text.
+_BEGINS, _BETWEEN, _ENDS = '{"hidden":', ',"conversation":', "}"
+
+
+def _with_places(content: str) -> str:
+    """The conversation, and before it where the texts are that stay hidden.
+
+    The texts themselves stand in the conversation alone (ARBORA-A2A-R022.5.2).
+    """
+    secrets = current_secrets()
+    places, too_many = secrets.places(content), secrets.too_many
+    head = {"digest": _digest(content), "places": places, "too_many": too_many}
+    said = json.dumps(head, separators=(",", ":"))
+    return f"{_BEGINS}{said}{_BETWEEN}{content}{_ENDS}"
+
+
+def _parted(kept: str) -> tuple[Any, str]:
+    """What stands before the conversation, and the conversation, letter by letter."""
+    if not kept.startswith(_BEGINS):
+        raise ValueError("no places")
+    head, end = json.JSONDecoder().raw_decode(kept, len(_BEGINS))
+    if not (kept.startswith(_BETWEEN, end) and kept.endswith(_ENDS)):
+        raise ValueError("no conversation")
+    return head, kept[end + len(_BETWEEN) : -len(_ENDS)]
+
+
+def _hidden_again(kept: str) -> str:
+    """The conversation; its secrets are hidden again before anybody works with it."""
+    try:
+        head, content = _parted(kept)
+        if head["digest"] != _digest(content) or type(head["too_many"]) is not bool:
+            raise ValueError("the places are of another conversation")
+        current_secrets().take_up(content, head["places"], head["too_many"])
+    except (ValueError, KeyError, TypeError):
+        # Without the text of the fault: it can hold a part of the conversation.
+        reason = "the places of the secrets do not fit the kept conversation"
+        raise CheckpointUnavailable(reason) from None
+    return content
 
 
 def _digest(content: str) -> str:
@@ -46,8 +89,10 @@ class EngineHostCheckpoint:
             "lease_epoch": claim["lease_epoch"],
             "fencing_token": claim["fencing_token"],
         }
+        # The run stays the same when another claim goes on with it. Each read and write
+        # names the live fence itself, so an earlier holder reaches nothing.
         self.admission_identity = _digest(
-            json.dumps([owner.run_id, owner.work_item_id, *self._fence.values()])
+            json.dumps([owner.run_id, owner.work_item_id])
         )
 
     async def restore(self) -> str | None:
@@ -87,7 +132,9 @@ class EngineHostCheckpoint:
 
     def _taken_up(self, content: str) -> str | None:
         """Nothing for a run that begins anew: its next save replaces ``content``."""
-        return None if self._owner.claim.get(BEGINS_ANEW) else content
+        if self._owner.claim.get(BEGINS_ANEW):
+            return None
+        return _hidden_again(content)
 
     async def save(self, content: str) -> None:
         """Save ``content`` as the next revision; a concurrent writer conflicts."""
@@ -99,8 +146,18 @@ class EngineHostCheckpoint:
         if not self._known:
             await self.restore()
         owner = self._owner
+        content = await beside_the_loop(content, partial(_with_places, content))
         digest = _digest(content)
-        key = _digest(json.dumps([self.admission_identity, self._revision, digest]))
+        key = _digest(
+            json.dumps(
+                [
+                    self.admission_identity,
+                    *self._fence.values(),
+                    self._revision,
+                    digest,
+                ]
+            )
+        )
         request = {
             "context_id": owner.context_id,
             "expected_revision": self._revision,
@@ -127,6 +184,14 @@ class EngineHostCheckpoint:
         self._revision = receipt.revision
 
 
+def _is_kept(owner: NativeRunContext, plan: Any) -> bool:
+    """Whether the engine keeps the work of the run.
+
+    What a run in the folder of a person did stands at the client.
+    """
+    return owner.owner_graph is not None and plan.client_transport is None
+
+
 def checkpoint_store(
     engine_provider: Callable[[], Any],
 ) -> Callable[[Any, Any], contextlib.AbstractAsyncContextManager[Any]]:
@@ -141,10 +206,9 @@ def checkpoint_store(
     async def bind(
         request: Any, plan: Any
     ) -> AsyncIterator[EngineHostCheckpoint | None]:
-        del plan
         owner = current_native_run(request)
         engine = engine_provider()
-        if owner is None or owner.owner_graph is None or engine is None:
+        if owner is None or engine is None or not _is_kept(owner, plan):
             yield None
             return
         client = engine.graph_compute.for_graph(owner.owner_graph).async_client

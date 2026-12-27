@@ -22,7 +22,7 @@ from tests.scenarios._use_case_judge import (
     judge,
     owners_of,
 )
-from tests.scenarios._use_case_model import PART, _answer, _heard
+from tests.scenarios._use_case_model import PART, _answer, _heard, _sent
 from tests.scenarios._use_case_orders import declared_reads
 from tests.scenarios._use_case_parts import Part, _reach, split_by
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
@@ -519,10 +519,11 @@ def test_a_question_of_a_person_is_asked_once_and_not_step_by_step(
 def test_the_steered_model_asks_and_then_sends_the_approved_plan_once() -> None:
     orders = {"a-case/0": [{"server": "s", "tool": "change", "arguments": {}}]}
     ask = {"role": "user", "content": f"Do it. ({PART}a-case/0)"}
-    tools = [{"type": "function", "function": {"name": "act"}}]
-    request: dict[str, Any] = {"messages": [ask], "tools": tools}
+    tools = [{"type": "function", "function": {"name": "run_code"}}]
+    given = {"role": "system", "content": "async def act(*, op: str) -> Any:"}
+    request: dict[str, Any] = {"messages": [given, ask], "tools": tools}
     first = _answer(request, orders)["tool_calls"][0]
-    asked = json.loads(first["function"]["arguments"])
+    asked = _sent(first["function"]["arguments"])
     assert (asked["op"], asked["params"]["tool"]) == ("fleet.call", "change")
     waits = {"plan": {"plan_ref": "p-1", "approval_id": "a-1"}}
     told = {"role": "tool", "tool_call_id": first["id"], "content": json.dumps(waits)}
@@ -530,20 +531,21 @@ def test_the_steered_model_asks_and_then_sends_the_approved_plan_once() -> None:
     ended = _answer(request, orders)["content"]
     assert "waits" in ended
     # It says what the systems gave, and nothing that arbora adds.
-    given = {"value": {"content": [{"text": '{"disk": 97, "ok": true}'}]}}
-    said = {"ok": True, "result": given, "meta": {"registry_digest": "4dd9"}}
+    systems = {"value": {"content": [{"text": '{"disk": 97, "ok": true}'}]}}
+    said = {"ok": True, "result": systems, "meta": {"registry_digest": "4dd9"}}
     heard = [{"role": "tool", "content": json.dumps(said)}]
     assert _heard(heard) == "The systems say: 97. "
 
     send = json.dumps({"op": "fleet.call", "plan_ref": "p-1", "execute": True})
     line = f"{ended}\nTo send it, call act with {send}. The plan holds the rest."
     request["messages"] = [
+        given,
         ask,
         {"role": "assistant", "content": line},
         {"role": "user", "content": "Go on."},
     ]
     [again] = _answer(request, orders)["tool_calls"]
-    assert json.loads(again["function"]["arguments"])["plan_ref"] == "p-1"
+    assert _sent(again["function"]["arguments"])["plan_ref"] == "p-1"
     done = {"role": "tool", "tool_call_id": again["id"], "content": "sent"}
     request["messages"] += [{"role": "assistant", "tool_calls": [again]}, done]
     assert "tool_calls" not in _answer(request, orders)

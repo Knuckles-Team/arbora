@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from meristem.graph.state import RunBudget, RunRequest, StopRule
+from meristem.graph.own_settings import own_budget, own_harness, own_stop
+from meristem.graph.state import RunRequest
 
 from arbora import agent_runs
 from arbora.a2a.tool_subset import (
@@ -44,8 +45,8 @@ def carrying_harness(monkeypatch: pytest.MonkeyPatch) -> None:
 class Plan:
     harness: Any
     tool_names: tuple[str, ...] = ()
-    budget: Any = field(default_factory=RunBudget)
-    stop: Any = field(default_factory=StopRule)
+    budget: Any = field(default_factory=own_budget)
+    stop: Any = field(default_factory=own_stop)
 
 
 @pytest.mark.spec("ARBORA-A2A-R002.2.1")
@@ -67,7 +68,7 @@ def test_the_plan_carries_the_selected_subset_in_the_harness_field(
 
 @pytest.mark.spec("ARBORA-A2A-R002.1", "ARBORA-A2A-R002.2.1")
 def test_the_native_run_plan_is_planned_with_the_subset_of_its_owner(
-    carrying_harness: None, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
         agent_runs, "run_config", lambda config: {"agent_model": "test"}
@@ -77,7 +78,7 @@ def test_the_native_run_plan_is_planned_with_the_subset_of_its_owner(
     monkeypatch.setattr(
         graph,
         "default_run_plan",
-        lambda request, config: Plan(CarryingHarness()),
+        lambda request, config: Plan(own_harness()),
     )
     from arbora.mcp_server.harness_ports import shaped_run_plan
 
@@ -102,7 +103,6 @@ def test_the_released_harness_config_carries_the_subset() -> None:
     ``MERISTEM-HARNESS-CYCLE-R054``); arbora's own second layer is the door check proved
     in ``tests/api/test_tool_subset_door_served.py``.
     """
-    from meristem.graph.state import HarnessConfig
 
-    carried = with_tool_subset(Plan(HarnessConfig()), ("graph_query",))
+    carried = with_tool_subset(Plan(own_harness()), ("graph_query",))
     assert carried.harness.action_space == {"tool_subset": ["graph_query"]}

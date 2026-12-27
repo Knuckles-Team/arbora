@@ -13,7 +13,15 @@ from arbora.api.invoke.steps import RequestCaller
 from arbora.api.registry import Effect, Idempotency
 from arbora.core.claims import params_digest
 
-__all__ = ["derived_fleet_key", "own_key", "usable_key"]
+__all__ = ["derived_fleet_key", "effect_key", "own_key", "usable_key"]
+
+
+def effect_key(tenant: str, principal: str, op_id: str, *source: str) -> str:
+    """The journal key of one call; for a confirmed one ``source`` names its plan."""
+    raw = json.dumps(
+        [tenant, principal, op_id, *source], ensure_ascii=False, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(raw).hexdigest()
 
 
 def usable_key(key: Any) -> bool:

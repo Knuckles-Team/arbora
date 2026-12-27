@@ -246,6 +246,15 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
             sealed=False,
             secret_arguments=None,
             plain_arguments=frozenset(),
+            schema={
+                "type": "object",
+                "properties": {
+                    "project_id": {"type": "integer"},
+                    "api_parameters": {"type": "object"},
+                },
+                "required": ["project_id", "api_parameters"],
+                "additionalProperties": False,
+            },
         )
 
     gateway._admitted_tool = admitted

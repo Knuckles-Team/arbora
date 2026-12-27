@@ -112,6 +112,8 @@ class ClientContext:
     priority: str | None = None
     oidc_token: str | None = None
     auth_mode: str = "authenticated"
+    #: The agent run that asks; the engine then narrows the rights to its delegation.
+    delegation_id: str | None = None
 
     def __post_init__(self) -> None:
         for name in ("principal", "tenant", "audience", "agent_id", "policy_version"):
@@ -121,7 +123,7 @@ class ClientContext:
         object.__setattr__(
             self, "delegation", _string_tuple("delegation", self.delegation)
         )
-        for name in ("priority", "oidc_token"):
+        for name in ("priority", "oidc_token", "delegation_id"):
             value = getattr(self, name)
             if value is not None:
                 _non_empty(name, value)
@@ -221,11 +223,13 @@ class ClientContext:
         }
         if self.auth_mode == "none":
             claims["auth_mode"] = "none"
-        if self.priority is not None:
-            claims["priority"] = self.priority
-        if self.oidc_token is not None:
-            claims["oidc_token"] = self.oidc_token
-        return claims
+        return claims | self._optional_claims()
+
+    def _optional_claims(self) -> dict[str, Any]:
+        """The claims that a request holds only when they apply."""
+        named = ("priority", "oidc_token", "delegation_id")
+        found = {name: getattr(self, name) for name in named}
+        return {name: value for name, value in found.items() if value is not None}
 
 
 @dataclass(frozen=True, slots=True)

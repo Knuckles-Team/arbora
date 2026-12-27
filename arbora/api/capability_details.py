@@ -12,7 +12,9 @@ __all__ = [
     "load_cap_details",
     "rate_details",
     "matching_text",
+    "near_details",
     "short_names",
+    "verb_details",
     "too_large_details",
 ]
 
@@ -102,6 +104,11 @@ def rate_details(details: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
+def comes_again(details: Mapping[str, Any], retryable: bool) -> bool:
+    """Whether another try can help: a refusal that names its seconds says so itself."""
+    return retryable or "retry_after_s" in details
+
+
 def too_large_details(details: Mapping[str, Any]) -> dict[str, Any]:
     """Which part of a request is too large, and the most that arbora takes."""
     field, limit = details.get("field"), details.get("limit")
@@ -109,3 +116,16 @@ def too_large_details(details: Mapping[str, Any]) -> dict[str, Any]:
         return {}
     named = isinstance(field, str) and re.fullmatch(r"[a-z][a-z0-9_.]{0,63}", field)
     return {"limit": limit, **({"field": field} if named else {})}
+
+
+def near_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The names that exist, for one that does not (ARBORA-FLEET-R170.4)."""
+    near = short_names(details.get("nearest"))
+    return {} if near is None else {"nearest": near}
+
+
+def verb_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The verb that the operation has, for a call with another one."""
+    verb = details.get("verb")
+    known = isinstance(verb, str) and re.fullmatch(r"[a-z]{1,16}", verb)
+    return {"verb": verb} if known else {}

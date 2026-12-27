@@ -90,6 +90,17 @@ async def _call_intent(
     )
 
 
+def intent_call(
+    tools: ToolTable, emit: Callable[[dict[str, Any]], None]
+) -> Callable[[str, str, dict[str, Any]], Any]:
+    """``call(run id, verb, arguments)``: one governed intent call of a run."""
+
+    async def call(run_id: str, verb_name: str, kwargs: dict[str, Any]) -> Any:
+        return await _call_intent(tools, run_id, emit, verb_name, kwargs)
+
+    return call
+
+
 def keepalive(authority: Any) -> contextlib.AbstractAsyncContextManager[None]:
     """The authority keepalive scope of one host's process authority."""
     return _runtime().authority_keepalive_scope(authority)

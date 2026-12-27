@@ -196,7 +196,7 @@ def test_a_run_of_the_process_itself_heeds_the_same_renewal(
     engine: Any = SimpleNamespace(work_items=SimpleNamespace(renew=lambda **_f: answer))
     claim = {"lease_holder_ref": "w", "lease_epoch": 1, "fencing_token": 1}
     with use_session(CALLER), pytest.raises(RunWorkerRefused, match=reason):
-        _renew_hold(engine, ITEM, claim)
+        _renew_hold(engine, ITEM, claim, 120)
 
 
 async def test_a_run_whose_work_is_over_keeps_its_outcome() -> None:

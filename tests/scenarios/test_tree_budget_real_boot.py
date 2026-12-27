@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from tests import program_calls
 from tests import test_real_boot as real_boot
 from tests.access.test_approval_decision_real_engine import AGENT, OWNER
 from tests.scenarios import test_agent_graph_real_boot as five
@@ -103,15 +104,13 @@ def _tries(target: str, own: str) -> list[tuple[str, dict[str, Any]]]:
 
 
 def _order(tool: str, op: str, params: dict[str, Any]) -> dict[str, Any]:
-    asked = json.dumps(
-        {
-            "op": op,
-            "params": params,
-            "execute": True,
-            "idempotency_key": uuid.uuid4().hex,
-        }
-    )
-    function = {"name": tool, "arguments": asked}
+    asked = {
+        "op": op,
+        "params": params,
+        "execute": True,
+        "idempotency_key": uuid.uuid4().hex,
+    }
+    function = program_calls.function(tool, asked)
     return {"id": f"call-{op}", "type": "function", "function": function}
 
 

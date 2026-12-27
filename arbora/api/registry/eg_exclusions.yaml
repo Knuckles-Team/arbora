@@ -11,6 +11,12 @@ exclusions:
     reason: service-only
   - method: TransitionControlLease
     reason: service-only
+  # ARBORA-OPS-R918.19: the kept conversation of a run holds what each view masks. Only
+  # the worker of the run writes it and reads it back.
+  - method: GetRunCheckpoint
+    reason: service-only
+  - method: PublishRunCheckpoint
+    reason: service-only
   # ARBORA-OPS-R018.2: the plain method returns packed rows that no client reads.
   - method: Sql
     reason: superseded-by:query.sql

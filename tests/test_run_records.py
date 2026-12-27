@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import inspect
 import time
 from dataclasses import replace
 from functools import partial
@@ -121,6 +123,20 @@ def test_only_a_known_kind_of_record_is_written(
             with pytest.raises(ValueError, match="not a record of a run"):
                 stored.engine.create_run_record("n", label, {"event_type": kind})
     assert stored.created == []
+
+
+def test_every_event_of_a_run_of_the_harness_is_kept() -> None:
+    from meristem.graph import executor
+
+    calls = [
+        node
+        for node in ast.walk(ast.parse(inspect.getsource(executor)))
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "emit"
+    ]
+    named = [call.args[1] for call in calls if len(call.args) > 1]
+    kinds = {one.value for one in named if isinstance(one, ast.Constant)}
+    assert {"run_started", "run_parked", "graph_complete"} <= kinds
+    assert kinds <= run_records.RUN_RECORD_KINDS
 
 
 def _engine(process: list[Any], own: list[Any]) -> Any:

@@ -54,10 +54,10 @@ def run_plan_for(plan: Mapping[str, Any], model: Any, toolsets: tuple = ()) -> A
     """The harness ``RunPlan`` for an engine plan: same tasks, edges and limits."""
     from meristem.graph import (
         DependencyPlan,
-        RunBudget,
-        RunPlan,
         RunTask,
-        StopRule,
+        own_budget,
+        own_plan,
+        own_stop,
     )
 
     graph = DependencyPlan(
@@ -75,12 +75,12 @@ def run_plan_for(plan: Mapping[str, Any], model: Any, toolsets: tuple = ()) -> A
         max_concurrency=int(plan["max_concurrency"]),
         plan_id=plan["plan_digest"],
     )
-    return RunPlan(
+    return own_plan(
         model=model,
         dependency_plan=graph,
         toolsets=tuple(toolsets),
-        stop=StopRule(max_steps=int(plan["max_steps"])),
-        budget=RunBudget(max_concurrent_requests=int(plan["max_concurrency"])),
+        stop=own_stop(max_steps=int(plan["max_steps"])),
+        budget=own_budget(max_concurrent_requests=int(plan["max_concurrency"])),
     )
 
 

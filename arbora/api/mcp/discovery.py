@@ -11,6 +11,7 @@ from arbora.api.mcp.examples import execute_example, fleet_example, minimal_exam
 from arbora.api.mcp.op_facts import OpFacts
 from arbora.api.mcp.resolve import Descriptor
 from arbora.core.call_facts import waited_for
+from arbora.ecosystem.nearest import nearest
 from arbora.security.run_limits import run_limits
 
 FleetSearch = Callable[..., Awaitable[Sequence[Mapping[str, Any]]]]
@@ -265,6 +266,15 @@ async def _fleet_part(
         return [], exc.reason
 
 
+def _near_fields(
+    op: str | None, found: Sequence[Any], visible: Iterable[Any]
+) -> dict[str, Any]:
+    """The operations like one that is asked by name and does not exist."""
+    if op is None or found:
+        return {}
+    return {"nearest": nearest(op, (one.id for one in visible))}
+
+
 async def find_visible(
     *,
     registry: Any,
@@ -312,7 +322,7 @@ async def find_visible(
         "registry_digest": registry.digest,
         "next_cursor": None,
     }
-    answer.update(_order_fields(arranged))
+    answer.update(_order_fields(arranged) | _near_fields(op, found, visible))
     if partial is not None:
         answer["fleet_partial"] = True
         answer["fleet"] = partial

@@ -27,6 +27,7 @@ from arbora.security.local_access import issue_code
 from arbora.security.role_rights import ADMINISTRATOR, role_rights
 from arbora.security.scope_registry import scope_classes
 from arbora.usecase.catalogue import UsecaseCase
+from tests import program_calls
 from tests import test_real_boot as real_boot
 from tests.access.test_approval_decision_real_engine import AGENT, OWNER
 from tests.scenarios import _use_case_model as steered
@@ -102,10 +103,7 @@ class _Model(steered._Handler):
         step = self.steps[name]
         order = {"server": server_of(step.connector), "tool": step.tool}
         call = {"op": "fleet.call", "params": {**order, "arguments": {}}}
-        function = {
-            "name": "act",
-            "arguments": json.dumps({**call, "execute": True}),
-        }
+        function = program_calls.function("act", {**call, "execute": True})
         made = {"id": f"call-{name[3:]}", "type": "function", "function": function}
         return {"role": "assistant", "content": None, "tool_calls": [made]}
 
@@ -122,7 +120,7 @@ class _Alone(_Model):
             return {"role": "assistant", "content": "done"}
         self.asked["first"] += 1
         self.may_go_on.wait(60)
-        function = {"name": "find", "arguments": json.dumps({"intent": "a list"})}
+        function = program_calls.function("find", {"intent": "a list"})
         made = {"id": "call-1", "type": "function", "function": function}
         return {"role": "assistant", "content": None, "tool_calls": [made]}
 

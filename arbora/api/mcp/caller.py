@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from arbora.run_origin import acts_in_run
 from arbora.security.anonymous import session_context
+from arbora.security.session import scopes_in_claims
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ def caller_from_session(
         raise PermissionError("Verified principal kind required")
     claims = session_context(session)
     scopes = session.scopes
-    if not _scopes_valid(scopes, claims) or not _claims_match(claims, session, actor):
+    if not _scopes_valid(session, claims) or not _claims_match(claims, session, actor):
         raise PermissionError("Verified session authority mismatch")
     _require_step_up_authority(mfa_at_ms)
     caller_type = AnonymousCaller if anonymous else VerifiedCaller
@@ -103,8 +104,9 @@ def _require_session_ports(session: Any, credential_kind: Any) -> None:
         raise PermissionError("Current verified engine authority required")
 
 
-def _scopes_valid(scopes: Any, claims: Any) -> bool:
-    """Return True when session scopes are concrete and equal the claimed scopes."""
+def _scopes_valid(session: Any, claims: Any) -> bool:
+    """Return True when session scopes are concrete and the claims name them."""
+    scopes = session.scopes
     if not isinstance(claims, Mapping) or not isinstance(scopes, _SCOPE_TYPES):
         return False
     if any(not isinstance(scope, str) or not scope or "*" in scope for scope in scopes):
@@ -114,7 +116,7 @@ def _scopes_valid(scopes: Any, claims: Any) -> bool:
         return False
     if any(not isinstance(scope, str) for scope in claimed):
         return False
-    return frozenset(claimed) == frozenset(scopes)
+    return frozenset(claimed) == scopes_in_claims(session, scopes)
 
 
 def _claims_match(claims: Mapping[str, Any], session: Any, actor: Any) -> bool:

@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 from meristem.graph import RunPlan
+from meristem.graph.own_settings import own_budget, own_plan
 from meristem.graph.run_clock import PlacedModel
-from meristem.graph.state import RunBudget
 from meristem.host_ports import HostPorts
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -25,6 +25,7 @@ from arbora.fleet.gated_model import ModelDoor, current_run
 from arbora.fleet.model_slots import ModelObservations, ModelSlots
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
+from tests import program_calls
 from tests._checked_agent import checked_agent
 from tests._eg_fakes import service_session
 
@@ -60,7 +61,7 @@ class _Host:
 
     async def _lead(self, said: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         if len(said) == 1:
-            return ModelResponse(parts=[ToolCallPart("delegate", {})])
+            return ModelResponse(parts=[program_calls.part("delegate", {})])
         return ModelResponse(parts=[TextPart("both are done")])
 
     async def _sub(self, _said: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
@@ -69,16 +70,16 @@ class _Host:
 
     async def _decide(self, request: Any) -> RunPlan:
         if request.agent_name == "lead":
-            return RunPlan(
+            return own_plan(
                 model=self._model(self._lead),
                 steps=(request.task,),
                 toolsets=(FunctionToolset([self.delegate]),),
-                budget=RunBudget(timeout_seconds=LIMIT),
+                budget=own_budget(timeout_seconds=LIMIT),
             )
-        return RunPlan(
+        return own_plan(
             model=self._model(self._sub),
             steps=(request.task,),
-            budget=RunBudget(timeout_seconds=LIMIT * 20),
+            budget=own_budget(timeout_seconds=LIMIT * 20),
         )
 
     async def delegate(self) -> str:

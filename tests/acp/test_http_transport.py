@@ -14,9 +14,10 @@ import httpx
 import pytest
 import uvicorn
 from acp import schema
-from meristem.graph import RunPlan, RunRequest
+from meristem.graph import RunRequest
+from meristem.graph.own_settings import own_plan
 from meristem.host_ports import HostPorts
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import FunctionModel
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 
@@ -30,6 +31,7 @@ from arbora.acp.session_policy import AcpSessionPolicy
 from arbora.core.settings import RuntimeConfig
 from arbora.security.actor_context import ActorContext, SessionUse
 from arbora.security.session import GraphSession, use_session
+from tests import program_calls
 
 pytestmark = pytest.mark.spec("ARBORA-ACP-R001.9.2")
 
@@ -85,9 +87,7 @@ async def http_server(tmp_path, request, monkeypatch):
         if part.part_kind == "tool-return":
             yield str(part.content)
         elif part.content == "read":
-            yield {
-                0: DeltaToolCall(name="read_file", json_args='{"path":"sample.txt"}')
-            }
+            yield {0: program_calls.delta("read_file", {"path": "sample.txt"})}
         elif part.content == "wait":
             try:
                 yield "waiting"
@@ -99,7 +99,7 @@ async def http_server(tmp_path, request, monkeypatch):
             yield "remote"
 
     def plan(request):
-        value = RunPlan(
+        value = own_plan(
             model=FunctionModel(stream_function=model), steps=(request.task,)
         )
         return replace(

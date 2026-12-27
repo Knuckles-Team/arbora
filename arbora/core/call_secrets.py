@@ -30,6 +30,10 @@ MASK = "[REDACTED_SECRET]"
 _SHORTEST = 4
 #: A text below this length is hidden only where it stands as a whole word.
 _A_WORD = 8
+#: How often JSON text can stand inside JSON text in a kept conversation.
+_DEEPEST = 5
+#: Where a text begins in the content, its length there, and in how many JSON texts it is.
+type Place = tuple[int, int, int]
 #: With more texts than this none can be looked for in time, so no text is shown.
 _MOST = 8_192
 
@@ -41,6 +45,29 @@ def _forms(secret: str) -> set[str]:
         json.dumps(secret)[1:-1],
         json.dumps(secret, ensure_ascii=False)[1:-1],
     }
+
+
+def _place(text: str, content: str) -> Place | None:
+    """The first place of ``text`` in JSON text, which can hold JSON text of its own."""
+    forms = {text}
+    for depth in range(_DEEPEST):
+        for form in sorted(forms):
+            if (start := content.find(form)) >= 0:
+                return start, len(form), depth
+        forms = {deeper for form in forms for deeper in _forms(form)}
+    return None
+
+
+def _text_at(content: str, place: Any) -> str:
+    """The text at ``place``, as it was before it stood in JSON text."""
+    start, length, depth = place
+    fits = 0 <= start < start + length <= len(content) and 0 <= depth < _DEEPEST
+    if not fits:
+        raise ValueError("a place is outside of the content")
+    text = content[start : start + length]
+    for _ in range(depth):
+        text = str(json.loads(f'"{text}"'))
+    return text
 
 
 def _is_word(text: str, start: int, end: int) -> bool:
@@ -92,6 +119,27 @@ class CallSecrets:
         with self._lock:
             self._texts = self._texts | found
             self._too_many = self._too_many or len(self._texts) > _MOST
+
+    @property
+    def too_many(self) -> bool:
+        """Whether there are more texts than can be looked for."""
+        return self._too_many
+
+    def places(self, content: str) -> list[Place]:
+        """Where each text stands in ``content``; a text that is not there has no place."""
+        found = (_place(text, content) for text in sorted(self._texts))
+        return [place for place in found if place is not None]
+
+    def take_up(self, content: str, places: Iterable[Any], too_many: bool) -> None:
+        """Hide the texts at these places of ``content`` too, beside those of before.
+
+        Raises:
+            ValueError: a place does not fit ``content``.
+        """
+        texts = frozenset(_text_at(content, place) for place in places)
+        with self._lock:
+            self._texts = self._texts | texts
+            self._too_many = self._too_many or too_many
 
     def hidden(self, value: Any) -> Any:
         """``value`` with each secret text masked, in names and in values."""

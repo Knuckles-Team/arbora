@@ -7,6 +7,7 @@ It proves nothing about how well an agent works: only a real model does that.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import http.server
 import json
@@ -32,10 +33,23 @@ def _text(message: dict[str, Any]) -> str:
     return "".join(part.get("text", "") for part in content)
 
 
+def _sent(arguments: str) -> dict[str, Any]:
+    """The arguments of the one call in a program that this model wrote."""
+    call = ast.parse(json.loads(arguments)["code"]).body[0].value.value
+    return {one.arg: ast.literal_eval(one.value) for one in call.keywords}
+
+
+def _program(verb: str, step: dict[str, Any]) -> dict[str, str]:
+    """A program with one call; this file also runs alone, so it imports no other test."""
+    given = ", ".join(f"{name}={value!r}" for name, value in step.items())
+    code = f"await {verb}({given})"
+    return {"name": "run_code", "arguments": json.dumps({"code": code})}
+
+
 def _calls(messages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """The arguments of each call that was made, by the id of the call."""
     return {
-        call["id"]: json.loads(call["function"]["arguments"])
+        call["id"]: _sent(call["function"]["arguments"])
         for message in messages
         for call in message.get("tool_calls") or ()
     }
@@ -156,9 +170,17 @@ def _part_of(said: str, named: list[str], cases: dict[str, Any]) -> Any:
     return cases.get(key, [])
 
 
+#: Who says what the functions of a program are.
+_FIRST = ("system", "developer")
+
+
 def _can_call(request: dict[str, Any]) -> bool:
     """Whether the run was given the tool that all calls go through; a leading run is not."""
-    return "act" in {tool["function"]["name"] for tool in request.get("tools") or ()}
+    return bool(request.get("tools")) and "async def act(" in _told_first(request)
+
+
+def _told_first(request: dict[str, Any]) -> str:
+    return "".join(_text(m) for m in request["messages"] if m["role"] in _FIRST)
 
 
 def _does(
@@ -179,7 +201,7 @@ def _answer(request: dict[str, Any], cases: dict[str, Any]) -> dict[str, Any]:
     if isinstance(step, str):
         return {"role": "assistant", "content": step}
     verb = step.pop("verb", "act")
-    function = {"name": verb, "arguments": json.dumps(step)}
+    function = _program(verb, step)
     call = {"id": f"call-{len(messages)}", "type": "function", "function": function}
     return {"role": "assistant", "content": None, "tool_calls": [call]}
 

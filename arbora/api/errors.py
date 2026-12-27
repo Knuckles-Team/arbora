@@ -14,12 +14,15 @@ from typing import Any, Protocol, runtime_checkable
 
 from arbora.api.capability_details import (
     capability_details,
+    comes_again,
     group_details,
     load_cap_details,
     matching_text,
+    near_details,
     rate_details,
     short_names,
     too_large_details,
+    verb_details,
 )
 from arbora.api.child_detail import fleet_detail as fleet_detail
 from arbora.api.error_texts import (
@@ -981,6 +984,9 @@ _DETAIL_PROJECTORS: Mapping[
     {
         ArboraErrorCode.INDETERMINATE: _indeterminate_details,
         ArboraErrorCode.INVALID_ARGUMENT: _argument_details,
+        ArboraErrorCode.UNKNOWN_OP: near_details,
+        ArboraErrorCode.UNKNOWN_TOOL: near_details,
+        ArboraErrorCode.VERB_MISMATCH: verb_details,
         ArboraErrorCode.RUN_LIMIT_EXCEEDED: _argument_details,
         ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: _argument_details,
         ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,
@@ -1484,7 +1490,7 @@ def to_envelope(
             "code": code,
             "source": source,
             "message": message,
-            "retryable": retryable,
+            "retryable": comes_again(details, retryable),
             "op": op,
             "request_id": request_id,
             "details": details,

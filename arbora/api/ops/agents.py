@@ -185,7 +185,7 @@ class MadeOf(Params):
 
 
 class OpenQuestion(Params):
-    """One question of a finished run that is not done yet (ARBORA-A2A-R039)."""
+    """One question that a run waits for or left when it ended (ARBORA-A2A-R039)."""
 
     approval_id: str = Field(min_length=1, max_length=256)
     #: ``open`` waits for the person; ``approved`` was not sent yet.
@@ -299,6 +299,23 @@ class BudgetRaised(Params):
     budget: BudgetShown
 
 
+class MoreChanges(Params):
+    """How far a program of a run may go on with its changes."""
+
+    run_id: str = Field(
+        min_length=1, max_length=512, description=WHERE_THE_RUN_ID_STANDS
+    )
+    tool: str = Field(
+        min_length=1, max_length=256, description="The tool of the next change."
+    )
+    sent: int = Field(ge=0, description="How many changes the program sent so far.")
+    up_to: int = Field(ge=1, description="How many it may send in all after a yes.")
+
+
+class MoreChangesAllowed(Params):
+    up_to: int = Field(ge=1)
+
+
 class PlanShown(Params):
     """The plan that would run for a question. Nothing of it has started.
 
@@ -346,7 +363,8 @@ class TaskRecord(Params, ForeignWords):
     budget: BudgetShown | None = None
     #: The ended run whose finished steps this one took over (ARBORA-A2A-R043.4).
     goes_on_from: str | None = Field(default=None, min_length=1, max_length=512)
-    #: What a finished run still waits for; its state is then ``open_questions``.
+    #: What a working run waits for now, or a finished one left open. The state of the
+    #: finished one is then ``open_questions``.
     open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=20)
     #: The calls whose end nobody knows, and whether arbora could read what the run did.
     #: With one of both the state of a finished run is ``needs_check``.
@@ -1018,6 +1036,14 @@ async def handle_budget(
     return {"value": raised}
 
 
+async def handle_more_changes(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """The yes is the whole effect: the harness counts the changes of the program."""
+    del context, op
+    return {"value": {"up_to": params["up_to"]}}
+
+
 @contextlib.asynccontextmanager
 async def _source_grant_scope(context: Any) -> AsyncIterator[None]:
     """Bind the verified caller's source grant for one admission; none when not composed."""
@@ -1140,6 +1166,27 @@ def _budget_op() -> OpSpec:
     )
 
 
+#: Asks the person of a run whether its program may change more (ARBORA-PTE-R005).
+MORE_CHANGES_OP = "agents.tasks.more_changes"
+
+
+def _more_changes_op() -> OpSpec:
+    return OpSpec(
+        id=MORE_CHANGES_OP,
+        verb=Verb.ACT,
+        summary="Let the program of a running agent make more changes",
+        examples=("let this agent change more",),
+        params=MoreChanges,
+        result=MoreChangesAllowed,
+        binding=Composite(handler="arbora.api.ops.agents.handle_more_changes"),
+        scopes=frozenset({OWN_WORK_SCOPE}),
+        # It stands for many changes at once, so a person is always asked.
+        effect=Effect.DESTRUCTIVE,
+        idempotency=Idempotency.KEY_REQUIRED,
+        audit=AuditClass.EVENT,
+    )
+
+
 def operations() -> tuple[OpSpec, ...]:
     """Operation records consumed by the central registry and all projections."""
     handler = Composite(handler="arbora.api.ops.agents.handle_agent")
@@ -1190,6 +1237,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         *_run_control_ops(),
         _budget_op(),
+        _more_changes_op(),
         OpSpec(
             id="agents.tasks.cancel",
             verb=Verb.ACT,

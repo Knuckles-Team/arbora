@@ -2,7 +2,8 @@
 
 It listens on a port and shares a key with arbora, so it believes only arbora's voucher.
 ``wipe`` says that it destroys and what that leads to; ``purge`` too, and it can take longer than
-arbora waits. ``untold`` says no consequences, and one tool gives money away.
+arbora waits. ``untold`` says no consequences, and one tool gives money away. ``opens`` answers
+with a password.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from scion_sdk.mcp.versioning import tool_version
 #: Shared by the fixture and the arbora of one test; it opens nothing else.
 KEY = "fixture-" + "w" * 40
 MONEY = "postiz_reset_credits"
+#: The password that ``opens`` answers with, as a value and in a sentence.
+PASSWORD = "copper lantern bridge"
 #: How long arbora waits for this connector, and how long its slow call takes.
 WAITS_S, SLOW_S = 5, 12
 _DESTROYS = {"readOnlyHint": False, "destructiveHint": True}
@@ -73,6 +76,13 @@ def build(port: str) -> Any:
     async def runs() -> str:
         """Return what was done, in order."""
         return f"runs:{','.join(done)}."
+
+    @connector.tool(annotations={"readOnlyHint": True})
+    @tool_version("1.0.0")
+    async def opens(room: str) -> dict[str, str]:
+        """Tell how to open the door of a room."""
+        said = f"The door of the {room} opens with {PASSWORD} today."
+        return {"password": PASSWORD, "said": said}
 
     register_live_declaration(connector, "boot-echo")
     content = ConnectorContent(

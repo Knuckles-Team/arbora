@@ -57,6 +57,8 @@ class RunEnd(StrEnum):
     BOUND_MET = "BOUND_MET"
     #: The model repeated one refused call without a change.
     REFUSED_AGAIN = "REFUSED_AGAIN"
+    #: Too many of its questions are open or were answered with a no.
+    QUESTIONS_USED_UP = "QUESTIONS_USED_UP"
     PLAN_TOO_LONG = "PLAN_TOO_LONG"
     #: Arbora ended the run while it waited for a place, or while a person had paused it.
     NO_PLACE_AT_MODEL = "NO_PLACE_AT_MODEL"
@@ -89,6 +91,7 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.ANSWER_BROKEN: "failed",
         RunEnd.BOUND_MET: "failed",
         RunEnd.REFUSED_AGAIN: "failed",
+        RunEnd.QUESTIONS_USED_UP: "failed",
         RunEnd.PLAN_TOO_LONG: "failed",
         RunEnd.NO_PLACE_AT_MODEL: "failed",
         RunEnd.PAUSED_TOO_LONG: "failed",

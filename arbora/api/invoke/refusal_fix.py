@@ -146,7 +146,8 @@ def _fixed(outcome: Any, op: Any, params: Any) -> Any:
     """``outcome`` with the fix merged into its details when it names one."""
     if op is None or not _carries_details(outcome):
         return outcome
-    details = {**getattr(outcome, "details", {}), **fix_details(op, params)}
+    # What the refusal says itself is nearer to the fault: it can speak of a tool.
+    details = {**fix_details(op, params), **getattr(outcome, "details", {})}
     return dataclasses.replace(outcome, details=details)
 
 

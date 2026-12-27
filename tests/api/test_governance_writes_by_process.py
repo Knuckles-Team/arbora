@@ -362,7 +362,9 @@ async def _plan(op_id: str, params: dict[str, Any], services: Any) -> Any:
     from arbora.api.invoke.plan import PlanBinding
 
     binding = PlanBinding(op_id, "d", "human:ann", "t1", "r", "g", "write", "plan")
-    await _issue_plan(_op(op_id), binding, params, services)
+    await _issue_plan(
+        _op(op_id), binding, params, services, SimpleNamespace(session=None)
+    )
     return services.plans.issued[-1]
 
 

@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+from collections.abc import AsyncIterator as _AsyncIterator
 from collections.abc import Callable as _Callable
 from collections.abc import Mapping as _Mapping
-from contextlib import ExitStack
+from contextlib import ExitStack, asynccontextmanager
 from functools import partial
 from types import MappingProxyType
-from typing import Any, NamedTuple, TypedDict
+from typing import Any, NamedTuple
 
 from scion_sdk.privacy import persistence_reference
 
@@ -26,10 +27,10 @@ _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.security.actor_context import SessionUse
-from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
-from arbora.work_items import RequestedOutcome
-from arbora.work_items import run_id_of as _run_id_of
+from arbora.work_items import RUN_HOLD_SECONDS, RequestedOutcome
 
+from . import run_waits
+from .run_end_notes import kept_run, note_of, refusal_part
 from .run_events import nothing_said
 from .run_session import owner_session, run_ends_at, working_session, works_in
 from .run_stop import RunStops
@@ -77,56 +78,18 @@ def _state_of(failed: Exception) -> RequestedOutcome:
     return failed.state if isinstance(failed, RunEnded) else "failed"
 
 
-def _refusal_part(task_id: str, claim: Any, failure: str | None) -> dict[str, Any]:
-    """The event's ``message`` part that names why the run ended, if it was refused."""
-    if failure is None:
-        return {}
-    return {"message": _refusal_message(task_id, claim, failure)}
+#: The failure of an attempt that is none: the run waits for the word of its person.
+_PUT_ASIDE = "put aside"
 
 
-def _refusal_message(task_id: str, claim: Any, reason: str) -> dict[str, Any]:
-    """The last message of a run that arbora ended: the reason, and whether it had begun."""
-    from arbora.api.domain.agent_host.agent_refusal import refusal_sentence
-
-    from .run_worker import refusal_text, worker_of
-
-    worker = worker_of(claim)
-    began = claim is not None and (worker is None or worker.worked)
-    text = refusal_sentence(reason) or refusal_text(reason, worked=began)
-    return {
-        "kind": "message",
-        "role": "agent",
-        "messageId": f"{task_id}:end",
-        "taskId": task_id,
-        "parts": [{"kind": "text", "text": text}],
-    }
-
-
-def _note_of(failure: str | None, note: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What the last event of a run says beside its state."""
-    return {**_kept_note(note), **_failure_note(failure)} or None
-
-
-def _kept_note(note: dict[str, Any] | None) -> dict[str, Any]:
-    return note or {}
-
-
-def _failure_note(reason: str | None) -> dict[str, str]:
-    from .event_log import FAILURE_KEY
-
-    return {} if reason is None else {FAILURE_KEY: reason}
-
-
-def _renew_hold(work_engine: Any, item_id: str, claim: Any) -> None:
+def _renew_hold(work_engine: Any, item_id: str, claim: Any, hold_s: float) -> None:
     """Hold a run for one more term; refused after a stop or when another worker has it."""
     from arbora import work_items
 
     from .run_worker import require_held, worker_of
 
     works = worker_of(claim) or work_engine
-    require_held(
-        work_items.renewal(works, item_id, claim, lease_ttl_s=_RUN_HOLD_SECONDS)
-    )
+    require_held(work_items.renewal(works, item_id, claim, lease_ttl_s=hold_s))
 
 
 async def _last_check(worker: Any) -> None:
@@ -205,6 +168,24 @@ class _Attempt(NamedTuple):
     failure: str | None = None
 
 
+def _attempt_without_result(exc: Exception, item_id: str, own: str) -> _Attempt:
+    """The attempt of a run that failed, or that was put aside and has not ended."""
+    if isinstance(exc, run_waits.RunPutAside):
+        return _Attempt("failed", None, None, exc.usage, None, _PUT_ASIDE)
+    from arbora.agent_runs import failed_run_usage
+
+    kind = type(exc).__name__
+    logger.warning("A2A run %s failed: %s: %s", item_id, kind, str(exc)[:300])
+    return _Attempt(
+        _state_of(exc),
+        None,
+        persistence_reference("error", kind, namespace="arbora-a2a"),
+        failed_run_usage(exc, own),
+        None,
+        _refusal_reason(exc),
+    )
+
+
 def _refused_attempt(reason: str, usage: Any = None) -> _Attempt:
     """The failed attempt of a run whose person may not go on."""
     error = persistence_reference("error", reason, namespace="arbora-a2a")
@@ -243,30 +224,6 @@ def _ended_attempt(reason: str, usage: Any = None) -> _Attempt:
     return _refused_attempt(reason, usage)
 
 
-class _KeptRun(TypedDict):
-    """What a run needs to be worked on again."""
-
-    agent_name: str
-    task: str
-    task_id: str
-    context_id: str
-    run_id: str
-
-
-def _kept_run(item: _Mapping[str, Any]) -> _KeptRun:
-    """What the durable record of a run says about its work, to work on it again."""
-    metadata = item["metadata"]
-    route = metadata.get("a2a_route") or {}
-    task_id = str(item["work_item_id"]).removeprefix(_WORK_ITEM_PREFIX)
-    return {
-        "agent_name": str(route.get("agent_name") or route.get("agentName") or ""),
-        "task": str(metadata.get("description") or item.get("description") or ""),
-        "task_id": task_id,
-        "context_id": str(metadata.get("a2a_context_id") or ""),
-        "run_id": _run_id_of(item),
-    }
-
-
 class RunLifecycle:
     """Runs one claimed WorkItem and publishes what it produced.
 
@@ -288,6 +245,7 @@ class RunLifecycle:
         outputs: Any,
         push: _Callable[[], Any],
         task_plan_config: _Callable[[], Any],
+        native_runs: _Callable[[], bool],
         agents: Any,
         history: Any = None,
         pauses: Any = None,
@@ -297,6 +255,8 @@ class RunLifecycle:
         self._history = history
         #: Holds a run that a person has paused (ARBORA-CAPACITY-R756.1).
         self._pauses = pauses
+        self.hold_s = getattr(pauses, "hold_s", RUN_HOLD_SECONDS)
+        self._places = run_waits.WaitingPlaces()
         self._get_executor = executor
         self._get_clock = clock
         self._get_delegation_reader = delegation_reader
@@ -315,6 +275,7 @@ class RunLifecycle:
         agents.use_stops(self.stops.everywhere)
         self._get_push = push
         self._get_task_plan_config = task_plan_config
+        self._native_runs = native_runs
         #: The one check of an agent before its model is called.
         self._agents = agents
 
@@ -381,6 +342,14 @@ class RunLifecycle:
             work_engine, item_id, agent_name, run_session
         )
         tools = _delegated_tools(checked.tools, delegated_operations)
+        waits = await self._waits_of(
+            work_engine,
+            item_id,
+            claim,
+            checked,
+            task_id=task_id,
+            context_id=context_id,
+        )
         with ExitStack() as scopes:
             self._enter_scopes(
                 scopes,
@@ -396,6 +365,7 @@ class RunLifecycle:
                 observer=observer,
                 subset=subset,
                 definition=dataclasses.replace(checked, tools=tools),
+                waits=waits,
             )
             return await self._agent_executor().execute_agent(
                 AgentExecutionRequest(
@@ -407,6 +377,24 @@ class RunLifecycle:
                 ),
                 session=run_session,
             )
+
+    async def _waits_of(
+        self, work_engine: Any, item_id: str, claim: Any, checked: Any, **names: str
+    ) -> Any:
+        """The questions that the calls of this run wait for."""
+        from arbora import work_items
+
+        # Only a first run is taken up again, and only its own record keeps its work.
+        first = not getattr(checked, "is_step", False)
+        read = partial(work_items.get_work_item, work_engine, item_id)
+        return await run_waits.waits_of_run(
+            self._get_events(),
+            read,
+            claim,
+            self._places,
+            parks=self._native_runs() and first,
+            **names,
+        )
 
     def _enter_scopes(
         self,
@@ -424,13 +412,14 @@ class RunLifecycle:
         observer: Any,
         subset: Any,
         definition: Any,
+        waits: Any,
     ) -> None:
         """Enter the owner, claim and stream scopes one run executes inside."""
         from arbora import work_items
         from arbora.agent_runs import kept_stream_scope, native_run_scope
         from arbora.current_plan_publication import bind_admitted_claim
 
-        native = self._get_task_plan_config() is not None
+        native = self._native_runs()
         scopes.enter_context(acting_scope)
         scopes.enter_context(no_line())
         scopes.enter_context(
@@ -449,9 +438,10 @@ class RunLifecycle:
                 definition=definition,
                 history=self._history,
                 pauses=self._pauses,
+                waits=waits,
             )
         )
-        if native:
+        if self._get_task_plan_config() is not None:
             scopes.enter_context(
                 bind_admitted_claim(
                     work_engine,
@@ -523,15 +513,9 @@ class RunLifecycle:
         The person's token ends here: from the claim to the stored end the run works in
         its own session (ARBORA-A2A-R001.2.2.1).
         """
-        with works_in(self._own_session(session, run_id, task_id), session) as own:
-            claim = await self._claim_or_end(
-                work_engine,
-                own,
-                item_id,
-                run_id,
-                task_id=task_id,
-                context_id=context_id,
-            )
+        names = {"task_id": task_id, "context_id": context_id}
+        async with self._held(work_engine, item_id, session, run_id, **names) as held:
+            own, claim = held
             if claim is None:
                 return None
             return await self._run_claimed(
@@ -547,15 +531,60 @@ class RunLifecycle:
                 media=media,
             )
 
-    def _own_session(self, session: Any, run_id: str | None, task_id: str) -> Any:
-        """The session of a run that ``session`` started a moment ago."""
-        now = self._get_clock()()
-        return working_session(
-            session,
-            run_id=run_id or task_id,
-            ends_at=run_ends_at(session, now=now, seconds=self.seconds),
-            rights_of=self._people.rights,
+    @asynccontextmanager
+    async def _held(
+        self,
+        work_engine: Any,
+        item_id: str,
+        session: Any,
+        run_id: str | None,
+        **names: str,
+    ) -> _AsyncIterator[tuple[Any, Any]]:
+        """The run's own session and its claim; no claim when it ended or is not ours."""
+        own_session = await self._own_or_end(
+            work_engine, item_id, session, run_id, **names
         )
+        if own_session is None:
+            yield None, None
+            return
+        with works_in(own_session, session) as own:
+            claim = await self._claim_or_end(work_engine, own, item_id, run_id, **names)
+            yield own, claim
+
+    async def _own_or_end(
+        self,
+        work_engine: Any,
+        item_id: str,
+        session: Any,
+        run_id: str | None,
+        **names: str,
+    ) -> Any:
+        """The session of a run that ``session`` started; ``None`` when the run ended.
+
+        It ends when its delegation is not there: its requests would hold every right of
+        the person (ARBORA-A2A-R001.2.2.5).
+        """
+        from .run_delegation import delegation_of_work
+        from .run_worker import RunWorkerRefused
+
+        now, task_id = self._get_clock()(), names["task_id"]
+        try:
+            return working_session(
+                session,
+                run_id=run_id or task_id,
+                ends_at=run_ends_at(session, now=now, seconds=self.seconds),
+                rights_of=self._people.rights,
+                delegation=await delegation_of_work(
+                    self._get_standing_reader(), session, task_id
+                ),
+            )
+        except RunWorkerRefused as refused:
+            worker = await self._worker_of_caller(
+                work_engine, session, item_id, run_id or task_id
+            )
+            reason = refused.reason
+            await self._end_unclaimed(work_engine, worker, item_id, reason, **names)
+            return None
 
     async def _worker_of_caller(
         self, work_engine: Any, session: Any, item_id: str, run_id: str, **person: str
@@ -623,7 +652,7 @@ class RunLifecycle:
             works,
             item_id,
             token=f"arbora-a2a:{item_id}",
-            lease_ttl_s=_RUN_HOLD_SECONDS,
+            lease_ttl_s=self.hold_s,
             now=self._get_clock()(),
         )
 
@@ -750,12 +779,11 @@ class RunLifecycle:
         """
         from arbora.work_items import BEGINS_ANEW
 
-        kept = _kept_run(item)
+        kept = kept_run(item)
         names = {"task_id": kept["task_id"], "context_id": kept["context_id"]}
         item_id, run_id = str(item["work_item_id"]), kept["run_id"]
-        own_session = self._own_session(session, run_id, kept["task_id"])
-        with works_in(own_session, session) as own:
-            claim = await self._claim_or_end(work_engine, own, item_id, run_id, **names)
+        async with self._held(work_engine, item_id, session, run_id, **names) as held:
+            own, claim = held
             if claim is None:
                 return None
             if ends:
@@ -802,7 +830,7 @@ class RunLifecycle:
                 item_id=str(item["work_item_id"]),
                 session=own,
                 resumed=True,
-                **_kept_run(item),
+                **kept_run(item),
             )
 
     async def resume_reclaimed(
@@ -834,7 +862,7 @@ class RunLifecycle:
             read=self._get_delegation_reader(),
             tenant=str(session.tenant),
         )
-        kept = _kept_run(item)
+        kept = kept_run(item)
         owner = owner_session(
             session,
             delegation,
@@ -931,9 +959,9 @@ class RunLifecycle:
             run_id=run_id,
             **run,
         )
-        if attempt.failure == TAKEN_OVER:
+        if attempt.failure in (TAKEN_OVER, _PUT_ASIDE):
             # The run belongs to whoever claims it next; this worker writes nothing more.
-            await self._say_who_holds(item_id, claim)
+            await self._handed_on(work_engine, item_id, claim, attempt.failure)
             return attempt.usage
         attempt = attempt._replace(reply=hidden(attempt.reply))
         own = run_id or task_id
@@ -959,6 +987,15 @@ class RunLifecycle:
             completion_kwargs=self._completion_kwargs(attempt.usage, own),
         )
         return attempt.usage
+
+    async def _handed_on(
+        self, work_engine: Any, item_id: str, claim: Any, why: str
+    ) -> None:
+        """The run has not ended: another worker has it, or it waits for its person."""
+        if why == _PUT_ASIDE:
+            await asyncio.to_thread(run_waits.let_go, work_engine, item_id, claim)
+        else:
+            await self._say_who_holds(item_id, claim)
 
     async def _say_who_holds(self, item_id: str, claim: Any) -> None:
         """Log this worker and the run as it is now, so that lost work can be followed."""
@@ -1024,7 +1061,7 @@ class RunLifecycle:
             raise
         except Exception:
             logger.warning("A2A run %s can not tell its end", item_id, exc_info=True)
-            notes = _note_of(attempt.failure, lost)
+            notes = note_of(attempt.failure, lost)
             await self._note_quietly(item_id, claim, notes)
 
     async def _note_quietly(self, item_id: str, claim: Any, notes: Any) -> None:
@@ -1142,7 +1179,11 @@ class RunLifecycle:
         from .run_worker import RunWorkerRefused
 
         try:
-            async with stop.stoppable(), self.stops.watched(stop):
+            async with (
+                run_waits.let_go_when_cut(work_engine, run["item_id"], claim),
+                stop.stoppable(),
+                self.stops.watched(stop),
+            ):
                 return await self._kept_attempt(
                     worker, work_engine, claim, observer, **run
                 )
@@ -1165,10 +1206,10 @@ class RunLifecycle:
         if refusal is not None:
             return _ended_attempt(refusal)
 
-        renew = partial(_renew_hold, work_engine, run["item_id"], claim)
+        renew = partial(_renew_hold, work_engine, run["item_id"], claim, self.hold_s)
         attempt = None
         try:
-            async with lease_kept(worker, renew, lease_s=_RUN_HOLD_SECONDS):
+            async with lease_kept(worker, renew, lease_s=self.hold_s):
                 attempt = await self._attempt(work_engine, claim, observer, **run)
                 # A run that went on after a refusal did not succeed.
                 await _last_check(worker)
@@ -1180,7 +1221,7 @@ class RunLifecycle:
 
     def _completion_kwargs(self, usage: Any, run_id: str) -> dict[str, Any]:
         """The run completion receipt a native task plan commits with its result."""
-        if self._get_task_plan_config() is None:
+        if not self._native_runs():
             return {}
         return {
             "run_completion": {
@@ -1234,25 +1275,9 @@ class RunLifecycle:
                 output if isinstance(output, str) and output else None,
             )
         except Exception as exc:
-            logging.getLogger(__name__).debug(
-                "a failed run is a failed task", exc_info=True
-            )
-            logging.getLogger(__name__).warning(
-                "A2A run %s failed: %s: %s", item_id, type(exc).__name__, str(exc)[:300]
-            )
-            from arbora.agent_runs import failed_run_usage
-
+            logger.debug("a run without a result", exc_info=True)
             self.outputs.forget(task_id)
-            return _Attempt(
-                _state_of(exc),
-                None,
-                persistence_reference(
-                    "error", type(exc).__name__, namespace="arbora-a2a"
-                ),
-                failed_run_usage(exc, run_id or task_id),
-                None,
-                _refusal_reason(exc),
-            )
+            return _attempt_without_result(exc, item_id, run_id or task_id)
 
     async def _end_stream(
         self,
@@ -1431,7 +1456,7 @@ class RunLifecycle:
             "kind": kind,
             "state": state,
             "final": final,
-            **_refusal_part(task_id, claim, failure),
+            **refusal_part(task_id, claim, failure),
         }
         if reply is not None:
             draft["artifact"] = {
@@ -1440,7 +1465,7 @@ class RunLifecycle:
                 "parts": [{"kind": "text", "text": reply}],
             }
         await self._get_events().publish(
-            item_id, draft, claim=claim, metadata=_note_of(failure, note)
+            item_id, draft, claim=claim, metadata=note_of(failure, note)
         )
 
     def _run_observer(

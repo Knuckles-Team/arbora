@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.invoke.steps import surface_caller_admitted
 from arbora.security.anonymous import admitted_actor
+from arbora.security.session import scopes_in_claims
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +162,8 @@ def _consistent_scope_carrier_digest(caller: Any) -> str:
     if (
         not isinstance(carrier_scopes, list)
         or not all(isinstance(scope, str) and scope for scope in carrier_scopes)
-        or frozenset(carrier_scopes) != caller.effective_scopes
+        or frozenset(carrier_scopes)
+        != scopes_in_claims(caller.session, caller.effective_scopes)
     ):
         raise PermissionError("service child caller scope carrier is inconsistent")
     return hashlib.sha256(

@@ -371,14 +371,16 @@ async def test_the_state_of_a_question_is_one_word() -> None:
     assert await state() is QuestionState.OPEN
     assert await state(run="item-2") is None
     assert await state(who="somebody-else") is None
-    host.decide(ref, "revoked")
-    assert await state() is QuestionState.DENIED
-    host.approve(ref)
-    assert await state() is QuestionState.APPROVED
     late = AskedQuestions(host.leases, clock_ms=lambda: 2**62)
     me = caller()
     at_end = await late.state(me.tenant, me.principal, "item-1", wanted)
     assert at_end is QuestionState.EXPIRED
+    host.decide(ref, "revoked")
+    assert await state() is QuestionState.DENIED
+    host.approve(ref)
+    assert await state() is QuestionState.APPROVED
+    at_end = await late.state(me.tenant, me.principal, "item-1", wanted)
+    assert at_end is QuestionState.UNUSED
     await host.call("item-2", plan_ref=ref, require_plan=True)
     assert await state() is QuestionState.SENT
 

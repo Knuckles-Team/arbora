@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.access.approval_leases import APPROVAL_ID_PREFIX
+from arbora.api.invoke.action_class import called_tool
 from arbora.api.invoke.plan import PlanState, plan_state
 
 __all__ = ["AskedQuestions", "QuestionState", "plan_ref_of", "question_state"]
@@ -30,8 +31,10 @@ class QuestionState(StrEnum):
     SENT = "sent"
     #: A person said no.
     DENIED = "denied"
-    #: It ended without a decision, or its approval was not used in time.
+    #: Nobody answered it in time.
     EXPIRED = "expired"
+    #: A person said yes, and the approval ended before the call was sent.
+    UNUSED = "unused"
 
 
 #: Where the item stands while the plan can still be used, by the status in the engine.
@@ -40,6 +43,12 @@ _WHILE_USABLE: Mapping[str, QuestionState] = MappingProxyType(
         "active": QuestionState.OPEN,
         "consumed": QuestionState.APPROVED,
     }
+)
+
+
+#: The same once the plan can not be used any more.
+_ONCE_OVER: Mapping[str, QuestionState] = MappingProxyType(
+    {"consumed": QuestionState.UNUSED}
 )
 
 
@@ -53,7 +62,7 @@ def question_state(plan: Any, item: Any, now_ms: int) -> QuestionState:
     if item.get("status") == "revoked":
         return QuestionState.DENIED
     if used is PlanState.EXPIRED:
-        return QuestionState.EXPIRED
+        return _ONCE_OVER.get(str(item.get("status")), QuestionState.EXPIRED)
     return _WHILE_USABLE.get(str(item.get("status")), QuestionState.EXPIRED)
 
 
@@ -77,10 +86,29 @@ class AskedQuestions:
         self, tenant: str, principal: str, run_item: str, approval_id: str
     ) -> QuestionState | None:
         """The state now; ``None`` when it is no question of this run and this person."""
+        return (await self._read(tenant, principal, run_item, approval_id))[0]
+
+    async def shown(
+        self, tenant: str, principal: str, run_item: str, approval_id: str
+    ) -> tuple[dict[str, str], QuestionState | None]:
+        """Which call a question is about, and its state as :meth:`state` tells it."""
+        state, asked = await self._read(tenant, principal, run_item, approval_id)
+        server, tool = called_tool(str(asked.get("gate_subject") or ""))
+        op = str(asked.get("op_id") or "")
+        return {
+            "approval_id": approval_id,
+            "op": op,
+            "server": server,
+            "tool": tool,
+        }, state
+
+    async def _read(
+        self, tenant: str, principal: str, run_item: str, approval_id: str
+    ) -> tuple[QuestionState | None, Mapping[str, Any]]:
         plan = await self._leases.get(tenant=tenant, lease_id=plan_ref_of(approval_id))
         grant = plan.get("grant") if isinstance(plan, Mapping) else None
         asked = grant if isinstance(grant, Mapping) else {}
         if (asked.get("principal"), asked.get("asked_by_run")) != (principal, run_item):
-            return None
+            return None, {}
         item = await self._leases.get(tenant=tenant, lease_id=approval_id)
-        return question_state(plan, item, self._clock_ms())
+        return question_state(plan, item, self._clock_ms()), asked

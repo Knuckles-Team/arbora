@@ -18,6 +18,7 @@ from dataclasses import replace
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
+from arbora.pin_lag.medulla import own_delegation_served
 from arbora.security.actor_context import (
     ActorContext,
     ActorType,
@@ -95,14 +96,38 @@ def _held_by_run(actor: Any, *, run_id: str, ends_at: int) -> Any:
     return replace(actor, credential_expires_at=until, credential_lease=lease)
 
 
+def _served(delegation: Any) -> Any:
+    """``delegation`` where the engine takes it in a request of the person, else ``None``."""
+    return delegation if own_delegation_served() else None
+
+
+def _under(session: Any, delegation: Any) -> Any:
+    """``session`` under ``delegation``: the engine gets its id and its rights from it."""
+    if delegation is None:
+        return replace(session, run_delegation="", run_operations=frozenset())
+    return replace(
+        session,
+        run_delegation=delegation.delegation_id,
+        run_operations=frozenset(delegation.operations),
+    )
+
+
 def working_session(
-    session: Any, *, run_id: str, ends_at: int, rights_of: RightsOf
+    session: Any,
+    *,
+    run_id: str,
+    ends_at: int,
+    rights_of: RightsOf,
+    delegation: Any = None,
 ) -> Any:
     """``session`` for the whole run: the same person and rights, without the token.
 
     What the person may do is asked by the person's id. The question of the door would ask
-    for the sign-in, and that may end while the run goes on.
+    for the sign-in, and that may end while the run goes on. Each request to the engine
+    names the ``delegation`` of the run and holds its rights alone; there is none where
+    nobody signs in.
     """
+    session = _under(session, delegation)
     actor = _as_run(session.actor)
     if not _rests_on_a_token(actor):
         return session.with_actor(actor)
@@ -157,11 +182,12 @@ def owner_session(
         delegated=person is not None,
         used_by=SessionUse.TAKEN_UP,
     )
-    return replace(
+    own = replace(
         host,
         actor=_held_by_run(owner, run_id=run_id, ends_at=ends_at),
         scopes=frozenset(held),
     )
+    return _under(own, _served(replace(delegation, operations=held)))
 
 
 def _close(own: Any, given: Any) -> None:

@@ -22,7 +22,7 @@ from arbora.builtin_agents.content import (
     ShippedAgent,
     shipped_agents,
 )
-from tests._boot_model import REPLY
+from tests._boot_model import PROGRAM, REPLY
 from tests.test_real_boot import OPERATOR_SUBJECT, _booted_stack, pytestmark
 
 __all__ = ["pytestmark"]
@@ -158,7 +158,8 @@ def _assert_given(stack: dict[str, Any], text: str, agent: ShippedAgent) -> None
     for row in rows:
         system = "\n".join(map(str, row["system"]))
         assert agent.instructions().strip() in system
-        assert set(row["tools"]) - HARNESS_TOOLS == set(agent.tool_names)
+        assert set(row["tools"]) <= {PROGRAM, "update_plan"}
+        assert set(row["functions"]) - HARNESS_TOOLS == set(agent.tool_names)
         others = (a for a in shipped_agents().values() if a.prompt != agent.prompt)
         assert not [o.agent_id for o in others if o.prompt.content.decode() in system]
 

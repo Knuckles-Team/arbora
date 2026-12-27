@@ -161,7 +161,7 @@ class ArboraConfig(BaseModel):
     run_bounds: dict[str, Any] = Field(
         default_factory=dict,
         alias="ARBORA_RUN_BOUNDS",
-        description="What each run may use, as JSON: ``requests`` (default 50), ``tokens``, ``tool_calls``, ``seconds`` of work (default 600), ``open_seconds`` from its start to its end, ``steps`` of a plan, and ``ready_tries`` (default 20) and ``ready_seconds`` (default 60) for a call to a connector that is not ready yet. ``null``, or a field that is missing and has no default, means no bound.",
+        description="What each run may use, as JSON: ``requests`` (default 50), ``tokens``, ``tool_calls``, ``seconds`` of work (default 600), ``open_seconds`` from its start to its end, ``steps`` of a plan, and ``ready_tries`` (default 20) and ``ready_seconds`` (default 60) for a call to a connector that is not ready yet. ``program`` is an object with what one program of a run may use: ``seconds`` (30), ``memory_mb`` (128), ``calls`` (1000), ``changes`` before a person is asked (20), ``run_reads`` and ``run_changes`` of all programs of the run (1000 each), ``printed_chars`` (4000), ``faults`` one after the other (10), ``wait_seconds`` for the word of a person before the run is put aside (900), ``waiting`` programs of this process that wait so at once (32), ``questions`` of the run that are open or refused (20), and the ``layers`` of its process that must be there. ``null``, or a field that is missing and has no default, means no bound.",
     )
 
     @field_validator("run_bounds")
@@ -192,6 +192,28 @@ class ArboraConfig(BaseModel):
             TreeBudget(**value)
         return value
 
+    brief_tokens: int = Field(
+        default=3000,
+        ge=1000,
+        le=20_000,
+        alias="ARBORA_BRIEF_TOKENS",
+        description="The most tokens that the description of the connected systems takes in each agent run. What has no room is counted there.",
+    )
+    look_tokens: int = Field(
+        default=3000,
+        ge=500,
+        le=20_000,
+        alias="ARBORA_LOOK_TOKENS",
+        description="The most tokens that the tools and operations found for one request take before the first model request.",
+    )
+    look_tools: int = Field(
+        default=8,
+        ge=0,
+        le=32,
+        alias="ARBORA_LOOK_TOOLS",
+        description="How many fitting connector tools a run gets as tools of its own, with their schemas. ``0`` gives none; ``find`` and ``act`` still reach all.",
+    )
+
     run_answer_seconds: float = Field(
         default=DEFAULT_ANSWER_SECONDS,
         gt=0,
@@ -212,8 +234,10 @@ class ArboraConfig(BaseModel):
     )
     agent_dispatch_claim_ttl_s: float = Field(
         default=120.0,
+        ge=1,
+        le=300,
         alias="AGENT_DISPATCH_CLAIM_TTL_S",
-        description="Renewable dispatch-claim lifetime in seconds. The upper bound is the workload contract's recovery-time objective: after a worker dies, another worker can reclaim its turn within five minutes without an operator-specific override.",
+        description="How many seconds arbora holds an agent run without renewing it. After arbora was killed, nobody takes up its runs before this time has passed; an arbora that ends normally gives them up at once. At most 300, so that a run is taken up within five minutes. Default 120.",
     )
     agent_dispatch_renew_interval_s: float = Field(
         default=30.0,

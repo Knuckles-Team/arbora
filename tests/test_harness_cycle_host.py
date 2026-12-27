@@ -10,8 +10,8 @@ from typing import Any
 
 import msgpack
 import pytest
-from meristem.graph import RunBudget
 from meristem.graph.harness_cycle import CycleOutcome
+from meristem.graph.own_settings import own_budget
 from meristem.host_ports import HostPorts
 
 from arbora import agent_runs
@@ -113,7 +113,7 @@ def _slot(cycle: _Cycle) -> HostPortsSlot:
 
 def _plan(slots: int | None, minimum: int | None = None) -> Any:
     return SimpleNamespace(
-        budget=RunBudget(candidate_slots=slots, candidate_slots_min=minimum)
+        budget=own_budget(candidate_slots=slots, candidate_slots_min=minimum)
     )
 
 

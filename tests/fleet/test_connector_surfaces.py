@@ -400,7 +400,7 @@ def _taken_out(monkeypatch: pytest.MonkeyPatch, hidden: frozenset[str]) -> Any:
     _patch_delegation(monkeypatch)
     asked = frozenset({"files:read"})
     monkeypatch.setattr(
-        "arbora.fleet.multiplexer_ops.asked_scopes", lambda _server: asked
+        "arbora.fleet.release_proof.asked_scopes", lambda _server: asked
     )
 
     async def held(_server: str, _part: Any) -> Standing:

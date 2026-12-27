@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
+from arbora.api.domain.agent_host.missing_part import missing_part
 from arbora.api.ops.run_records import ENVELOPE_OP, envelope_name
 
 __all__ = [
@@ -109,7 +110,7 @@ class HostCycleProvider:
     ) -> Mapping[str, Any]:
         answer = await self._call(op_id, params, run_ref)
         if answer.get("outcome") != "answered":
-            raise RuntimeError(f"{op_id} refused: {answer.get('refusal_code')}")
+            raise missing_part(op_id, answer.get("refusal_code"))
         return dict(answer.get("payload") or {})
 
     async def _library(self, run_ref: str) -> Sequence[Any]:

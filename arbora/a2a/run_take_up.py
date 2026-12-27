@@ -40,7 +40,6 @@ logger = logging.getLogger(__name__)
 #: Marks a run that was started with files; the record does not hold them.
 FILES_KEY = "a2a_with_files"
 _HELD = frozenset({"leased", "running"})
-_HOLD_MS = int(work_items.RUN_HOLD_SECONDS * 1000)
 #: How often an item is looked at while the hold of a dead worker passes.
 _LOOK_S = 1.0
 
@@ -54,13 +53,17 @@ def _own(item: Mapping[str, Any]) -> str:
     return str(item["work_item_id"])
 
 
+def _is_held_back(item: Mapping[str, Any]) -> bool:
+    """Whether the run is paused, or waits for its person and then never begins anew."""
+    return work_items.paused_at(item) is not None or bool(work_items.waits_of(item))
+
+
 def _was_left_in_pause(item: Mapping[str, Any]) -> bool:
     """Whether nobody renewed the hold of a first run after its last pause had ended."""
-    ended = work_items.pause_ends_of(item).get(_own(item))
-    until = item.get("lease_expires_at_ms")
-    if ended is None or work_items.paused_at(item) is not None:
+    held, until = work_items.held_at_resume(item), item.get("lease_expires_at_ms")
+    if held is None or _is_held_back(item):
         return False
-    return isinstance(until, int) and until - _HOLD_MS <= ended
+    return isinstance(until, int) and until <= held
 
 
 def _of_a_paused_tree(first: Mapping[str, Any] | None) -> bool:
@@ -76,6 +79,7 @@ def end_of_left(
     first_of: Callable[[str], Mapping[str, Any] | None],
     too_long: Callable[[int], bool],
     now_ms: int,
+    hold_ms: int,
 ) -> str | None:
     """Why arbora ends a run that no process holds; ``None`` when it is left as it is.
 
@@ -89,13 +93,18 @@ def end_of_left(
     since = work_items.paused_at(item)
     if since is not None:
         return RunEnd.PAUSED_TOO_LONG if too_long(since) else None
-    return INTERRUPTED if _is_over(item, now_ms) else None
+    return INTERRUPTED if _is_given_up(item, now_ms, hold_ms) else None
 
 
-def _is_over(item: Mapping[str, Any], now_ms: int) -> bool:
+def _is_given_up(item: Mapping[str, Any], now_ms: int, hold_ms: int) -> bool:
+    """Whether the run is over; one that waits for its person goes on after the decision."""
+    return not work_items.waits_of(item) and _is_over(item, now_ms, hold_ms)
+
+
+def _is_over(item: Mapping[str, Any], now_ms: int, hold_ms: int) -> bool:
     """Whether nobody takes the run up any more; a resume has the time of two holds."""
     ended = work_items.pause_ends_of(item).get(_own(item), 0)
-    return not _was_left_in_pause(item) or now_ms - ended > 2 * _HOLD_MS
+    return not _was_left_in_pause(item) or now_ms - ended > 2 * hold_ms
 
 
 async def go_on_after_restart(authority: Any, item_id: str, *, session: Any) -> None:

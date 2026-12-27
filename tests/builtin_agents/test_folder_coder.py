@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import acp
 import pytest
-from meristem.graph import RunPlan
+from meristem.graph import RunPlan, RunRequest, default_run_plan
 from pydantic_ai.models.test import TestModel
 
 from arbora.acp.effect_book import UNKEPT
 from arbora.acp.folder_run import CODING_AGENT, FolderRun, folder_notes, notes_card
 from arbora.acp.limits import AcpLimits
+from arbora.agent_runs import run_config
 from arbora.builtin_agents.catalog import BUILTIN_AGENTS, FOLDER_TOOLS, RUN_TOOLS
+from arbora.core.settings import RuntimeConfig
 from arbora.folder_runs import FolderNeeded, folder_plan
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R097")
@@ -23,7 +26,9 @@ _REQUEST: Any = SimpleNamespace(run_id="r", task="do it")
 
 
 def _plan() -> RunPlan:
-    return RunPlan(
+    given = {**run_config(RuntimeConfig()), "agent_model": "a model"}
+    return replace(
+        default_run_plan(RunRequest(task="do it"), given),
         model=TestModel(),
         instructions="the shipped instructions and what arbora knows",
         steps=("what arbora remembers\n\ndo it", "and then this"),

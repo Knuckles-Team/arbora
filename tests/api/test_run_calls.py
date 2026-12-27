@@ -13,6 +13,7 @@ from arbora.agent_runs import record_run_event
 from arbora.api.errors import EngineRefusal, FleetRefusal, to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.run_calls import handle_runs_calls, operations
+from arbora.core.bypass_answers import CallAnswers
 from arbora.core.call_ending import CallEnding, ending_of
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.unsent import Why, unsent
@@ -51,7 +52,7 @@ def _call(records: _Records, tool: str, payload: Any, *bypass_of: str) -> None:
         {"op": "fleet.call", "params": params},
         payload,
         lambda event: record_run_event(event, engine_provider=lambda: records),
-        bypass_of,
+        CallAnswers(list(bypass_of)),
     )
 
 
@@ -225,3 +226,21 @@ async def test_each_reason_of_a_stopped_call_has_an_end() -> None:
     for why in Why:
         answer = _from("fleet", "UNAVAILABLE", **unsent("x", why).told())
         assert ending_of(answer)[0] in {CallEnding.NOT_SENT, CallEnding.UNKNOWN}, why
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.6")
+async def test_the_record_names_who_said_yes_to_a_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kept = _Records()
+    _emit_native_intent_event(
+        "act",
+        RUN,
+        {"op": "schedules.create", "plan_ref": "arbora_plan:1"},
+        {"ok": True},
+        lambda event: record_run_event(event, engine_provider=lambda: kept),
+        CallAnswers(approved=["person:ed"]),
+    )
+    [call] = (await _read(kept, monkeypatch))["calls"]
+    assert (call["approved_by"], call["bypass_of"]) == ("person:ed", None)
+    assert call["answers"] == "action_approval:1"

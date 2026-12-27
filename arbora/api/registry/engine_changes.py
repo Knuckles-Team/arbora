@@ -87,7 +87,7 @@ _WRITES: Mapping[str, EngineChange] = MappingProxyType(
             " FinanceOrderPromote FinanceOrderStage FinanceReceiptTransition"
             " FinanceRecordPut MeetingTranscriptRevision ProcessDocumentImport"
             " ProcessModelDeploy ProcessModelImport ProcessCompile PublishCurrentPlan"
-            " PublishRunCheckpoint PublishSkillPackage StoredQueryPut"
+            " PublishSkillPackage StoredQueryPut"
             " SyncMemorySnapshot MiningPipelineServe MiningPipelineTrain",
         ),
         **_group(

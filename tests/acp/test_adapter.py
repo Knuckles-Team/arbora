@@ -8,6 +8,7 @@ from pathlib import Path
 import acp
 import pytest
 from acp import schema
+from meristem.graph.own_settings import own_plan
 
 pytestmark = pytest.mark.spec("ARBORA-ACP-R001.9.1")
 
@@ -362,7 +363,7 @@ async def test_real_stdio_completed_text_history_isolated_and_cancelled_turn_abs
 async def test_authority_loss_stops_updates_and_completion(when):
     from datetime import timedelta
 
-    from meristem.graph import RunPlan, RunRequest
+    from meristem.graph import RunRequest
     from meristem.host_ports import HostPorts
     from pydantic_ai.models.function import FunctionModel
 
@@ -384,7 +385,7 @@ async def test_authority_loss_stops_updates_and_completion(when):
     async def completed(request, result):
         commits.append(result)
 
-    plan = RunPlan(model=FunctionModel(stream_function=model), steps=("prompt",))
+    plan = own_plan(model=FunctionModel(stream_function=model), steps=("prompt",))
     ports = HostPorts(decide=lambda request: plan)
     agent = HostedACPAgent(
         lambda: principal[0],

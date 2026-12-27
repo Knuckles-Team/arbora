@@ -246,9 +246,10 @@ def browser_request_origin_binding(session: GraphSession | None) -> str:
     authority = {
         field.name: getattr(origin.session, field.name)
         for field in fields(origin.session)
-        if field.name not in {"actor", "txn", "scopes"}
+        if field.name not in {"actor", "txn", "scopes", "run_operations"}
     }
     authority["scopes"] = sorted(origin.session.scopes)
+    authority["run_operations"] = sorted(origin.session.run_operations)
     authority["actor"] = {
         field.name: getattr(origin.session.actor, field.name)
         for field in fields(origin.session.actor)

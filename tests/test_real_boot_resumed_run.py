@@ -11,12 +11,14 @@ import collections
 import json
 import re
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests import program_calls
 from tests import test_real_boot as real_boot
 from tests.access.test_approval_decision_real_engine import AGENT
 from tests.scenarios import test_agent_graph_real_boot as tree
@@ -61,7 +63,7 @@ class _Model(tree._Model):
         order = {"op": "fleet.call", "params": params, "execute": True}
         if plans:
             order["plan_ref"] = plans[0]
-        function = {"name": "act", "arguments": json.dumps(order)}
+        function = program_calls.function("act", order)
         made = {"id": f"call-{number}", "type": "function", "function": function}
         return {"role": "assistant", "content": None, "tool_calls": [made]}
 
@@ -77,12 +79,24 @@ class _Person:
     def call(self, op_id: str, params: dict[str, Any]) -> dict[str, Any]:
         """A call; a preview that arbora shows first is accepted as it is."""
         headers = {"Idempotency-Key": uuid.uuid4().hex}
-        answer = self._door.post(op_id, params, **headers)
+        answer = self._posted_once_set_up(op_id, params, headers)
         if answer.status_code == 428:
             headers["Arbora-Plan-Ref"] = answer.json()["error"]["details"]["plan_ref"]
             answer = self._door.post(op_id, {**params, "require_plan": True}, **headers)
         assert answer.status_code == 200, f"{op_id}: {answer.text[:1500]}"
         return dict(answer.json()["result"]["value"])
+
+    def _posted_once_set_up(
+        self, op_id: str, params: dict[str, Any], headers: dict[str, str]
+    ) -> Any:
+        """The answer, once arbora no longer says that it still sets the agent up."""
+        until = time.monotonic() + 60
+        while True:
+            answer = self._door.post(op_id, params, **headers)
+            setting_up = "agent_being_set_up" in answer.text
+            if not setting_up or time.monotonic() > until:
+                return answer
+            time.sleep(1)
 
     def begun(self, path: str) -> dict[str, Any]:
         """A run that is at the model."""

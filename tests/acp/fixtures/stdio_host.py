@@ -6,13 +6,14 @@ import sys
 from dataclasses import replace
 from datetime import timedelta
 
-from meristem.graph import RunPlan
+from meristem.graph.own_settings import own_plan
 from meristem.host_ports import HostPorts
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import FunctionModel
 
 from arbora.acp import HostedACPAgent, serve_acp_stdio
 from arbora.acp.local_history import LocalConversationHistory
 from arbora.acp.session_policy import AcpSessionPolicy, PrincipalContext
+from tests import program_calls
 
 
 async def model(messages, info):
@@ -34,23 +35,20 @@ async def model(messages, info):
         yield "waiting"
         await asyncio.Event().wait()
     elif text == "read":
-        yield {0: DeltaToolCall(name="read_file", json_args='{"path":"test.txt"}')}
+        yield {0: program_calls.delta("read_file", {"path": "test.txt"})}
     elif text == "escape":
-        yield {0: DeltaToolCall(name="read_file", json_args='{"path":"../escape"}')}
+        yield {0: program_calls.delta("read_file", {"path": "../escape"})}
     elif text == "bigwrite":
         yield {
-            0: DeltaToolCall(
-                name="write_file",
-                json_args=json.dumps({"path": "test.txt", "content": "x" * 8192}),
+            0: program_calls.delta(
+                "write_file", {"path": "test.txt", "content": "x" * 8192}
             )
         }
     elif text == "large":
         yield "x" * 8192
     elif text == "write":
         yield {
-            0: DeltaToolCall(
-                name="write_file", json_args='{"path":"test.txt","content":"new"}'
-            )
+            0: program_calls.delta("write_file", {"path": "test.txt", "content": "new"})
         }
     else:
         yield "hello "
@@ -58,7 +56,7 @@ async def model(messages, info):
 
 
 def plan(request):
-    value = RunPlan(model=FunctionModel(stream_function=model), steps=(request.task,))
+    value = own_plan(model=FunctionModel(stream_function=model), steps=(request.task,))
     return replace(
         value,
         harness=replace(value.harness, client_tools=("read_file", "write_file")),

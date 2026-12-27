@@ -166,6 +166,10 @@ class LateFleetGateway:
         with _caller_session(caller):
             return await self._bound().search(caller, **params)
 
+    async def call_class(self, caller: Any, params: Mapping[str, Any]) -> Any:
+        with _caller_session(caller):
+            return await self._bound().call_class(caller, params)
+
     async def list(self, caller: Any, **params: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().list(caller, **params)
@@ -193,6 +197,10 @@ class LateFleetGateway:
     async def tool_set(self, caller: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().tool_set(caller)
+
+    async def waiting_servers(self, caller: Any) -> Any:
+        with _caller_session(caller):
+            return await self._bound().waiting_servers(caller)
 
     async def catalog_item(self, caller: Any, item_id: str) -> Any:
         with _caller_session(caller):

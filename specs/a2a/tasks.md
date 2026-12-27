@@ -45,6 +45,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T057 ARBORA-A2A-R022 Critique-gated output release
 - [x] T9747 ARBORA-A2A-R022.5 Hide the secrets of a call everywhere.
 - [x] T9748 ARBORA-A2A-R022.5.1 Show nothing of a system that holds secrets.
+- [x] T9805 ARBORA-A2A-R022.5.2 Hide the secrets of a run again when it goes on. Bound to tests/a2a/test_checkpoint_store.py. Size: S.
 - [ ] T058 ARBORA-A2A-R001.2 Run checkpoint and event-cursor binding
 - [ ] T086 ARBORA-A2A-R001.2.2 Agent-run delegation and reclaim of an expired-lease run
 - [x] T059 ARBORA-A2A-R010.1 Opt-in committed terminal point read
@@ -77,6 +78,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T087 ARBORA-A2A-R001.2.2.1 A run works under its delegation from its first step to its last
 - [ ] T095 [US1] ARBORA-A2A-R001.2.2.3 One caller starts a bounded number of runs per day
 - [x] T097 [US1] ARBORA-A2A-R001.2.2.4 A run that a restart cut off ends and says so
+- [x] T9734 [US1] ARBORA-A2A-R001.2.2.5 What a run may do at the engine is what its delegation names. Bound to tests/a2a/test_run_carried_rights.py. Size: M.
+- [x] T9735 [US1] ARBORA-A2A-R001.2.2.6 A call that a person approved is carried out for the starter of the run. Bound to tests/api/test_approved_work.py. Size: M.
 - [ ] T092 [US1] ARBORA-A2A-R001.4.1 Stream task events on the served A2A route. Size: S, 1 PR, 4 hours.
 - [ ] T092 [US4] ARBORA-A2A-R028 Run checkpoint journal is served
   - Files: `arbora/a2a/checkpoint.py` (edit: `EngineRunCheckpoints`), new: `arbora/a2a/effect_journal.py`, new: `arbora/api/ops/run_checkpoints.py`, `arbora/work_items.py` (edit: `record_effect_receipt`), `arbora/mcp_server/harness_ports.py` (edit: bind `effect_journal`), `arbora/api/ops/registry_factory.py` (edit), new: `tests/a2a/test_run_checkpoint_journal_served.py`, new: `tests/a2a/test_run_checkpoint_bench.py`, new: `tests/_receipt.py`, `docs/a2a.md` (edit).
@@ -236,3 +239,23 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Files: `arbora/api/contracts/agent_control_plane.py`, `arbora/api/ops/agents.py`.
 - [ ] T9739 [US1] ARBORA-A2A-R043.12 The engine plans how a program reads a large text. Bound to tests/scenarios/test_program_real_boot.py::test_the_engine_plans_the_parts_of_a_large_text. Size: M, 1 PR, 8 hours.
   - Release: the release after the current one.
+- [ ] T9720 [US1] ARBORA-A2A-R050 Private data leaves by an address only with the word of the person.
+  - Files: `arbora/agent_host/`, new: `tests/agent_runs/test_private_addresses.py`.
+  - Outcome: No address that the run made after a private read must be opened without the word of the person.
+  - Refusal triggers: APPROVAL_DENIED, PLAN_MISMATCH.
+  - Accept: `pytest tests/agent_runs/test_private_addresses.py -q`.
+- [ ] T9721 [US1] ARBORA-A2A-R051 Each second way of arbora is declared or gone.
+  - Files: the listed places, new: `tests/agent_runs/test_declared_ways.py`.
+  - Outcome: The answer must come from the asked source, or name the declared way and its loss.
+  - Refusal triggers: ALTERNATIVE_NOT_DECLARED, ALTERNATIVE_NOT_ALLOWED.
+  - Accept: `pytest tests/agent_runs/test_declared_ways.py -q`.
+- [x] T9758 [US1] ARBORA-A2A-R051.1 A port of arbora says why a part is missing.
+  - Files: `arbora/api/error_kinds.py`, `arbora/api/domain/agent_host/missing_part.py`, `arbora/agent_host/declared_ways.py`.
+  - Outcome: The run must go on only without a part that could not be read.
+  - Refusal triggers: PART_UNAVAILABLE, PART_REFUSED, OUTCOME_UNKNOWN.
+  - Accept: `pytest tests/agent_host/test_missing_parts.py -q`.
+- [ ] T9804 [US1] ARBORA-A2A-R052 The content of a checkpoint goes when its run has ended.
+  - Files: `arbora/a2a/checkpoint.py`, `arbora/a2a/run_lifecycle.py`, new: `tests/a2a/test_checkpoint_content.py`.
+  - Outcome: The content must be gone from the engine after the end.
+  - Refusal triggers: RUN_NOT_RESUMABLE.
+  - Accept: `pytest tests/a2a/test_checkpoint_content.py -q`.

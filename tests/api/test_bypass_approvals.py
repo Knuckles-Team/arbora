@@ -15,7 +15,7 @@ from arbora.access.bypass_approvals import remind
 from arbora.api.invoke.plan import approval_id_for
 from arbora.api.ops import approvals
 from arbora.api.registry import Effect
-from arbora.core.bypass_answers import bypass_answers
+from arbora.core.bypass_answers import call_answers
 from arbora.run_origin import agent_run
 from arbora.security.actor_context import SessionUse
 from tests.access.bypass_support import allow, forbid, switched_on
@@ -120,12 +120,12 @@ def test_a_request_of_the_person_runs_and_is_recorded_as_no_decision(
 
 def test_also_an_agent_run_in_the_persons_own_session(mode: Mode) -> None:
     mode.as_session(_session(used_by=SessionUse.RUN))
-    with agent_run(), bypass_answers() as whose:
+    with agent_run(), call_answers() as whose:
         assert mode.run()[1].code == "APPROVAL_REQUIRED"
-        assert whose == []
+        assert whose.bypass == []
         mode.on()
         assert mode.run()[1].code == "OK"
-    assert whose == ["person:ed"]
+    assert (whose.bypass, whose.approved) == (["person:ed"], [])
 
 
 @pytest.mark.parametrize(

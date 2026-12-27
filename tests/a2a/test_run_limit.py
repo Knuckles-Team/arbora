@@ -107,6 +107,8 @@ def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing(
     )
     session = SimpleNamespace(
         tenant="acme",
+        run_delegation="",
+        run_operations=frozenset(),
         scopes={"kg:read", "kg:write"},
         require_scope=lambda _scope: None,
         actor=SimpleNamespace(
@@ -128,7 +130,12 @@ def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing(
     def send(task_id: str) -> None:
         asyncio.run(
             authority._with_delegation(
-                {}, None, session=session, task_id=task_id, tools=("find", "act")
+                {},
+                None,
+                session=session,
+                task_id=task_id,
+                tools=("find", "act"),
+                agent="helper",
             )
         )
 
