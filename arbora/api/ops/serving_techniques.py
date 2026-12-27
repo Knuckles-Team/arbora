@@ -71,7 +71,7 @@ def _receipt_digest(receipt: Mapping[str, Any]) -> str:
 
 
 async def _commit(context: Any, record: Mapping[str, Any]) -> None:
-    """The one commit path of ``decide.commit``: the engine ``DecisionCommit`` method."""
+    """Store the record of an activation: the engine ``DecisionCommit`` method."""
     await engine_send(
         context,
         "DecisionCommit",

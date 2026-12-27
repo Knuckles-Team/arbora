@@ -16,7 +16,6 @@ from arbora.access.approval_decision import principal_fingerprint
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_receipts as receipts
 from arbora.api.ops import approvals
-from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import authorized
 from tests.api._lane_double import EngineDouble, context
 from tests.api.approval_support import (
@@ -268,12 +267,9 @@ async def test_the_proposer_cannot_approve_its_own_proposal(
 
 @pytest.mark.spec("ARBORA-OPS-R070.1")
 def test_only_a_human_issues_and_only_a_service_spends() -> None:
-    registry = get_registry()
-    issue, spend = (
-        registry.get("approvals.receipt.issue"),
-        registry.get("approvals.receipt.spend"),
-    )
-    assert issue is not None and spend is not None
+    declared = {op.id: op for op in receipts.operations()}
+    issue = declared["approvals.receipt.issue"]
+    spend = declared["approvals.receipt.spend"]
 
     def caller(kind: str, op: Any, delegated: bool = False) -> Any:
         return SimpleNamespace(

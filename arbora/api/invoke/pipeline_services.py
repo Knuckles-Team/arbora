@@ -172,7 +172,6 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "browser.issue_lease",
     "browser.reconcile_call",
     "browser.revoke_lease",
-    "decide.commit",
     "federation.sources.share",
     "federation.sources.unshare",
     "fleet.catalog.refresh",

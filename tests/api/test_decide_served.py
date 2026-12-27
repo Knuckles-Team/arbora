@@ -8,13 +8,13 @@ from tests.test_served_operation_api import _call, served  # noqa: F401
 
 
 @pytest.mark.spec("ARBORA-OPS-R021.1")
-def test_human_cannot_commit_and_result_has_provenance(served) -> None:  # noqa: F811
+def test_a_person_without_the_right_commits_nothing(served) -> None:  # noqa: F811
     http, _client = served
     refused = _call(
         http,
         "decide.commit",
-        {"request": {"record": {}}},
+        {"request": {"record": {"record_id": "r1"}}},
         **{"Idempotency-Key": "decide-1"},
     )
-    assert refused.status_code in (401, 403), refused.text
-    assert "PRINCIPAL_NOT_ALLOWED" in refused.text or "SCOPE_REQUIRED" in refused.text
+    assert refused.status_code == 403, refused.text
+    assert "SCOPE_REQUIRED" in refused.text

@@ -9,11 +9,24 @@ from typing import Any
 
 import pytest
 
+from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import chats
 from tests.api._knowledge_support import NO_OP
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R909")
+
+
+def _absent() -> EngineRefusal:
+    """What the engine says about a document that this caller does not have."""
+    return EngineRefusal("MEMSYNC_NOT_AVAILABLE")
+
+
+def _head_revision(current: tuple[str, int] | None, expected: int | None) -> int:
+    """The engine refuses a save that names a revision of a document it does not have."""
+    if current is None and expected is not None:
+        raise _absent()
+    return current[1] if current else 0
 
 
 class MemoryEngine:
@@ -36,9 +49,7 @@ class MemoryEngine:
         if method == "ReadMemorySnapshot":
             doc = self.docs.get(params["doc_id"])
             if doc is None:
-                from arbora.api.errors import EngineRefusal
-
-                raise EngineRefusal("NOT_FOUND")
+                raise _absent()
             return {"content": doc[0], "head": {"revision": doc[1]}}
         if method == "ListMemorySnapshots":
             heads = [
@@ -53,7 +64,7 @@ class MemoryEngine:
         action, doc_id = request["action"], request["doc_id"]
         current = self.docs.get(doc_id)
         expected = action.get("expected_revision")
-        head_revision = current[1] if current else 0
+        head_revision = _head_revision(current, expected)
         if expected is not None and expected != head_revision:
             return {"outcome": "conflict_retained", "head": {"revision": head_revision}}
         assert (

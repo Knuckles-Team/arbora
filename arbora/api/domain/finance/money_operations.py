@@ -12,6 +12,5 @@ MONEY_OPERATIONS = frozenset(
         "positions.change",
         "wallet.operate",
         "market.order.confirm",
-        "order.proposal.confirm",
     }
 )

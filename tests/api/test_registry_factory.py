@@ -28,7 +28,12 @@ from arbora.api.registry import (
     Verb,
 )
 from arbora.api.registry.eg_binding import EgContractError
-from arbora.api.registry.offer import HOST_ONLY, NOT_SERVED_METHODS, not_offered_row
+from arbora.api.registry.offer import (
+    HOST_ONLY,
+    NOT_SERVED_METHODS,
+    not_offered_row,
+    refuses_everybody,
+)
 from tests.api._catalog import method_row, scope_row
 from tests.api.test_eg_binding import _curated, _fixture
 
@@ -208,13 +213,18 @@ def _waits(op: Any) -> bool:
     return bool(path) and not_offered_row(resolve_name(path)) is not None
 
 
+def _is_left_out(op: Any) -> bool:
+    """Whether ``op`` can succeed for no caller: its admission or its handler says so."""
+    return refuses_everybody(op) or _waits(op)
+
+
 def _served_operations(scopes: set[str]) -> dict[str, Any]:
     """The declared operations that an engine with ``scopes`` can serve, by id."""
     from arbora.api.registry.pending_scopes import apply_pending_scopes
 
     served, errors = apply_pending_scopes(_declared_operations(), scopes)
     assert errors == []
-    return {op.id: op for op in served if not _waits(op)}
+    return {op.id: op for op in served if not _is_left_out(op)}
 
 
 def test_no_argument_factory_is_deterministic_and_complete(
@@ -412,7 +422,8 @@ def test_composite_executor_scope_requires_provider_evidence(
         get_registry()
     document, _ = provider
     document["scopes"].append(scope_row("fixture:executor", "service-only"))
-    assert get_registry()[op.id] == op
+    # The scope is known now, and what the admission refuses to everybody is left out.
+    assert get_registry().get(op.id) is None
 
 
 def test_curated_scope_evidence_uses_provider_class_validation(
@@ -441,7 +452,9 @@ def test_harness_operations_registered_once_in_the_registry() -> None:
     from arbora.api.ops.registry_factory import get_registry
 
     served = {op.id for op in get_registry() if op.id.startswith("harness.")}
-    assert served == {op.id for op in harness.operations()}
+    declared = {op.id for op in harness.operations()}
+    # Only the host writes the adoption, so nobody is offered it (ARBORA-OPS-R918.16).
+    assert served == declared - {"harness.evolution.adopt"}
 
 
 @pytest.mark.spec(

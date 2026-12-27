@@ -1,18 +1,17 @@
-"""Decide operations are service-only (ARBORA-OPS-R021.1)."""
+"""Who commits and who approves a decision (ARBORA-OPS-R021.1, R863)."""
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Mapping
 
 import pytest
+from pydantic import ValidationError
 
 from arbora.api.invoke.personal_acts import is_personal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import principal_rule
 from arbora.api.ops import decide
 from arbora.api.registry import PrincipalRule
-from arbora.core.claims import params_digest
-from tests.api._ops_support import service_context
 from tests.api._support import make_verified_caller
 
 _caller = make_verified_caller("decide:commit")
@@ -23,62 +22,56 @@ def _op():
     return op
 
 
-def test_decide_commit_is_service_only() -> None:
-    op = _op()
-    assert op.id == "decide.commit"
-    human = _caller(principal_kind="human")
-    assert principal_rule(op, human) is not None, "a human-scoped token must be refused"
+async def _commit(
+    monkeypatch: pytest.MonkeyPatch, answer: Mapping[str, object], **request: object
+) -> tuple[object, list]:
+    from tests.api._engine_double import EngineDouble
+    from tests.api._engine_double import context as engine_context
 
-
-def test_decide_commit_allows_a_service_principal() -> None:
-    op = _op()
-    service = _caller(principal_kind="service")
-    assert principal_rule(op, service) is None
+    engine = EngineDouble(monkeypatch)
+    engine.serve("DecisionLog", lambda _params: answer)
+    engine.install()
+    context = engine_context(scopes=frozenset({"agent:decision-write"}))
+    try:
+        said = await decide.handle_decide_commit(context, {"request": request}, _op())
+        return said, engine.sent
+    except OperationRefused as refused:
+        return refused.code, engine.sent
 
 
 @pytest.mark.spec("ARBORA-OPS-R021.1")
-def test_commit_calls_engine_client_not_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("kind", ["human", "service"])
+def test_who_made_the_decision_may_commit_it_a_person_too(kind: str) -> None:
     op = _op()
-    assert principal_rule(op, _caller(principal_kind="human")) is not None
-    assert principal_rule(op, _caller(principal_kind="service")) is None
-    sent: list[tuple[str, dict]] = []
+    assert principal_rule(op, _caller(principal_kind=kind)) is None
+    assert op.scopes == {"agent:decision-write"}
 
-    async def fake_send(context, method, params, *, idempotent=False):
-        sent.append((method, params))
-        assert idempotent is True
-        return {"record_id": "rec-1", "replayed": False}
 
-    monkeypatch.setattr(decide, "engine_send", fake_send)
-    context = service_context(
-        tenant="tenant:one",
-        decide_runner=object(),  # a composed runner is never read
-    )
-    context.caller.principal = "service:decider"
-    request = {"record": {"kind": "route"}}
-    result = asyncio.run(decide.handle_decide_commit(context, {"request": request}, op))
-    assert sent == [("DecisionCommit", {"request": request})]
-    assert result["value"]["record_id"] == "rec-1"
-    assert result["value"]["record_digest"] == params_digest({"kind": "route"})
-    assert result["provenance"] == {
-        "op": "decide.commit",
-        "tenant": "tenant:one",
-        "principal": "service:decider",
+@pytest.mark.spec("ARBORA-OPS-R021.1")
+async def test_a_commit_carries_the_record_and_the_approval_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record, held = {"record_id": "rec-1"}, {"record_id": "rec-1", "replayed": False}
+    said, sent = await _commit(monkeypatch, held, record=record, approval="approval:1")
+    assert said == {"value": held}
+    ((method, params, *_),) = sent
+    assert method == "DecisionLog"
+    assert params["op"] == {
+        "op": "commit",
+        "record": record,
+        "approval": "approval:1",
     }
-
-
-@pytest.mark.spec("ARBORA-OPS-R021.1")
-def test_absent_engine_client_refuses_unavailable() -> None:
-    context = service_context(tenant="tenant:one")
-    context.client = None
-    with pytest.raises(OperationRefused) as refused:
-        asyncio.run(decide.handle_decide_commit(context, {"request": {}}, _op()))
-    assert refused.value.code == "UNAVAILABLE"
+    # No approval is no field: the policy of the decision says whether one is needed.
+    _, sent = await _commit(monkeypatch, held, record=record, approval=None)
+    assert sent[0][1]["op"] == {"op": "commit", "record": record}
+    other = {"record_id": "rec-2"}
+    assert (await _commit(monkeypatch, other, record=record))[0] == "UNAVAILABLE"
 
 
 # --- recommendation approval (ARBORA-OPS-R863) ---------------------------------------------
 
 
-APPROVED = {"record_id": "r1", "record_digest": "a" * 64}
+APPROVED = {"record_id": "r1", "record_digest": "sha256:" + "a" * 64}
 
 
 def _approval(**changed: object) -> dict[str, object]:
@@ -142,3 +135,13 @@ def test_only_a_person_may_call_it_and_never_a_run() -> None:
     # The engine's own method does the same act, so it is as personal.
     direct = {"op": {"op": "approve", "subject": {"approves": "record", **APPROVED}}}
     assert is_personal("eg.coordination.DecisionLog", direct)
+
+
+@pytest.mark.spec("ARBORA-OPS-R863")
+def test_the_approval_names_a_digest_as_the_engine_writes_it() -> None:
+    held = decide.RecommendationApproveParams.model_validate(APPROVED)
+    assert held.record_digest == APPROVED["record_digest"]
+    with pytest.raises(ValidationError):
+        decide.RecommendationApproveParams.model_validate(
+            {**APPROVED, "record_digest": "a" * 64}
+        )

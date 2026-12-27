@@ -155,7 +155,7 @@ Each active row has one planned or existing proving test. A test that does not y
 | `ARBORA-DATA-MARKET-R009.1` | `tests/api/test_market_performance.py::test_card_is_verbatim_unavailable_never_zero_and_refuses_unverified_binding` |
 | `ARBORA-DATA-MARKET-R009.2` | `tests/api/test_market_instrument_detail.py::test_rates_and_dividends_tabs_and_unknown_listing` |
 | `ARBORA-DATA-MARKET-R009.3` | `tests/api/test_market_recommendation.py::test_recommendation_cites_evidence_abstains_and_has_no_order_field` |
-| `ARBORA-DATA-MARKET-R009.4` | `tests/api/test_finance_receipts_list.py` and, on a real engine, `tests/test_real_boot_governance.py::test_each_person_reads_their_own_receipts_and_an_administrator_all` |
+| `ARBORA-DATA-MARKET-R009.4` | `tests/api/test_finance_receipts_list.py`, `tests/api/test_offered_operations.py::test_the_receipts_have_one_door_and_it_names_whose_they_are` and, on a real engine, `tests/test_real_boot_governance.py::test_each_person_reads_their_own_receipts_and_an_administrator_all` |
 | `ARBORA-DATA-MARKET-R009.5` | `tests/api/test_finance_import_served.py::test_preview_reports_mapping_and_row_errors_without_cell_contents` |
 | `ARBORA-DATA-MARKET-R009.6` | `tests/api/test_finance_import_served.py::test_commit_is_idempotent_by_digest_and_refuses_errors` |
 | `ARBORA-DATA-MARKET-R009.7` | `tests/api/test_markets_app_served.py::test_markets_journey_over_mcp_and_http` (planned) |

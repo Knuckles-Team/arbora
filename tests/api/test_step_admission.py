@@ -188,11 +188,12 @@ async def test_irreversible_money_and_undeclared_tools_need_a_receipt_even_in_a_
 
 
 @pytest.mark.spec("ARBORA-OPS-R070.2")
-def test_the_admission_operations_are_service_only_and_served() -> None:
-    registry = get_registry()
-    for op_id in ("approvals.step.admit", "approvals.step.report"):
-        op = registry.get(op_id)
-        assert op is not None and op.principals.value == "service_only"
+def test_the_admission_operations_are_for_the_host_only() -> None:
+    declared = {op.id: op for op in door.operations()}
+    assert set(declared) == {"approvals.step.admit", "approvals.step.report"}
+    for op in declared.values():
+        assert op.principals.value == "service_only"
+        assert get_registry().get(op.id) is None
 
 
 @pytest.mark.spec("ARBORA-OPS-R070.2")

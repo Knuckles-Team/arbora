@@ -1419,6 +1419,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9741 [US1] ARBORA-OPS-R918.90 An operation that sent no change has a certain end. Bound to tests/api/test_nothing_was_sent.py::test_before_a_change_left_the_end_is_named. Size: S, 1 PR, 5 hours.
 - [x] T9742 [US1] ARBORA-OPS-R918.91 The log says why the engine refused. Bound to tests/api/test_nothing_was_sent.py::test_the_log_says_why_the_engine_refused_and_the_caller_reads_the_code. Size: S, 1 PR, 1 hour.
 - [ ] T9744 [US1] ARBORA-OPS-R918.92 The leave of an owner is a stored record. Next release. Bound to tests/api/test_ingest_maintenance_served.py::test_a_leave_is_checked_by_the_engine. Size: M, 1 PR, 1 day.
+- [x] T9810 [US1] ARBORA-OPS-R918.93 What arbora shows to its owner only, no other read shows. Bound to tests/test_real_boot_raw_reads.py::test_no_raw_read_shows_what_arbora_shows_to_its_owner_only. Size: S, 1 PR, 1 day.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9620 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.

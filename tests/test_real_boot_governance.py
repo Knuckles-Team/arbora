@@ -152,7 +152,7 @@ def rule_of(runtime: Runtime, kind: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("op_id", sorted(REFUSED))
 @pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_a_served_arbora_refuses_the_operation_and_changes_no_rule(
+def test_a_served_arbora_offers_no_operation_of_the_host_and_changes_no_rule(
     doors: dict[str, Any], op_id: str
 ) -> None:
     who, params = REFUSED[op_id]
@@ -161,7 +161,8 @@ def test_a_served_arbora_refuses_the_operation_and_changes_no_rule(
     for plan in ({}, {"require_plan": True}):
         key = {"Idempotency-Key": uuid.uuid4().hex}
         refused = doors[who].post(op_id, {**params, **plan}, **key)
-        assert refused.json()["error"]["code"] == "SUBJECT_ACCESS_DENIED", refused.text
+        # There is no such address: only the page answers here, and it takes no request.
+        assert refused.status_code == 405, refused.text
     assert rule_of(doors["runtime"], RULE["action_kind"]) == before
 
 

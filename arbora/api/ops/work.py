@@ -5,9 +5,8 @@ operations, with Arbora's daemon acting only as a status/run/pause facade
 while durable state remains owned by the underlying service (see
 ``specs/hosted-api-operations/spec.md``'s ``work.{offers.*,items.*,status}``
 row). This slice (R022.1) proves the work portion -- ``work.items.list``,
-``work.items.get``, and ``work.offers.create`` -- through the same
-service-bound runner facade ``arbora.api.ops.decide`` already uses for
-``decide.commit``; ``work.status`` and the ``evolution.*`` family are
+``work.items.get``, and ``work.offers.create`` -- through one
+service-bound runner facade; ``work.status`` and the ``evolution.*`` family are
 tracked as ARBORA-OPS-R022.2.
 
 Each handler scopes its call to ``context.caller.tenant`` -- the verified

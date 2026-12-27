@@ -2,9 +2,24 @@
 
 ## [Unreleased]
 
+### Before you upgrade
+
+Read these eight points first. The other entries with "Action needed" are below under "Changed".
+
+1. **Begin with an empty store.** A store of an earlier version does not start, and there is no converter. Back up the old store and keep it. Start arbora with an empty folder, run `arbora-identity setup`, then `arbora-identity add-approver`, and load your connectors again. What people and agents wrote only in arbora stays in the old store.
+2. **The graph of a tenant can have a new name.** This concerns you when a tenant id has a dash, a dot, an underscore or a capital letter: `acme_corp` has the graph `tenant__acme-5fcorp____commons__`. Change the name wherever you wrote it yourself, for example in a query, a dashboard or a script.
+3. **Choose who uses each connector.** A server that arbora calls with one login for everybody has readers and writers. Until you choose them, only the administrators use it. `fleet.status` shows `nobody_chose`. Use `fleet.server.set_readers`, or `readers` and `writers` in the fleet file.
+4. **Groups are those of arbora's directory.** In a list of readers or writers, `group:<id>` means a group that `identity.groups.list` shows, with its id. The name of a group at your provider does not count there by itself. Name a role with `idm:<role>`, or fill the group with `identity.groups.set_members`. Remove the demand for a second factor from each group of arbora's own accounts, because nobody can enrol one in this version.
+5. **A connector that keeps rights by `sub` needs the new ids.** Arbora now sends a person to a connector under the id of the engine, `usr:...`, and no longer under the subject of the provider. An entry with the old subject matches nobody. Replace the entries in the settings of the connector; `identity.users.list` shows the ids. An id never changes, a name can.
+6. **A terminal program needs its own client at the provider.** `tuig` signs in with the public client `arbora-terminal`. Where arbora sets up the clients at your provider, it makes this one too. Otherwise create it: authorization code with PKCE `S256` only, no secret, callback `http://127.0.0.1:33421/callback`. Then name it in `AUTH_PERSON_CLIENTS`; without that, each start of an agent from the terminal asks for a preview first.
+7. **Nobody who signs in can load an ontology.** `ontology.portable.import` and `deploy.ontology.import` work only for arbora itself and for the one person of an installation without sign-in. An administrator is refused too. Bring an ontology in with a connector pack.
+8. **`dca.plans.set` is not offered.** No plan for recurring purchases starts or resumes in this version, because the part that would carry it out is not finished. A plan of an earlier version is not carried over, because the store is new. Do not count on purchases by a plan.
+
 ### Added
 
 - A loaded session shows again what the agent said before each of its steps, and not only the steps and the last answer.
+- You can carry out a recommendation that needs an approval. Ask with `eg.query.Decide`, let another person approve the record with `decide.recommendation.approve`, and send the record with the `approval_ref` to `decide.commit`. The one who asked commits it. This needs the right `agent:decision-write`, which only the role `administrator` has. Before, `decide.commit` refused every person.
+
 - `finance.receipts.list` has the parameter `everybody`. It is for an administrator, and each such read has an audit entry.
 - You confirm the removal of your own things yourself: a chat, a schedule, the link of a chat account. No operator has to approve it. A sign-in method of yours needs a second factor of the last five minutes, else an operator decides. A rule that an operator wrote still counts. An administrator ends the chat link of somebody else with `messaging.links.revoke`.
 - You can work with arbora in a private chat, for example on Telegram. Ask for a code on arbora's page and send it to the bot as `/link CODE`. From then on each message starts a run as you, with the rights that you have at that moment, and the answer comes back whole and once. The next message goes on with the conversation; `/new` begins another one, `/stop` ends the run, and `/agent` and `/usecase` name who works. A restart loses no message. New operations: `messaging.links.code`, `messaging.links.list` and `messaging.links.remove`.
@@ -165,6 +180,9 @@
 
 ### Changed
 
+- `decide.commit` takes `request` with `record` and `approval`, and needs `agent:decision-write` in place of `decide:commit`. The answer is the stored record. A commit without a needed approval answers `APPROVAL_MISSING`, and one with the approval of another record `APPROVAL_DIGEST_MISMATCH`.
+- An operation that arbora refuses to every caller is not offered: `approvals.receipt.issue`, `approvals.receipt.spend`, `approvals.step.admit`, `approvals.step.report`, `harness.evolution.adopt` and `order.proposal.confirm`.
+- `eg.graph.FinanceReceiptList` is not offered. `finance.receipts.list` shows your receipts.
 - The service identity of arbora no longer needs `finance:read` and `finance:propose-order`. You can take both roles from it.
 - `chats.delete` answers `removed_from_view` in place of `deleted`. The engine keeps the earlier text of a chat for now, and the answer says so.
 - An operator sets an approval rule with `approvals.rules.set` and takes it back with
@@ -306,6 +324,9 @@
 
 ### Fixed
 
+- `eg.query.Decide` answers people. Before, arbora refused each answer with `safety_verdict_absent`. An answer that a safety bound of the policy withholds is still refused, with the code and the reason of the engine.
+- `decide.recommendation.approve` takes the digest of a record as the engine writes it, `sha256:...`. Before, it accepted no digest of a real record.
+- `chats.create` stores a chat. Before, the engine refused each new one. A chat that you do not have answers `NOT_FOUND`.
 - `finance.receipts.list` shows the receipts that arbora wrote for you. Before, they were missing from the list.
 - The finance reads of a venue (`orders.*`, `markets.*`, `events.*`, the ledger, positions and performance) and `orders.change` read the answer of the connector. Before, they took its envelope for the answer and refused every call.
 - `positions.list` and `orders.paper_submit` work for a signed-in person, for the account that the venue has verified. They refused everybody before. Another account gets `SUBJECT_ACCESS_DENIED`.
@@ -388,7 +409,7 @@
 - **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. The chart also refuses an identity provider address without https and a client secret in clear. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.
 - These operations failed at each call because arbora sent a request that the engine cannot read. They work now: `code.explanations.get`, `code.explanations.notes`, `config.layers.get`, `design.artifacts.get`, `spec.status`, `source.revert`, `evolution.proposals.decide`, `report.supply_chain_impact` and `audit.operator.read`.
 - `defect.file`, `defect.transition` and `runs.metrics` list the values that the engine knows. Another value is refused as `INVALID_ARGUMENT`.
-- When the engine cannot read a request body that you wrote yourself, for example for `skills.canary.decide`, `decide.commit` or `agents.certify`, the answer is `INVALID_ARGUMENT` and names the field. Before, it was `INTERNAL`.
+- When the engine cannot read a request body that you wrote yourself, for example for `skills.canary.decide` or `agents.certify`, the answer is `INVALID_ARGUMENT` and names the field. Before, it was `INTERNAL`.
 - `loops.status`, `loops.run`, `loops.pause`, `defect.triage`, `revision.promote` and `revision.rollback` are no longer listed. They refused every call. Use the `evolution.loops.*` operations for the evolution loop.
 - `work.items.list`, `work.items.get`, `work.offers.create`, `review.changeset`, `workbench.compatibility.get` and `workbench.extensions.admit` are not offered. Nothing in arbora could carry them out.
 - `identity.mode_transition` and `ops.process.terminate` work. They refused every call. A person confirms them at the console, like every administrative operation.
