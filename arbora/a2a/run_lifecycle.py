@@ -1467,4 +1467,5 @@ class RunLifecycle:
             context_id=context_id,
             screen=screen_settings(self._get_events().config),
             declared=self.declared,
+            show=partial(self._get_events().show, item_id),
         )

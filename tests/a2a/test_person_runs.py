@@ -159,6 +159,9 @@ class Events:
         self.seen.append((draft.get("state"), reason, parts[0]["text"]))
         return len(self.seen)
 
+    def show(self, _item: str, _frame: Any) -> None:
+        """No stream follows these runs, so a live frame goes nowhere."""
+
     def notify(self, _item: str) -> None:
         return None
 

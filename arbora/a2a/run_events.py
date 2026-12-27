@@ -25,6 +25,8 @@ from arbora.api.invoke.screening import ScreenSettings, redact_result
 from arbora.core.answer_json import written
 from arbora.core.call_secrets import current_secrets, hidden
 
+from .live_text import LiveText
+
 __all__ = ["RunEventObserver", "declared_by"]
 
 #: Text is flushed as one event once this many characters are ready.
@@ -69,6 +71,7 @@ class RunEventObserver:
         context_id: str,
         screen: ScreenSettings,
         declared: DeclaredOf = nothing_said,
+        show: Callable[[dict[str, Any]], None] | None = None,
         flush_chars: int = FLUSH_CHARS,
     ) -> None:
         self._screen = screen
@@ -80,6 +83,7 @@ class RunEventObserver:
         self._context_id = context_id
         self._flush_chars = flush_chars
         self._pending = ""
+        self._live = LiveText(show, task_id, context_id)
         #: Every character already published as an answer chunk.
         self.streamed = ""
         #: Whether an event of the run could not be stored.
@@ -149,6 +153,12 @@ class RunEventObserver:
         self._pending += text
         if len(self._pending) >= self._flush_chars:
             await self.flush()
+        self._live.offer(len(self.streamed), self._ready)
+
+    def _ready(self) -> str:
+        """The text that waits for its event, as far as no secret can go on in it."""
+        ready = self._pending[: current_secrets().ready(self._pending)]
+        return str(redact_result(hidden(ready), self._screen)[0])
 
     async def flush(self, *, last: bool = False) -> None:
         """Publish the ready text; keep a trailing partial word unless ``last``."""

@@ -29,6 +29,7 @@ from arbora.security.people import SENTENCES, PersonRefused, directory_people
 
 from .event_log import A2AEventGap, A2AEventStream, wire_event
 from .faults import answered_with_code, frames_with_code
+from .live_text import wire_live
 from .methods import CARD_OPERATION, METHODS, OP_INVOKE, Call, Method, TaskEnded
 from .service import A2AService
 from .stream_standing import Admitted, stream_standing
@@ -346,6 +347,15 @@ def _why(end: A2AEventGap | PersonRefused) -> dict[str, Any]:
     return {"code": -32001, "message": end.sentence, "data": {"code": end.code}}
 
 
+async def _until_stored(
+    stream: A2AEventStream, admitted: Admitted, *, waits: bool
+) -> AsyncGenerator[dict[str, Any]]:
+    """The newest text of the run, until the log holds something new."""
+    while waits and (live := await stream.live()) is not None:
+        await admitted()
+        yield wire_live(live)
+
+
 async def _event_frames(
     first: dict[str, Any] | None,
     stream: A2AEventStream,
@@ -373,8 +383,8 @@ async def _event_frames(
                 yield _sse_frame(envelope(wire_event(record)), int(record["event_seq"]))
             if stream.finished:
                 return
-            if not records:
-                await stream.wait()
+            async for live in _until_stored(stream, admitted, waits=not records):
+                yield _sse_frame(envelope(live))
     except (A2AEventGap, PersonRefused) as end:
         yield _sse_frame({"jsonrpc": "2.0", "id": request_id, "error": _why(end)})
     finally:
