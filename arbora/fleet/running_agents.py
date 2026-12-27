@@ -213,8 +213,20 @@ class _OwnRuns:
         item = self._named(run_id)
         if item is not None and run_id_of(item) == run_id:
             return next(iter(self._controlled(item)), None)
+        return self._saying(run_id) or self._of_anybody(run_id)
+
+    def _saying(self, run_id: str) -> Mapping[str, Any] | None:
+        """The own run whose record names itself ``run_id``."""
         pages = self._pages({"a2a_run_id": run_id})
         return next((row for page in pages for row in self._mine(page["items"])), None)
+
+    def _of_anybody(self, run_id: str) -> Mapping[str, Any] | None:
+        """The run of another person for an administrator; only the process lists it."""
+        if not controls_every_run(self._session):
+            return None
+        pages = self._listed({"a2a_run_id": run_id}, work_items.own_runs(self._engine))
+        rows = (row for page in pages for row in page["items"])
+        return next((row for row in rows if self._controlled(row)), None)
 
     def _named(self, run_id: str) -> Mapping[str, Any] | None:
         try:
@@ -231,15 +243,14 @@ class _OwnRuns:
         return work_items.get_work_item(work_items.own_runs(self._engine), item_id)
 
     def _pages(self, match: Mapping[str, str]) -> Iterator[Any]:
+        return self._listed({"a2a_owner_ref": self._owner_ref, **match}, self._engine)
+
+    def _listed(self, match: Mapping[str, str], engine: Any) -> Iterator[Any]:
         def read(cursor: str | None) -> Any:
-            return self._engine.work_items.list(
+            return engine.work_items.list(
                 tenant=str(self._session.tenant),
                 kind="orchestrator_task",
-                metadata_match={
-                    "a2a_schema": self._identity.metadata_schema,
-                    "a2a_owner_ref": self._owner_ref,
-                    **match,
-                },
+                metadata_match={"a2a_schema": self._identity.metadata_schema, **match},
                 cursor=cursor,
                 limit=_PAGE,
             )

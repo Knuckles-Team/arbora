@@ -32,6 +32,9 @@ class Door:
         assert asked["include_submitter"] is asked["include_lease_expiry"] is True
         return dict(self.row)
 
+    def list(self, **_asked: Any) -> dict[str, Any]:
+        return {"items": [{"work_item_id": "run"}], "next_cursor": None}
+
     def cas_metadata(self, **fields: Any) -> dict[str, str]:
         self.row["metadata"] = dict(fields["set_metadata"])
         return {"outcome": "applied"}
@@ -108,3 +111,20 @@ def test_a_note_changes_nothing_else_in_the_record() -> None:
             expected_metadata=door.row["metadata"],
             set_metadata={"a2a_owner_ref": "somebody"},
         )
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.6")
+def test_only_an_administrator_lists_the_runs_of_their_tenant() -> None:
+    door = Door({**ME, "principal": "person:two"})
+
+    def listed(everybody: bool, tenant: str) -> list[str]:
+        me = {"submitter": ME["principal"], "tenant": ME["tenant"]}
+        found = RunNotes(door, **me, everybody=everybody).list(tenant=tenant)
+        return [row["work_item_id"] for row in found["items"]]
+
+    assert listed(True, ME["tenant"]) == ["run"]
+    door.row["submitter"] = {"principal": "person:two", "tenant": "another"}
+    assert listed(True, ME["tenant"]) == []
+    for everybody, tenant in ((False, ME["tenant"]), (True, "another")):
+        with pytest.raises(RunWorkerRefused):
+            listed(everybody, tenant)

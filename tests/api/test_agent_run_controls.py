@@ -124,16 +124,19 @@ class _OwnRowsOnly:
         row = self._store.get(**asked)
         return row if work_items.owner_ref_of(row) == f"owner:{self._person}" else None
 
-    def list(self, **asked: Any) -> Any:
-        return self._store.list(**asked)
+    def list(self, *, metadata_match: dict[str, str], **asked: Any) -> Any:
+        assert metadata_match["a2a_owner_ref"] == f"owner:{self._person}"
+        return self._store.list(metadata_match=metadata_match, **asked)
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756.6")
+@pytest.mark.parametrize("run_id", ["run-w1", "plan-7"], ids=["task", "record"])
 @pytest.mark.parametrize("scopes", [{"ops:admin"}, set()])
 async def test_only_an_administrator_pauses_a_run_the_engine_hides_from_them(
-    scopes: set[str],
+    scopes: set[str], run_id: str
 ) -> None:
-    store = DurableStore([_item("w1", "alice", "running")])
+    """The id of the run names its record, or stands only in the record."""
+    store = DurableStore([_item("w1", "alice", "running", a2a_run_id=run_id)])
     context = _context(store, "chief")
     session = context.caller.session
     session.scopes = frozenset(scopes)
@@ -144,12 +147,12 @@ async def test_only_an_administrator_pauses_a_run_the_engine_hides_from_them(
     )
     if not scopes:
         with pytest.raises(OperationRefused) as refused:
-            await _call(context, "agents.tasks.pause", "run-w1")
+            await _call(context, "agents.tasks.pause", run_id)
         assert refused.value.code == "NOT_FOUND"
         return
-    paused = await _call(context, "agents.tasks.pause", "run-w1")
-    assert paused == {"run_id": "run-w1", "state": "paused"}
-    assert await _states(_context(store)) == {"run-w1": "paused"}
+    paused = await _call(context, "agents.tasks.pause", run_id)
+    assert paused == {"run_id": run_id, "state": "paused"}
+    assert await _states(_context(store)) == {run_id: "paused"}
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
