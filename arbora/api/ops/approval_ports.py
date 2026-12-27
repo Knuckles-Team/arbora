@@ -8,6 +8,7 @@ process identity's own key space, which no other principal can reach.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
@@ -172,6 +173,37 @@ class ProcessNumbers:
                 },
                 f"{BYPASS_NAMESPACE}:{key}:{value}",
             )
+
+
+class ProcessSwitches:
+    """What people switched on, in the engine's record of each tenant (R918.29.1)."""
+
+    def __init__(self, send: Callable[[str], Callable[..., Awaitable[Any]]]) -> None:
+        """``send`` gives the calls of the process in one tenant."""
+        self._send = send
+
+    async def get(self, tenant: str, key: str) -> tuple[str, int]:
+        answer = await self._send(tenant)(
+            "KvGet", {"namespace": BYPASS_NAMESPACE, "key": key}
+        )
+        found = answer if isinstance(answer, Mapping) else {}
+        # The engine keeps octets, whatever type the text had when it was sent.
+        value = bytes(found.get("value") or b"").decode("utf-8", errors="replace")
+        return value, int(found.get("version") or 0)
+
+    async def cas(self, tenant: str, key: str, version: int, text: str) -> bool:
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        answer = await self._send(tenant)(
+            "KvCas",
+            {
+                "namespace": BYPASS_NAMESPACE,
+                "key": key,
+                "expected_version": version,
+                "new": text.encode(),
+            },
+            f"{BYPASS_NAMESPACE}:{key}:{version}:{digest}",
+        )
+        return isinstance(answer, Mapping) and answer.get("swapped") is True
 
 
 class ExpectedGrants:

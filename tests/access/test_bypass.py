@@ -13,7 +13,7 @@ import pytest
 from arbora.access.bypass import (
     BYPASS_FILE,
     MAX_MS,
-    Bypass,
+    Allowance,
     read_bypass,
     remove_bypass,
     write_bypass,
@@ -23,7 +23,8 @@ from arbora.identity.cli import main
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
 
 NOW = 1_800_000_000_000
-ON = Bypass("tenant:one", "person:ed", ("editor",), NOW, NOW + 3_600_000)
+HOUR = 3_600_000
+ON = Allowance("tenant:one", ("person:ed",), ("editor",), HOUR, NOW, NOW + HOUR)
 ME = os.getuid()
 
 
@@ -42,7 +43,7 @@ def folder(tmp_path: Path) -> Any:
     place.chmod(0o755)
 
 
-def test_the_file_of_the_host_switches_the_mode_until_its_end(folder: Path) -> None:
+def test_the_file_of_the_host_allows_the_mode_until_its_end(folder: Path) -> None:
     _seal(folder)
     assert read_bypass(folder, NOW, owner=ME) == ON
     assert read_bypass(folder, NOW - 1, owner=ME) is None
@@ -89,8 +90,9 @@ def test_a_file_that_is_not_roots_plain_file_is_off(
 
 
 def _row(**changes: Any) -> dict[str, Any]:
-    row = {"tenant": ON.tenant, "person": ON.person, "clients": ["editor"]}
-    return row | {"since_ms": NOW, "until_ms": ON.until_ms} | changes
+    row = {"tenant": ON.tenant, "people": ["person:ed"], "clients": ["editor"]}
+    times = {"longest_ms": HOUR, "since_ms": NOW, "until_ms": ON.until_ms}
+    return row | times | changes
 
 
 @pytest.mark.parametrize(
@@ -99,8 +101,16 @@ def _row(**changes: Any) -> dict[str, Any]:
         "",
         "[]",
         "{",
-        json.dumps(_row(person="")),
-        json.dumps(_row(person=None)),
+        json.dumps(_row(people=[""])),
+        json.dumps(_row(people=[])),
+        json.dumps(_row(people=None)),
+        json.dumps(_row(people="person:ed")),
+        json.dumps(_row(longest_ms=0)),
+        json.dumps(_row(longest_ms=MAX_MS + 1)),
+        # The file of an earlier arbora named one person and switched the mode on.
+        json.dumps(
+            {k: v for k, v in _row(person="person:ed").items() if k != "people"}
+        ),
         json.dumps(_row(tenant=" ")),
         json.dumps(_row(clients=[])),
         json.dumps(_row(clients="editor")),
@@ -125,34 +135,46 @@ def _host(folder: Path, *words: str, **ports: Any) -> int:
     return bypass_command(words, folder=folder, **stated)
 
 
-FOR_ED = ("on", "--tenant", "tenant:one", "--person", "person:ed", "--client", "editor")
+FOR_ED = (
+    "allow",
+    "--tenant",
+    "tenant:one",
+    "--person",
+    "person:ed",
+    "--client",
+    "editor",
+)
 
 
-def test_the_host_switches_on_reads_and_switches_off(
+def test_the_host_allows_reads_and_forbids(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     folder = tmp_path / "new" / "bypass"
     assert _host(folder, *FOR_ED) == 0
     out = capsys.readouterr()
     assert "can then lead to a critical action\nwithout a stop" in out.err
-    assert json.loads(out.out)["detail"]["person"] == "person:ed"
+    assert json.loads(out.out)["detail"]["people"] == ["person:ed"]
     found = read_bypass(folder, NOW, owner=ME, by_the_host=True)
-    assert found is not None and found.until_ms - NOW == 8 * 3_600_000
+    assert found is not None
+    assert (found.longest_ms, found.until_ms - NOW) == (8 * HOUR, MAX_MS)
     assert _host(folder, "status") == 0
-    assert json.loads(capsys.readouterr().out)["detail"]["active"] is True
-    assert _host(folder, "off") == 0 and _host(folder, "off") == 0
+    assert json.loads(capsys.readouterr().out)["detail"]["allowed"] is True
+    assert _host(folder, "forbid") == 0 and _host(folder, "forbid") == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["detail"] == {
-        "active": False
+        "allowed": False
     }
 
 
 @pytest.mark.parametrize("span", ["31d", "721h", "0h", "8", "-1h", "forever"])
-def test_the_host_refuses_a_time_beyond_thirty_days(tmp_path: Path, span: str) -> None:
-    assert _host(tmp_path / "bypass", *FOR_ED, f"--for={span}") == 2
+@pytest.mark.parametrize("time", ["--for", "--longest"])
+def test_the_host_refuses_a_time_beyond_thirty_days(
+    tmp_path: Path, span: str, time: str
+) -> None:
+    assert _host(tmp_path / "bypass", *FOR_ED, f"{time}={span}") == 2
     assert not (tmp_path / "bypass").exists()
 
 
-@pytest.mark.parametrize("words", [FOR_ED, ("off",)])
+@pytest.mark.parametrize("words", [FOR_ED, ("forbid",)])
 def test_only_root_of_the_host_changes_the_switch(
     folder: Path, words: tuple[str, ...]
 ) -> None:

@@ -75,13 +75,14 @@ class ControlCallMessage(_WireMessage):
     lease_id: _Identifier
     tool_id: _Identifier
     arguments: _JsonObject
-    authorization: Literal["read", "confirmed_mutation"]
+    #: ``bypass`` says that no person confirmed it, so the page shows that it ran.
+    authorization: Literal["read", "confirmed_mutation", "bypass"]
     confirmation_digest: _Digest | None = None
 
     @model_validator(mode="after")
     def _confirmation_matches_authorization(self) -> ControlCallMessage:
         bounded_json(self.model_dump(mode="json"))
-        expects_digest = self.authorization == "confirmed_mutation"
+        expects_digest = self.authorization != "read"
         if expects_digest != (self.confirmation_digest is not None):
             raise ValueError("confirmation digest does not match call authorization")
         return self

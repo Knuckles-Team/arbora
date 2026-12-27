@@ -64,6 +64,7 @@ def _calls(
         },
         effects=dict.fromkeys(tools, "irreversible"),
         consequences=said or {},
+        stated=dict.fromkeys(tools, "write"),
         evidence=PROOF,
     )
     return AskedCalls(lambda _: "", held, lambda _: marked)
@@ -171,7 +172,7 @@ def test_a_call_that_passes_anything_on_always_asks(
 def test_an_ordinary_write_still_runs_without_a_question(
     tool: str, arguments: Any
 ) -> None:
-    calls = _calls(tool)
+    calls = _calls(tool, said={tool: ()})
     assert calls.judged(SHOP, tool, PLAIN, arguments) == PLAIN
     assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is False
 
@@ -230,16 +231,20 @@ def test_only_the_proven_pack_says_that_a_tool_there_costs_nothing(
     assert calls.pays(SHOP, "update_customer", {}, Effect.WRITE) is True
 
 
+NOTHING: dict[str, tuple[str, ...]] = {"update_customer": ()}
+
+
 @pytest.mark.parametrize(
     "calls",
     [
         _calls(
             "update_customer",
+            said=NOTHING,
             capabilities=(("update_customer", "workload.scale.deployment"),),
         ),
-        _calls("update_customer", "send", said={"send": ("money",)}),
-        _calls("update_customer", "erpnext_create_payroll_entry"),
-        _calls("update_customer", "postiz_reset_credits"),
+        _calls("update_customer", "send", said={**NOTHING, "send": ("money",)}),
+        _calls("update_customer", "erpnext_create_payroll_entry", said=NOTHING),
+        _calls("update_customer", "postiz_reset_credits", said=NOTHING),
     ],
     ids=["none", "pack", "payroll", "credits"],
 )
@@ -512,7 +517,8 @@ def test_to_write_a_figure_down_is_no_payment(
 ) -> None:
     calls = _calls(tool, connector=connector)
     assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is False
-    assert calls.judged(SHOP, tool, PLAIN, arguments) == PLAIN
+    stated = _calls(tool, connector=connector, said={tool: ()})
+    assert stated.judged(SHOP, tool, PLAIN, arguments) == PLAIN
     assert calls.judged(SHOP, tool, ASKS, arguments) == ASKS
     # Who says that it is money wins, and only the proven own connector is excused.
     proven[SHOP] = "evidence:2"

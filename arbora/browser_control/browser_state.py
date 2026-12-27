@@ -21,12 +21,14 @@ DISPATCH_CAPACITY = 16
 class BrowserState:
     """The service, owner loop and dispatch capacity of one host's browser control."""
 
-    __slots__ = ("_lock", "_owner_loop", "_service", "capacity")
+    __slots__ = ("_lock", "_owner_loop", "_service", "bypass", "capacity")
 
     def __init__(self, capacity: int = DISPATCH_CAPACITY) -> None:
         self._lock = threading.RLock()
         self._service: Any | None = None
         self._owner_loop: asyncio.AbstractEventLoop | None = None
+        #: The approval bypass of the served arbora (ARBORA-OPS-R918.29.8).
+        self.bypass: Any | None = None
         #: Bounded slots a browser request holds from admission to completion.
         self.capacity = threading.BoundedSemaphore(capacity)
 

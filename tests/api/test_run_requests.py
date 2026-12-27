@@ -29,6 +29,8 @@ OP = "sample.write"
 WEB = "web"
 #: Every write that a run may do without a question, and when.
 FREE = {
+    # Ending it only makes arbora stricter.
+    "approvals.bypass.off": FreeInRun.ALWAYS,
     "execution.run": FreeInRun.READS_ONLY,
     "knowledge.flag.raise": FreeInRun.ALWAYS,
     "memory.write": FreeInRun.RUN_SCOPE,

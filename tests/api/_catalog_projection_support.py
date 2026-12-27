@@ -32,6 +32,7 @@ from arbora.api.ops.fleet import (
 from arbora.api.policy import PolicyGate
 from arbora.api.registry import Surface
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.gateway_ops import (
     ConfirmingTools,
@@ -41,6 +42,7 @@ from arbora.fleet.gateway_ops import (
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.session_loads import SessionLoads
 from arbora.security.actor_context import SessionUse
+from tests._stated_calls import stated_calls
 
 #: The scopes a projection caller holds: discovery for the listing and search,
 #: delegation for the single-tool invocation seam.
@@ -160,6 +162,10 @@ def prompt_item(server: str, name: str, **kwargs: Any) -> CatalogItem:
     )
 
 
+def _stated(items: list[CatalogItem]) -> AskedCalls:
+    return stated_calls(*((str(item.server), item.name) for item in items))
+
+
 async def projection_harness(
     items: list[CatalogItem],
     *,
@@ -248,6 +254,7 @@ async def projection_harness(
         delegated_call=delegated,
         catalog_ops=ops,
         confirming_tools=ConfirmingTools(),
+        asked_calls=_stated(items),
     )
 
     async def verify_current(supplied: Any) -> Any:

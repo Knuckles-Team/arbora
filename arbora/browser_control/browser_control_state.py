@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -143,6 +143,9 @@ class _ActiveCall:
     proposal_guard: Callable[[], bool] | None = None
     proposal_deadline: float | None = None
     proposal_provenance: dict[str, str] = field(default_factory=dict)
+    #: Whether the bypass answers for the person, when arbora accepted the proposal.
+    bypass: Callable[[], Awaitable[bool]] | None = None
+    by_bypass: bool = False
     claim: dict[str, Any] | None = None
     dispatched: bool = False
     timed_out: bool = False
@@ -151,6 +154,10 @@ class _ActiveCall:
     finalize_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     abort_task: asyncio.Task[None] | None = None
     reaper_task: asyncio.Task[None] | None = None
+
+
+def _no_mode() -> None:
+    """A call without a proposal is never accepted by the bypass."""
 
 
 def new_active_call(
@@ -191,6 +198,7 @@ def new_active_call(
         terminal_future=loop.create_future(),
         proposal_guard=proposal.live if proposal is not None else None,
         proposal_deadline=proposal.deadline if proposal is not None else None,
+        bypass=getattr(proposal, "mode", _no_mode)(),
         proposal_provenance=(
             {
                 "proposal_reference": proposal.proposal_id,

@@ -16,6 +16,7 @@ from arbora.api.invoke.raised_refusals import grouped_refusal
 from arbora.fleet import child_payload_bounds, gateway_ops, proxied_calls
 from arbora.fleet import child_payload_bounds as _child_payload_bounds
 from arbora.fleet.child_resilience import MCPError
+from tests.fleet._stated_writes import asked_of_plain_writes
 from tests.fleet.proxied_calls_fixture import build_proxied_calls
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R015.1")
@@ -225,7 +226,9 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
     gateway = object.__new__(gateway_ops.FleetGateway)
     gateway._delegated_call = delegated
     gateway._service_call = None
-    gateway._asked_calls = gateway_ops.UNLISTED
+    gateway._asked_calls = asked_of_plain_writes(
+        monkeypatch, "gitlab", "gitlab_update_issue"
+    )
     gateway._confirming_tools = gateway_ops.ConfirmingTools()
 
     async def admitted(_caller, _server, _tool):

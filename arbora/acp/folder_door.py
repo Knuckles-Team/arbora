@@ -12,6 +12,7 @@ import acp
 
 from arbora.agent_runs import begin_run_effect
 
+from .bypass_here import FolderBypass, bypass_for
 from .client_transport import ClientTransport
 from .coding_session import EffectDecision
 from .effect_book import EffectBook, engine_keep
@@ -49,7 +50,9 @@ def _standing(agent: HostedACPAgent, session_id: str) -> Standing:
 class FolderDoor:
     """One for the served process: the sessions of everybody and who holds each one."""
 
-    def __init__(self, authority: Any, holders: Holders) -> None:
+    def __init__(self, authority: Any, holders: Holders, approvals: Any = None) -> None:
+        """``approvals`` is the check of the served arbora, which knows the bypass."""
+        self._approvals = approvals
         self._sessions = FolderSessions(authority, holders)
         self._keep = engine_keep(lambda: authority._engine()[0])
 
@@ -87,8 +90,17 @@ class FolderDoor:
         await _free(agent, session_id)
         limits, person = AcpLimits.from_config(), current().session.actor.actor_id
         book = EffectBook(self._keep, person=person, session=session_id)
+        bypass = FolderBypass(
+            bypass_for(self._approvals, current, session_id),
+            lambda: agent._sessions.get(session_id),
+        )
         transport = ClientTransport(
-            agent, session_id, updates, book=book, gate=begin_run_effect
+            agent,
+            session_id,
+            updates,
+            book=book,
+            gate=begin_run_effect,
+            bypass=bypass,
         )
         notes = await folder_notes(transport, limits.notes_bytes)
         if notes is not None:
@@ -104,6 +116,7 @@ class FolderDoor:
             notes=notes.said(limits.notes_bytes) if notes else "",
             questions=RunQuestions(session_id, agent, ask, copy_context()),
             standing=_standing(agent, session_id),
+            bypass=bypass,
             alone=folder_only() or agent.folder_only(session_id),
         )
         return Turn(text, updates.observe, session_id, CODING_AGENT, side)

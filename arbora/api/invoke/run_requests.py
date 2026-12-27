@@ -23,6 +23,7 @@ from arbora.api.invoke.autonomy import is_uncalibrated
 from arbora.api.invoke.gate_class import ASKING_SOURCES
 from arbora.api.invoke.plan import approval_id_for, is_run_question
 from arbora.api.registry import Effect, FreeInRun
+from arbora.api.registry.spec import BRAKES
 from arbora.run_origin import acts_in_run, in_agent_run
 from arbora.security.operation_result import OpError
 
@@ -61,9 +62,14 @@ _FREE: Mapping[FreeInRun, Callable[[Mapping[str, Any]], bool]] = MappingProxyTyp
 )
 
 
+def _acts_by_itself(op: Any) -> bool:
+    """In a run, and everywhere for a brake: ending a mode waits for nothing."""
+    return in_agent_run() or op.id in BRAKES
+
+
 def _is_free(op: Any, arguments: Mapping[str, Any]) -> bool:
     kind = op.free_in_run
-    return kind is not None and in_agent_run() and _FREE[kind](arguments)
+    return kind is not None and _acts_by_itself(op) and _FREE[kind](arguments)
 
 
 def run_clears(call: Any, refusal: OpError | None) -> OpError | None:

@@ -100,6 +100,7 @@ def test_the_real_page_application_serves_no_other_read_without_proof(
     # the page application's own routes are the real ones.
     gateway = SimpleNamespace(
         ensure_tools_registered=lambda: None,
+        compose_coding_door=lambda app: None,
         mount_rest_routes=lambda app, *, prefix: None,
     )
     host = dataclasses.replace(

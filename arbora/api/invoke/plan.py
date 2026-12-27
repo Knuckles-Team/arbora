@@ -28,12 +28,17 @@ from arbora.access.approval_decision import (
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
 from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
+from arbora.access.bypass_judgement import Act, bypass_covers
 from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.error_texts import CONNECTOR_CHANGED, CONNECTOR_UNREAD, TOOL_CHANGED
 from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.attempts import key_of_attempt, lost_plan
-from arbora.api.invoke.gate_class import ASKING_SOURCES, GateResolution
+from arbora.api.invoke.gate_class import (
+    ALLOWED_BY_THE_HOST,
+    ASKING_SOURCES,
+    GateResolution,
+)
 from arbora.api.invoke.inner_calls import (
     InnerPlan,
     inner_definition,
@@ -45,11 +50,13 @@ from arbora.api.invoke.inner_calls import (
     shown_calls,
 )
 from arbora.api.invoke.open_calls import Earlier, OpenCalls
+from arbora.api.invoke.personal_acts import FREE_INNER_ACTIONS, PERSONAL_OPERATIONS
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.call_texts import beside_the_loop
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import bound_release, same_tool
+from arbora.core.rights_words import is_rights_operation
 from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
 from arbora.security.anonymous import how_to_decide, page_port
 from arbora.security.operation_result import OpError
@@ -207,6 +214,8 @@ class PlanBinding:
     #: The arguments that the called tool declares secret, as a JSON list, or empty when it
     #: says nothing (ARBORA-OPS-R918.12.4).
     declared_secrets: str = ""
+    #: Why the called tool has a question of its own (ARBORA-OPS-R867.24).
+    asked_because: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -216,6 +225,7 @@ class PlanBinding:
             asked_by_run=str(grant.get("asked_by_run", "")),
             asked_at=str(grant.get("asked_at", "")),
             asked_as=str(grant.get("asked_as", "")),
+            asked_because=str(grant.get("asked_because", "")),
         )
 
     def as_grant(self) -> dict[str, str]:
@@ -263,6 +273,7 @@ def approval_grant(
         "asked_by_run": binding.asked_by_run,
         "asked_at": binding.asked_at,
         "asked_as": binding.asked_as,
+        "asked_because": binding.asked_because,
         "arguments": binding.arguments,
         "pays": _yes(is_payment(binding.as_grant())),
         "declared_secrets": binding.declared_secrets,
@@ -337,6 +348,7 @@ def bind_plan(
         page_port(),
         asking_agent(),
         _declared(op.secret_arguments),
+        op.asked_because,
     )
 
 
@@ -742,19 +754,32 @@ class EgPlanStore:
         binding: PlanBinding,
         gate: GateResolution,
         person: ConfirmingPerson,
+        *,
+        session: Any = None,
     ) -> OpError | None:
         """Count the person's own confirmation as the approval that a live plan waits for.
 
         It runs before the plan is used and before anything is journaled, so a refusal
         leaves the plan open for another approver. A plan that is not live, or not this
-        one, is judged where it is used.
+        one, is judged where it is used. A plan that the bypass of ``session`` answers does
+        not wait for the page either (R918.29).
         """
         lease, refusal = await self.validate(plan_ref, binding)
         if lease is None or refusal is not None or not gate.asks:
             return None
         grant = lease["grant"]
         issued = binding.as_issued(grant)
-        return await self._gated_refusal(grant, plan_ref, issued, gate, person)
+        refusal = await self._gated_refusal(grant, plan_ref, issued, gate, person)
+        return await self._unless_covered(refusal, lease, session)
+
+    async def _unless_covered(
+        self, refusal: OpError | None, lease: Mapping[str, Any], session: Any
+    ) -> OpError | None:
+        """``refusal``, unless the plan only waits and the bypass answers for the person."""
+        if refusal is None or refusal.details.get("reason") not in _WAITS:
+            return refusal
+        answered = await self._earlier(session, lease) in _NO_LOOK_NEEDED
+        return None if answered else refusal
 
     async def consume(
         self,
@@ -1106,6 +1131,10 @@ _WAITS: Mapping[Any, str] = MappingProxyType(
 )
 
 
+#: What earlier calls say when no person has to look at them first.
+_NO_LOOK_NEEDED = frozenset({Earlier.NONE, Earlier.RUNNING})
+
+
 def _unreadable_gate(unreadable: bool) -> OpError | None:
     return OpError("UNAVAILABLE", {"reason": _UNREADABLE}) if unreadable else None
 
@@ -1232,16 +1261,26 @@ def _asked_directly(binding: PlanBinding, gate: GateResolution) -> bool:
     return not (by_run or apart)
 
 
+def _is_own_act(grant: Mapping[str, Any]) -> bool:
+    """Whether the plan is for something that a person does themselves."""
+    said = (
+        grant.get("only_a_person") != "",
+        needs_a_person(str(grant.get("inner") or "")),
+        is_rights_operation(str(grant.get("op_id") or "")),
+        # It approves something or changes what arbora trusts, or can hold such an act.
+        grant.get("op_id") in PERSONAL_OPERATIONS | FREE_INNER_ACTIONS.keys(),
+    )
+    return any(said)
+
+
 def _only_a_person(grant: Mapping[str, Any]) -> bool:
     """Whether arbora never approves this plan by itself, whatever is switched on."""
-    return any(
-        (
-            grant.get("gate_two_person") is True,
-            grant.get("only_a_person") != "",
-            is_payment(grant),
-            needs_a_person(str(grant.get("inner") or "")),
-        )
+    act = Act(
+        pays=is_payment(grant),
+        two_people=grant.get("gate_two_person") is True,
+        persons_own=_is_own_act(grant),
     )
+    return not bypass_covers(act)
 
 
 def _asked_at(plan: Mapping[str, Any]) -> int:
@@ -1362,7 +1401,14 @@ def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
 
 
 def _needs_approval(binding: PlanBinding) -> bool:
-    """A plan that causes irreversible loss or moves money is never ungated."""
+    """A plan that causes irreversible loss or moves money is never ungated.
+
+    Only what root of the host allowed already has that approval (ARBORA-OPS-R918.29.1).
+    """
+    return binding.op_id not in ALLOWED_BY_THE_HOST and _is_grave(binding)
+
+
+def _is_grave(binding: PlanBinding) -> bool:
     effects = {binding.effect, inner_effect_of(binding.inner)}
     grave = not effects.isdisjoint({"destructive", "admin"})
     return grave or is_payment(binding.as_grant())
@@ -1438,6 +1484,8 @@ class PlanStore(Protocol):
         binding: PlanBinding,
         gate: GateResolution,
         person: ConfirmingPerson,
+        *,
+        session: Any = None,
     ) -> OpError | None: ...
 
     async def approval_of(

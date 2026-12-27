@@ -1,9 +1,11 @@
-"""The switch with which one person lets arbora approve in their place (ARBORA-OPS-R918.29).
+"""What the host allows of the mode in which arbora approves for a person (ARBORA-OPS-R918.29).
 
 It is one file in a folder that only root of the host can write, and arbora sees that folder
-read-only. The file names the tenant, one person of the directory, the clients that person
-uses, and when the mode begins and ends. Anything else than one sound file of root means
-that the mode is off, so deleting the file always ends it.
+read-only. The file names the tenant, the people of the directory who may switch the mode
+on, the clients through which they work, how long one switching on is good for, and when the
+permission begins and ends. It switches nothing on: that is the part of the person
+(:mod:`arbora.access.bypass_switch`). Anything else than one sound file of root means that
+the mode is off for everybody, so deleting the file always ends it.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ __all__ = [
     "DAY_MS",
     "DEFAULT_MS",
     "MAX_MS",
-    "Bypass",
+    "Allowance",
     "read_bypass",
     "remove_bypass",
     "write_bypass",
@@ -42,40 +44,52 @@ _FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 @dataclass(frozen=True, slots=True)
-class Bypass:
-    """For whom arbora approves by itself, and for how long."""
+class Allowance:
+    """Who may let arbora approve in their place, and for how long at most."""
 
     tenant: str
-    #: The person's id in the engine's directory.
-    person: str
-    #: The clients through which that person works; a request of another one waits.
+    #: Their ids in the engine's directory.
+    people: tuple[str, ...]
+    #: The clients through which they work; a request of another one waits.
     clients: tuple[str, ...]
+    #: The longest time that one switching on is good for.
+    longest_ms: int
     since_ms: int
     until_ms: int
 
 
 def _names(row: Mapping[str, Any]) -> bool:
-    """Whether tenant, person and at least one client are plain names."""
-    clients = row["clients"]
-    if not isinstance(clients, list) or not clients:
-        return False
-    names = [row["tenant"], row["person"], *clients]
-    return all(isinstance(name, str) and name.strip() for name in names)
+    """Whether the tenant, at least one person and at least one client are plain names."""
+    named = _plain(row["tenant"]) and _listed(row["people"])
+    return named and _listed(row["clients"])
+
+
+def _plain(name: Any) -> bool:
+    return isinstance(name, str) and bool(name.strip())
+
+
+def _listed(names: Any) -> bool:
+    return isinstance(names, list) and bool(names) and all(map(_plain, names))
 
 
 def _times(row: Mapping[str, Any]) -> bool:
-    """Whether the mode ends, and within the longest time."""
-    since, until = row["since_ms"], row["until_ms"]
-    whole = type(since) is int and type(until) is int
-    return whole and 0 < until - since <= MAX_MS
+    """Whether the permission and each switching on end, within the longest time."""
+    since, until, longest = row["since_ms"], row["until_ms"], row["longest_ms"]
+    whole = [type(since), type(until), type(longest)] == [int] * 3
+    return whole and _in_time(until - since) and _in_time(longest)
 
 
-def _parsed(text: bytes) -> Bypass:
+def _in_time(span: int) -> bool:
+    return 0 < span <= MAX_MS
+
+
+def _parsed(text: bytes) -> Allowance:
     """The content of one file; whatever is not exactly the form raises."""
     row = json.loads(text)
-    if set(row) != set(Bypass.__slots__) or not (_names(row) and _times(row)):
+    if set(row) != set(Allowance.__slots__) or not (_names(row) and _times(row)):
         raise ValueError("not a bypass file")
-    return Bypass(**{**row, "clients": tuple(row["clients"])})
+    lists = {"people": tuple(row["people"]), "clients": tuple(row["clients"])}
+    return Allowance(**{**row, **lists})
 
 
 def _roots_alone(found: os.stat_result, kind: int, owner: int) -> bool:
@@ -110,8 +124,8 @@ def _content(folder: Path, owner: int, by_the_host: bool) -> bytes:
 
 def read_bypass(
     folder: Path, now_ms: int, *, owner: int = _ROOT, by_the_host: bool = False
-) -> Bypass | None:
-    """The mode as it is now; ``None`` means off, for whatever reason.
+) -> Allowance | None:
+    """What the host allows now; ``None`` means nothing, for whatever reason.
 
     A process that could write the file itself reads it as off. ``by_the_host`` is for the
     host command, which root runs.
@@ -123,7 +137,7 @@ def read_bypass(
     return found if found.since_ms <= now_ms < found.until_ms else None
 
 
-def write_bypass(folder: Path, bypass: Bypass) -> None:
+def write_bypass(folder: Path, bypass: Allowance) -> None:
     """Write the file as root, whole or not at all."""
     folder.mkdir(parents=True, exist_ok=True)
     text = json.dumps(asdict(bypass), indent=2).encode()
@@ -151,7 +165,7 @@ def _removed(name: str, at: int) -> bool:
 
 
 def remove_bypass(folder: Path) -> bool:
-    """End the mode; false when there was no file."""
+    """End the permission; false when there was no file."""
     try:
         with _opened(folder, _FOLDER) as at:
             return _removed(BYPASS_FILE, at)

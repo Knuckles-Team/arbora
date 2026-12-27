@@ -13,8 +13,9 @@ from pydantic_ai.mcp import MCPToolset
 
 from arbora.api.errors import FleetRefusal
 from arbora.core.settings import RuntimeConfig
-from arbora.fleet import client_toolsets, unasked_call
+from arbora.fleet import client_toolsets, release_proof, unasked_call
 from arbora.fleet.client_toolsets import build_url_toolset, open_tool_client
+from tests._stated_calls import stated_packs
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R077.2")
 
@@ -24,7 +25,8 @@ WRITE = {"destructiveHint": False}
 #: whether it may leave without a question.
 CASES = {
     "read": (READ, False, {}, True),
-    "write": (WRITE, False, {}, True),
+    "stated write": (WRITE, False, {}, True),
+    "write that no pack states": (WRITE, False, {}, False),
     "destructive": ({"destructiveHint": True}, False, {}, False),
     "undeclared": (None, False, {}, False),
     "declares confirm": (WRITE, True, {}, False),
@@ -111,12 +113,16 @@ async def _send(
 @pytest.mark.parametrize("way", WAYS)
 @pytest.mark.parametrize("case", CASES)
 async def test_a_call_that_would_ask_is_refused_by_name(
-    way: str, case: str, tmp_path: Path
+    way: str, case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hints, declares, given, leaves = CASES[case]
     server, ran = _server(hints, declares)
+    packs = stated_packs(
+        *(("", "handle_files"), ("files", "handle_files")), evidence="evidence:1"
+    )
+    monkeypatch.setattr(release_proof, "proven_evidence", lambda _: "evidence:1")
     if leaves:
-        await _send(way, server, given, tmp_path)
+        await _send(way, server, given, tmp_path, declarations=packs)
         assert ran == [""]
         return
     with pytest.raises((HostToolError, FleetRefusal)) as refused:

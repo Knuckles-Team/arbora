@@ -6,9 +6,10 @@ For each inbound message the handler does these steps in order:
    nor attachments. An admitted message's attachments go through the bound
    prompt normaliser (voice notes and audio become a transcript, ARBORA-OPS-R899.4);
    a typed modality refusal is answered in the channel and runs no turn.
-2. It gives the text to a waiting goal loop when that loop asked the question.
-3. It answers a built-in command at once.
-4. It collects a burst of one person's messages in one channel into one turn. It
+2. It answers a word about the approval bypass (ARBORA-OPS-R918.29.7).
+3. It gives the text to a waiting goal loop when that loop asked the question.
+4. It answers a built-in command at once.
+5. It collects a burst of one person's messages in one channel into one turn. It
    gives that turn to the bound turn handler and sends the reply as a thread reply.
    With no turn handler bound it says that no agent runs from a channel.
 
@@ -24,6 +25,7 @@ from typing import Any
 
 from arbora.core.environment import read_env
 from arbora.messaging.base import MessagingBackend
+from arbora.messaging.bypass_words import bypass_reply
 from arbora.messaging.coalescer import BurstCoalescer, Clock, Sleep
 from arbora.messaging.commands import handle_command
 from arbora.messaging.host_ports import host_ports
@@ -131,6 +133,27 @@ async def _with_attachments(
         return ""
 
 
+async def _ends_here(
+    event: InboundEvent, backend: MessagingBackend, content: str
+) -> bool:
+    """Whether the sender may not write here, or wrote a word about the bypass.
+
+    It comes before a waiting loop takes the text: ending the bypass works everywhere.
+    """
+    if not sender_admitted(event):
+        logger.warning(
+            "messaging: refused a message from an unlisted %s sender", event.platform
+        )
+        return True
+    said = await bypass_reply(
+        str(event.platform), event.user_id, content, host_ports().bypass
+    )
+    if said is None:
+        return False
+    await _send(backend, event, said)
+    return True
+
+
 async def create_planner_handler(
     knowledge_engine: Any = None,
     *,
@@ -163,11 +186,7 @@ async def create_planner_handler(
         has_attachments = bool(event.message and event.message.attachments)
         if not content and not has_attachments:
             return
-        if not sender_admitted(event):
-            logger.warning(
-                "messaging: refused a message from an unlisted %s sender",
-                event.platform,
-            )
+        if await _ends_here(event, backend, content):
             return
         if has_attachments:
             content = await _with_attachments(event, backend, content)

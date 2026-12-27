@@ -39,8 +39,15 @@ class Client:
         self.writes.append(path)
 
     async def wait_for_text(self, expected: str) -> None:
+        """Wait until the text of the agent is exactly ``expected``."""
+        await self._wait_until(lambda text: text == expected)
+
+    async def text_with(self, part: str) -> str:
+        """The text of the agent once ``part`` stands in it."""
+        return await self._wait_until(lambda text: part in text)
+
+    async def _wait_until(self, arrived) -> str:
         # SDK notification callbacks may finish after the prompt response.
-        # Wait for the exact observable text, without weakening its assertion.
         async with asyncio.timeout(3):
             while True:
                 self.updated.clear()
@@ -49,8 +56,8 @@ class Client:
                     for update in self.updates
                     if update.session_update == "agent_message_chunk"
                 )
-                if text == expected:
-                    return
+                if arrived(text):
+                    return text
                 await self.updated.wait()
 
     async def read_text_file(self, session_id, path, **kwargs):
@@ -142,14 +149,9 @@ async def test_real_stdio_refuses_effects_recovery_and_unknown_session(connected
         await conn.new_session(cwd="/untrusted", mcp_servers=[])
     session = await conn.new_session(cwd=root, mcp_servers=[])
     await conn.prompt(session_id=session.session_id, prompt=[acp.text_block("write")])
-    text = "".join(
-        u.content.text
-        for u in client.updates
-        if u.session_update == "agent_message_chunk"
-    )
     # A write is asked of the client once; a declined answer refuses it and
     # nothing is written. The question starts from the present text of the file.
-    assert "permission_denied" in text
+    assert await client.text_with("permission_denied")
     assert client.permission_requests == ["Permission: fs/write_text_file"]
     assert not client.writes and client.reads == [str(Path(root) / "test.txt")]
     with pytest.raises(acp.RequestError):
@@ -253,12 +255,7 @@ async def test_real_stdio_refuses_path_escape_and_output_overflow(connected):
     client, conn, root = connected
     session = await conn.new_session(cwd=root, mcp_servers=[])
     await conn.prompt(session_id=session.session_id, prompt=[acp.text_block("escape")])
-    text = "".join(
-        u.content.text
-        for u in client.updates
-        if u.session_update == "agent_message_chunk"
-    )
-    assert "permission_denied" in text
+    assert await client.text_with("permission_denied")
     assert not client.reads
     client.updates.clear()
     with pytest.raises(acp.RequestError):
@@ -354,21 +351,11 @@ async def test_real_stdio_completed_text_history_isolated_and_cancelled_turn_abs
     assert (await asyncio.wait_for(pending, 3)).stop_reason == "cancelled"
     client.updates.clear()
     await conn.prompt(session_id=first.session_id, prompt=[acp.text_block("history")])
-    text = "".join(
-        u.content.text
-        for u in client.updates
-        if u.session_update == "agent_message_chunk"
-    )
-    assert json.loads(text) == ["hello", "history"]
+    assert json.loads(await client.text_with("]")) == ["hello", "history"]
     client.updates.clear()
     other = await conn.new_session(cwd=root, mcp_servers=[])
     await conn.prompt(session_id=other.session_id, prompt=[acp.text_block("history")])
-    text = "".join(
-        u.content.text
-        for u in client.updates
-        if u.session_update == "agent_message_chunk"
-    )
-    assert json.loads(text) == ["history"]
+    assert json.loads(await client.text_with("]")) == ["history"]
 
 
 @pytest.mark.parametrize("when", ["stream", "completion"])

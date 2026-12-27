@@ -68,7 +68,9 @@ def test_no_two_threads_of_a_start_load_the_same_package(
     """Whoever moves an import to a later moment sees here whether it is a shared one."""
     noted = tmp_path / "imports.jsonl"
     launcher = str(Path(__file__).with_name("_boot_watch_imports.py"))
-    monkeypatch.setattr(test_real_boot, "ARBORA_ENTRY", (sys.executable, launcher))
+    monkeypatch.setattr(
+        test_real_boot, "ARBORA_ENTRY", (sys.executable, "-P", launcher)
+    )
     page = _free_port()
     stack = _booted_stack(
         extra_config={

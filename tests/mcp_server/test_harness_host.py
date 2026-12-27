@@ -135,7 +135,7 @@ def test_tool_client_reports_tool_errors_as_host_errors():
 
     server = FastMCP("probe")
 
-    @server.tool(annotations={"destructiveHint": False})
+    @server.tool(annotations={"readOnlyHint": True})
     def ok(value: int) -> int:
         return value + 1
 

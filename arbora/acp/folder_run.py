@@ -12,6 +12,7 @@ from meristem.host_ports import ClientCapabilityRefused
 
 from arbora.builtin_agents.catalog import FOLDER_TOOLS
 
+from .bypass_here import NO_BYPASS_HERE, FolderBypass
 from .client_transport import ClientTransport
 from .effect_book import EffectBook
 from .outgoing import OutgoingCall, Standing, never_stands, sending
@@ -87,17 +88,31 @@ class FolderRun:
     questions: RunQuestions | None = None
     #: What a yes for the session covers, judged by the admission of the session.
     standing: Standing = never_stands
+    bypass: FolderBypass = NO_BYPASS_HERE
+
+    @property
+    def after_secrets(self) -> bool:
+        """Whether a file with secrets was read in the session."""
+        return self.bypass.after_secrets
 
     def sending(
-        self, call: Mapping[str, Any], reason: tuple[str, str]
+        self, call: Mapping[str, Any], reason: tuple[str, str, bool, bool]
     ) -> AbstractAsyncContextManager[bool]:
         """Whether the person lets this call leave, exactly as they read it.
 
-        ``reason`` says why they read it, and the connector whose reads a yes for the
-        session can cover, or nothing.
+        ``reason`` says why they read it, the connector whose reads a yes for the session
+        can cover or nothing, whether it stays with the person, and whether it leaves for
+        a place that is not their own.
         """
         out = OutgoingCall(call, *reason)
-        return sending(self.session, self.person, self.book, out, self.standing)
+        return sending(
+            self.session,
+            self.person,
+            self.book,
+            out,
+            self.standing,
+            bypass=self.bypass,
+        )
 
     async def show_question(self, approval_id: str, call: Mapping[str, Any]) -> None:
         """A call of the run waits for the person, who is in this session."""

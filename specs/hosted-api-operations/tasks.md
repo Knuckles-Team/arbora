@@ -423,6 +423,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T826 ARBORA-OPS-R867.2 Every write can be previewed, confirmed and executed once, including the engine-replayed writes.
 - [ ] T827 [US1] ARBORA-OPS-R867.3 An automated caller holds a standing authorization for one operation, granted at provisioning. Bound to tests/api/test_standing_authorization.py. Size: S, 1 PR, 3 hours.
 - [ ] T9140 [US1] ARBORA-OPS-R867.4 A connector call is judged by the tool it calls: autonomy question, approval rule, plan and audit use its action class. Bound to tests/api/test_fleet_call_action_class.py. Size: M, 1 PR, 4 hours.
+- [x] T9149 [US1] ARBORA-OPS-R867.6 A connector may judge one call of a tool whose arguments decide its effect. Bound to tests/api/test_effect_by_call.py and tests/fleet/test_effect_by_call.py. Size: M, 1 PR, 6 hours.
 - [ ] T825 ARBORA-OPS-R867.1 A refusal is never a bare UNAVAILABLE; it carries its typed reason and cause.
 - [ ] T339 ARBORA-OPS-R868 Carry the table-of-contents identity in space directory listings.
 - [ ] T340 ARBORA-OPS-R869 Gate generated-code materialization on a committed admission record.
@@ -689,21 +690,21 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9750 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
 - [ ] T9751 [US1] ARBORA-OPS-R918.28 A connector call that needs a person can always be asked for. Bound to tests/api/test_built_in_rule.py. Size: M, 1 PR, 6 hours.
 - [ ] T9200 [US1] ARBORA-OPS-R918.29 One person can let arbora approve in their place. Bound to tests/api/test_bypass_approvals.py. Size: M, 1 PR, 6 hours.
-- [ ] T9742 [US1] ARBORA-OPS-R918.29.1 A person switches the bypass on at arbora's own page only. Size: M.
+- [x] T9742 [US1] ARBORA-OPS-R918.29.1 A person switches the bypass on at arbora's own page only. Size: M.
   - Files: new `arbora/access/bypass_switch.py`, new `arbora/api/ops/bypass.py`.
-- [ ] T9743 [US1] ARBORA-OPS-R918.29.2 A person sees the bypass everywhere and ends it everywhere. Size: S.
+- [x] T9743 [US1] ARBORA-OPS-R918.29.2 A person sees the bypass everywhere and ends it everywhere. Size: S.
   - Files: new `arbora/api/ops/bypass.py`, `arbora/api/ops/approvals.py`.
-- [ ] T9744 [US1] ARBORA-OPS-R918.29.3 One judgement says for every door whether the bypass covers something. Size: M.
+- [x] T9744 [US1] ARBORA-OPS-R918.29.3 One judgement says for every door whether the bypass covers something. Size: M.
   - Files: new `arbora/access/bypass_judgement.py`, `arbora/access/bypass_approvals.py`.
-- [ ] T9745 [US1] ARBORA-OPS-R918.29.4 The bypass covers the work in the folder of a person. Size: M.
+- [x] T9745 [US1] ARBORA-OPS-R918.29.4 The bypass covers the work in the folder of a person. Size: M.
   - Files: `arbora/acp/coding_session.py`, `arbora/acp/effects.py`.
-- [ ] T9746 [US1] ARBORA-OPS-R918.29.5 The bypass covers calls that leave, with one combination that still asks. Size: S.
+- [x] T9746 [US1] ARBORA-OPS-R918.29.5 The bypass covers calls that leave, with one combination that still asks. Size: S.
   - Files: `arbora/mcp_server/folder_calls.py`.
-- [ ] T9747 [US1] ARBORA-OPS-R918.29.6 The local person switches the bypass on at the local page. Size: S.
+- [x] T9747 [US1] ARBORA-OPS-R918.29.6 The local person switches the bypass on at the local page. Size: S.
   - Files: `arbora/webui_host/confirm_page.py`, `arbora/access/local_approval.py`.
-- [ ] T9748 [US1] ARBORA-OPS-R918.29.7 A message channel shows the bypass, ends it and links to the page. Size: S.
-  - Files: `arbora/messaging/`.
-- [ ] T9749 [US1] ARBORA-OPS-R918.29.8 The bypass accepts the named tools of arbora's own page. Size: S.
+- [x] T9748 [US1] ARBORA-OPS-R918.29.7 A message channel shows the bypass, ends it and links to the page. Size: S.
+  - Files: `arbora/messaging/bypass_words.py`, `arbora/mcp_server/chat_bypass.py`.
+- [x] T9749 [US1] ARBORA-OPS-R918.29.8 The bypass accepts the named tools of arbora's own page. Size: S.
   - Files: `arbora/browser_control/browser_control_proposals.py`.
 - [ ] T9750 [US1] ARBORA-OPS-R918.29.9 On a foreign site the bypass covers only sites that the person named. Size: M.
   - Release: with the first tool that drives a foreign site.
@@ -720,7 +721,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9520 [US1] ARBORA-OPS-R918.59 In a run, a person decides each action on a desktop. Bound to tests/api/test_run_requests.py. Size: XS, 1 PR, 1 hour.
 - [x] T9667 [US1] ARBORA-OPS-R918.80 A session says who uses it: a request, or a run. Bound to tests/security/test_who_uses_a_session.py. Size: S, 1 PR, 3 hours.
 - [x] T9529 [US1] ARBORA-OPS-R918.72 One judgement says whether a call pays. Bound to tests/api/test_connector_payments.py. Size: S, 1 PR, 3 hours.
-- [ ] T9533 [US1] ARBORA-OPS-R918.73 The question says when the connector does not know what its tool does. Size: S, 1 PR, 3 hours.
+- [x] T9533 [US1] ARBORA-OPS-R918.73 The question says when the connector does not know what its tool does. Bound to tests/api/test_approval_content.py::test_the_question_names_the_reasons_of_this_call. Size: S, 1 PR, 3 hours.
 - [x] T9591 [US1] ARBORA-OPS-R918.74 A record that limits a person is out of that person's reach. Bound to tests/api/test_person_records.py. Size: M, 1 PR, 5 hours.
 - [x] T9592 [US1] ARBORA-OPS-R918.75 The model route and the business profile are set by an administrator alone. Bound to tests/api/test_role_settings.py. Size: M, 1 PR, 5 hours.
 - [x] T9593 [US1] ARBORA-OPS-R918.76 The checkpoint of a source is moved by arbora alone. Bound to tests/ingest/test_source_checkpoints.py. Size: S, 1 PR, 3 hours.
@@ -1488,6 +1489,8 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9628 ARBORA-OPS-R867.21 The question of a run has one state, read from its two leases. Bound to tests/api/test_run_requests.py::test_the_state_of_a_question_is_one_word. Size: S, 1 PR, 2 hours.
 - [x] T9629 ARBORA-OPS-R867.22 The plan alone sends the approved call. Bound to tests/api/test_run_requests.py::test_the_plan_alone_sends_the_approved_call. Size: M, 1 PR, 6 hours.
 - [x] T9630 ARBORA-OPS-R867.23 The run that asked shows how its approved call ended. Bound to tests/api/test_run_requests.py::test_the_asking_run_gets_the_line_of_a_call_that_another_run_sent. Size: S, 1 PR, 3 hours.
+- [x] T9752 ARBORA-OPS-R867.24 One judgement says whether a connector call reads, changes something or is asked about by itself. Bound to tests/fleet/test_call_class.py. Size: M, 1 PR, 6 hours.
+- [x] T9753 ARBORA-OPS-R867.25 A word that destroys in a choosing argument makes the call destructive. Bound to tests/fleet/test_call_class.py. Size: S, 1 PR, 2 hours.
 - [ ] T9238 [US1] ARBORA-OPS-R021.2.3 Join the ranked and the exact search.
   - Files: `arbora/api/ops/retrieval_text.py`, `arbora/api/ops/retrieval_space.py`, `arbora/api/ops/documents.py`, `tests/api/test_retrieval_text.py`, `tests/api/test_retrieval_text_real_engine.py`.
   - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.

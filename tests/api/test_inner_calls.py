@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -18,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from arbora.access.bypass import Bypass, read_bypass
 from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.executor import BoundOperationRuntime
@@ -32,6 +30,7 @@ from arbora.api.ops.inner_calls import INNER_CALLS
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
 from arbora.core.connector_calls import bound_tool
+from tests.access.bypass_support import switch_in
 from tests.api._journal_items import PROCESS_CLAIMS, JournalItems
 from tests.api._support import make_verified_caller, service_session
 from tests.api.approval_support import EngineLeases, approval_check, person_context
@@ -53,11 +52,7 @@ SCOPES = frozenset(
 )
 CREATE = {"definition": {"name": "weekly report"}}
 TOOL = "fleet.call:business-process:create"
-
-
-def read_as_test_owner(folder: Path, now_ms: int) -> Bypass | None:
-    """The switch as arbora reads it, with the user of this test in the place of root."""
-    return read_bypass(folder, now_ms, owner=os.getuid())
+BYPASS = {f"approvals.bypass.{word}" for word in ("get", "on", "off")}
 
 
 class _Runtime(FixtureRuntime):
@@ -150,7 +145,7 @@ class _Host:
                 plain_arguments=self.plain_arguments,
             )
 
-        wanted = {"fleet.call", "agents.library.delete", *INNER_CALLS}
+        wanted = {"fleet.call", "agents.library.delete", *BYPASS, *INNER_CALLS}
         ops = [op for op in get_registry() if op.id in wanted]
         services, _, self.audit, self.journal, _ = setup_services(
             registry=Registry(ops),
@@ -171,7 +166,7 @@ class _Host:
             clients=clients,
         )
         self.bypass = check.host.bypass = BypassApprovals(
-            bypass_folder, check.authority, clock_ms=clock, read=read_as_test_owner
+            switch_in(bypass_folder, clock), check.authority, clock_ms=clock
         )
         self.check, self.clock = check, clock
         self.services = replace(services, approvals=check.host, runtime=self.runtime)
