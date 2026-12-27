@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import socket
 import traceback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
@@ -320,6 +320,12 @@ async def test_the_start_and_the_status_say_why(
     assert connector[1].requests == []
 
 
+async def _until(holds: Callable[[], Any]) -> None:
+    async with asyncio.timeout(20):
+        while not holds():
+            await asyncio.sleep(0.01)
+
+
 @pytest.mark.parametrize("host", ["https://notes.example"])
 async def test_a_name_that_leads_inside_is_named_and_not_tried_again(
     started: Any,
@@ -339,9 +345,7 @@ async def test_a_name_that_leads_inside_is_named_and_not_tried_again(
     monkeypatch.setattr(started, "probe_server", probe)
     start = fleet_start.FleetStart(started, serving_start(), remember=lambda: None)
     running = asyncio.create_task(start.run())
-    async with asyncio.timeout(20):
-        while not fleet_faults().get("address_refused"):
-            await asyncio.sleep(0.01)
+    await _until(lambda: fleet_faults().get("address_refused"))
     await asyncio.sleep(0.3)
     assert asked == [] and connector[1].requests == []
     assert admission(known_facts("notes")).state is Admission.ADDRESS_REFUSED
@@ -349,10 +353,8 @@ async def test_a_name_that_leads_inside_is_named_and_not_tried_again(
     assert len(said) == 1 and "notes" in said[0] and ALLOW_HOST in said[0]
 
     _lead(monkeypatch, "notes.example", "93.184.215.14")
-    async with asyncio.timeout(20):
-        while not asked:
-            await asyncio.sleep(0.01)
-    assert not fleet_faults().get("address_refused")
+    await _until(lambda: asked)
+    await _until(lambda: "address_refused" not in fleet_faults())
     start.stop()
     await running
 

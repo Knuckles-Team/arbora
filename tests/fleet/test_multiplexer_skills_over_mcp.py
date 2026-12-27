@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+from mcp.client.session import ClientSession
+
 from arbora.fleet.child_payload_bounds import _bounded_skill_catalog
 from tests.fleet.test_multiplexer_dynamic_gateway import (
     CNT,
@@ -43,7 +45,7 @@ def _fake_resource_body(text: str):
 
 
 def _fake_session_with_resources(tools, resources, bodies=None):
-    sess = AsyncMock()
+    sess = AsyncMock(spec=ClientSession)
     tools_result = MagicMock()
     tools_result.tools = [_fake_tool(n, d) for n, d in tools]
     sess.list_tools = AsyncMock(return_value=tools_result)
@@ -65,7 +67,7 @@ def _fake_session_with_only_tools() -> AsyncMock:
     """A child session that serves ``CNT_TOOL`` but has no usable resources
     endpoint yet -- the caller still sets ``list_resources`` to its own
     degrade behavior."""
-    sess = AsyncMock()
+    sess = AsyncMock(spec=ClientSession)
     tools_result = MagicMock()
     tools_result.tools = [_fake_tool(CNT_TOOL, "manage containers")]
     sess.list_tools = AsyncMock(return_value=tools_result)

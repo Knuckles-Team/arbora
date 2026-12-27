@@ -21,6 +21,7 @@ import mcp.types
 import pytest
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import Tool
+from mcp.client.session import ClientSession
 
 from arbora.fleet.child_mounts import _make_forwarder, get_server_prefix
 from arbora.fleet.fleet_capabilities import fleet_required_capabilities
@@ -664,7 +665,7 @@ def _seed_probe(mux, mapping):
 
 
 def _fake_session(tools):
-    sess = AsyncMock()
+    sess = AsyncMock(spec=ClientSession)
     res = MagicMock()
     res.tools = [_fake_tool(n, d) for n, d in tools]
     sess.list_tools = AsyncMock(return_value=res)

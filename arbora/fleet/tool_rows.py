@@ -18,9 +18,8 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import Any, Protocol, runtime_checkable
 
-#: One engine search page, and the bound on pages a single server read follows.
-PAGE = 100
-MAX_PAGES = 1000
+#: The most rows the engine gives in one page.
+PAGE = 256
 
 
 @runtime_checkable
@@ -73,6 +72,13 @@ def listed_digest(info: Mapping[str, Any] | None) -> str | None:
     return str(kept) if kept else tools_digest(info["tools"])
 
 
+def _cursor_after(page: Any, asked: Any) -> Any:
+    """Where the next page begins; a page that leads to itself would never end."""
+    if page.next_cursor is not None and page.next_cursor == asked:
+        raise RuntimeError("the engine repeats a page of tools")
+    return page.next_cursor
+
+
 class EngineToolRows:
     """Tool rows paged from the engine by server name, never held in the process."""
 
@@ -93,7 +99,7 @@ class EngineToolRows:
         entries: list[Any] = []
         cursor: Any = None
         with self._scope():
-            for _ in range(MAX_PAGES):
+            while True:
                 page = await self._port.search_components(
                     ComponentSearchRequest(
                         tenant_id=self._tenant_id,
@@ -104,10 +110,9 @@ class EngineToolRows:
                     )
                 )
                 entries.extend(page.entries)
-                cursor = page.next_cursor
+                cursor = _cursor_after(page, cursor)
                 if cursor is None:
                     return entries
-        raise RuntimeError(f"the engine tool pages of {server} exceed the page bound")
 
     async def _schema(self, entry: Any) -> dict[str, Any]:
         from arbora.fleet.catalog_items import _engine_input_schema

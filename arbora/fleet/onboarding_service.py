@@ -25,6 +25,7 @@ from typing import Any
 from arbora.access.action_policy import ActionPolicies
 from arbora.core.answer_json import answer_default
 from arbora.core.environment import read_env
+from arbora.fleet.child_lists import list_all_prompts, list_all_resources
 from arbora.fleet.declarations import (
     RESOURCES_URI,
     Declarations,
@@ -502,9 +503,9 @@ async def served_catalog_digest(session: Any, tools: Sequence[Any]) -> str:
 
     failures: list[str] = []
 
-    async def optional(call: Any, attr: str, surface: str) -> list[Any]:
+    async def optional(read: Any, surface: str) -> list[Any]:
         try:
-            return list(getattr(await call(), attr))
+            return list(await read(session))
         except Exception:
             logger.debug("optional failed", exc_info=True)
             # Do not let a transient discovery/read error masquerade as an
@@ -513,8 +514,8 @@ async def served_catalog_digest(session: Any, tools: Sequence[Any]) -> str:
             failures.append(f"{surface}:discovery_failed")
             return []
 
-    prompts = await optional(session.list_prompts, "prompts", "prompts")
-    resources = await optional(session.list_resources, "resources", "resources")
+    prompts = await optional(list_all_prompts, "prompts")
+    resources = await optional(list_all_resources, "resources")
     declaration = ""
     if any(str(getattr(r, "uri", "")) == RESOURCES_URI for r in resources):
         try:
