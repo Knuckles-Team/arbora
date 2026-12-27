@@ -10,6 +10,7 @@ import pytest
 
 from arbora import agent_runs, work_items
 from arbora.a2a import run_control
+from arbora.a2a.agent_start import ROOT_KEY
 from arbora.a2a.event_log import FAILURE_KEY
 from arbora.a2a.run_lifecycle import _renew_hold
 from arbora.a2a.run_stop import RunStops
@@ -19,7 +20,9 @@ from arbora.a2a.run_worker import (
     RunWorkerRefused,
     lease_kept,
 )
+from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.security.session import use_session
+from tests.a2a.test_operation_bridge import session
 from tests.a2a.test_person_runs import (
     ACTIVE,
     CALLER,
@@ -222,3 +225,34 @@ async def test_a_stop_before_the_work_begins_lets_nothing_begin() -> None:
             async with stop.stoppable():
                 begun = True
     assert not begun
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.6")
+@pytest.mark.parametrize(("scopes", "read"), [({"ops:admin"}, ["a2a-first"]), ({}, [])])
+def test_the_first_run_of_a_step_is_read_by_its_run_id(
+    scopes: set[str], read: list[str]
+) -> None:
+    """The engine names the item of a planned run, so its run id is no name of a task."""
+    asked: list[str] = []
+    first = {"metadata": {"a2a_owner_ref": "owner:other"}}
+
+    class Runs:
+        native_runs = True
+
+        def _session(self, _scope: str) -> Any:
+            return session(frozenset({OWN_WORK_SCOPE, *scopes}))
+
+        def work_engine(self) -> Any:
+            return SimpleNamespace(run_notes=lambda: "as the process")
+
+        def _admitted_item(self, engine: Any, _session: Any, run_id: str) -> Any:
+            assert engine == "as the process"
+            asked.append(run_id)
+            return first
+
+        def _owned(self, item: Any, owner: str) -> bool:
+            return bool(item["metadata"]["a2a_owner_ref"] == owner)
+
+    step = {"metadata": {ROOT_KEY: "a2a-first"}}
+    found = run_control._first_of(Runs(), step, own=False)
+    assert (asked, found) == (read, first if read else None)

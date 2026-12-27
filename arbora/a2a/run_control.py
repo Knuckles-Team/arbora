@@ -33,13 +33,16 @@ _REFUSED = "A2A task is not cancelable"
 
 def _run_of_anybody(authority: Any, task_id: str) -> dict[str, Any] | None:
     """A run of the tenant for an administrator; ``None`` for everybody else."""
-    session = authority._session(OWN_WORK_SCOPE)
-    if not controls_every_run(session):
+    if not controls_every_run(authority._session(OWN_WORK_SCOPE)):
         return None
-    item_id = authority._work_item_id(task_id)
     # Every other read hides the runs of other people.
     runs = work_items.own_runs(authority.work_engine())
-    item = work_items.get_work_item(runs, item_id)
+    item = work_items.get_work_item(runs, authority._work_item_id(task_id))
+    return _held(authority, item)
+
+
+def _held(authority: Any, item: Any) -> dict[str, Any] | None:
+    """The item when it is a run of this authority, whoever owns it."""
     return item if authority._owned(item, work_items.owner_ref_of(item)) else None
 
 
@@ -75,11 +78,18 @@ async def _request_cancel(work_engine: Any, item_id: str) -> str:
 
 def _first_of(authority: Any, held: Any, own: bool) -> dict[str, Any] | None:
     """The first run of the tree of ``held``."""
-    root = root_of(held, "")
-    if not own:
-        return _run_of_anybody(authority, root)
-    session = authority._session(OWN_WORK_SCOPE)
-    return authority._admitted_item(authority.work_engine(), session, root)
+    root, session = root_of(held, ""), authority._session(OWN_WORK_SCOPE)
+    if own:
+        return authority._admitted_item(authority.work_engine(), session, root)
+    return _first_of_anybody(authority, session, root)
+
+
+def _first_of_anybody(authority: Any, session: Any, root: str) -> dict[str, Any] | None:
+    """The first run of another person's tree, for an administrator."""
+    if not controls_every_run(session):
+        return None
+    runs = work_items.own_runs(authority.work_engine())
+    return _held(authority, authority._admitted_item(runs, session, root))
 
 
 async def _stop_working(authority: Any, held: Any, task_id: str, own: bool) -> A2ATask:
