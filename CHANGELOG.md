@@ -2,7 +2,21 @@
 
 ## [Unreleased]
 
+### Before you upgrade
+
+Read these eight points first. The other entries with "Action needed" are below under "Changed".
+
+1. **Begin with an empty store.** A store of an earlier version does not start, and there is no converter. Back up the old store and keep it. Start arbora with an empty folder, run `arbora-identity setup`, then `arbora-identity add-approver`, and load your connectors again. What people and agents wrote only in arbora stays in the old store.
+2. **The graph of a tenant can have a new name.** This concerns you when a tenant id has a dash, a dot, an underscore or a capital letter: `acme_corp` has the graph `tenant__acme-5fcorp____commons__`. Change the name wherever you wrote it yourself, for example in a query, a dashboard or a script.
+3. **Choose who uses each connector.** A server that arbora calls with one login for everybody has readers and writers. Until you choose them, only the administrators use it. `fleet.status` shows `nobody_chose`. Use `fleet.server.set_readers`, or `readers` and `writers` in the fleet file.
+4. **Groups are those of arbora's directory.** In a list of readers or writers, `group:<id>` means a group that `identity.groups.list` shows, with its id. The name of a group at your provider does not count there by itself. Name a role with `idm:<role>`, or fill the group with `identity.groups.set_members`. Remove the demand for a second factor from each group of arbora's own accounts, because nobody can enrol one in this version.
+5. **A connector that keeps rights by `sub` needs the new ids.** Arbora now sends a person to a connector under the id of the engine, `usr:...`, and no longer under the subject of the provider. An entry with the old subject matches nobody. Replace the entries in the settings of the connector; `identity.users.list` shows the ids. An id never changes, a name can.
+6. **A terminal program needs its own client at the provider.** `tuig` signs in with the public client `arbora-terminal`. Where arbora sets up the clients at your provider, it makes this one too. Otherwise create it: authorization code with PKCE `S256` only, no secret, callback `http://127.0.0.1:33421/callback`. Then name it in `AUTH_PERSON_CLIENTS`; without that, each start of an agent from the terminal asks for a preview first.
+7. **Nobody who signs in can load an ontology.** `ontology.portable.import` and `deploy.ontology.import` work only for arbora itself and for the one person of an installation without sign-in. An administrator is refused too. Bring an ontology in with a connector pack.
+8. **`dca.plans.set` is not offered.** No plan for recurring purchases starts or resumes in this version, because the part that would carry it out is not finished. A plan of an earlier version is not carried over, because the store is new. Do not count on purchases by a plan.
+
 ### Added
+
 - You can carry out a recommendation that needs an approval. Ask with `eg.query.Decide`, let another person approve the record with `decide.recommendation.approve`, and send the record with the `approval_ref` to `decide.commit`. The one who asked commits it. This needs the right `agent:decision-write`, which only the role `administrator` has. Before, `decide.commit` refused every person.
 
 - `finance.receipts.list` has the parameter `everybody`. It is for an administrator, and each such read has an audit entry.
