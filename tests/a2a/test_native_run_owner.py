@@ -144,7 +144,7 @@ def test_owner_graph_comes_from_work_item_engine_not_session():
     with pytest.raises(NativeWorkItemRequired):
         work_items.native_owner_graph(SimpleNamespace(graph_name=" bad "))
     with pytest.raises(NativeWorkItemRequired, match="context graph mismatch"):
-        work_items._typed_request_context(
+        work_items.typed_request_context(
             {"tenant_id": "tenant", "graph": "foreign"}, SESSION, "key", "admitted"
         )
 

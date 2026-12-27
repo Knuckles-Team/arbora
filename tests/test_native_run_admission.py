@@ -233,7 +233,7 @@ def test_public_native_submit_uses_immutable_admission(monkeypatch: Any) -> None
     monkeypatch.setattr(work_items, "_session", lambda: session)
     monkeypatch.setattr(work_items, "session_context", lambda _: {})
     monkeypatch.setattr(
-        work_items, "_typed_request_context", lambda *args: request()["context"]
+        work_items, "typed_request_context", lambda *args: request()["context"]
     )
     engine = SimpleNamespace(work_items=namespace, work_item_graph="private-owner")
     assert work_items.submit_work_item_atomic(

@@ -137,7 +137,7 @@ def _authority_context(claims: Mapping[str, Any], session: Any) -> dict[str, Any
     }
 
 
-def _typed_request_context(
+def typed_request_context(
     claims: Mapping[str, Any], session: Any, key: str, graph: str | None = None
 ) -> dict[str, Any]:
     """EG's typed ``RequestContext`` (v2) for one WorkItem request.
@@ -161,6 +161,11 @@ def _typed_request_context(
         _Graph(),
         key,
     )
+
+
+def session_request_context(session: Any, key: str) -> dict[str, Any]:
+    """The context of one WorkItem request of ``session``, also without sign-in."""
+    return typed_request_context(dict(session_context(session)), session, key)
 
 
 def _require_native_submission(run_id: str | None, work_item_id: str | None) -> None:
@@ -225,7 +230,7 @@ def submit_work_item_atomic(
     if run_id is not None:
         command_digest = _key(command_digest, run_id)
     claims = dict(session_context(session))
-    context = _typed_request_context(
+    context = typed_request_context(
         claims,
         session,
         idempotency_key,

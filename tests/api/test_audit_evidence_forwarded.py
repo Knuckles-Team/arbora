@@ -41,6 +41,8 @@ EVENT = {
     "confirmation": "at=1; amr=otp",
     "release": "unproven",
     "approval": "absent",
+    "platform": "telegram",
+    "link": "link-1",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
     "refusal": "POLICY_DENIED",
     "free_in_run": "always",

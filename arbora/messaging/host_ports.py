@@ -42,6 +42,8 @@ class MessagingHostPorts:
     prompt_normalizer: Any = None
     #: The approval bypass of a linked person: shown and ended from a chat.
     bypass: Any = None
+    #: The engine's request context for one work item, from the session and its key.
+    work_context: Callable[[Any, str], dict[str, Any]] | None = None
 
 
 _ports = MessagingHostPorts()

@@ -418,10 +418,10 @@ async def test_real_fastmcp_outer_http_boundary_covers_public_routes(local_mode)
 
 
 def test_work_item_projection_preserves_anonymous_provenance(local_mode):
-    from arbora.work_items import _typed_request_context
+    from arbora.work_items import typed_request_context
 
     session = anonymous.session()
-    context = _typed_request_context(
+    context = typed_request_context(
         anonymous.session_context(session), session, "proof"
     )
     assert context["authentication_method"] == "none"

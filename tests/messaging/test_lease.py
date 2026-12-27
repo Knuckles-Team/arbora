@@ -11,7 +11,9 @@ from typing import Any
 
 import pytest
 
+from arbora.messaging import host_ports
 from arbora.messaging import lease as intake_lease
+from arbora.messaging.host_ports import MessagingHostPorts
 
 
 class FakeWorkItems:
@@ -53,16 +55,16 @@ class FakeWorkItems:
 
 
 def _engine(work_items: Any) -> SimpleNamespace:
-    return SimpleNamespace(
-        work_items=work_items,
-        _effective_verified_context=lambda: {"tenant_id": "tenant-a"},
-    )
+    return SimpleNamespace(work_items=work_items)
 
 
 @pytest.fixture(autouse=True)
 def _fixed_identity(monkeypatch):
     monkeypatch.setattr(intake_lease, "_identity_digest", lambda platform: "identity")
     monkeypatch.setattr(intake_lease, "_clock", lambda: 1_000.0)
+    context = {"tenant_id": "tenant-a"}
+    ports = MessagingHostPorts(work_context=lambda _session, _key: context)
+    monkeypatch.setattr(host_ports, "_ports", ports)
 
 
 SESSION = SimpleNamespace(tenant="tenant-a")
@@ -79,6 +81,24 @@ def _lease(platform: str) -> intake_lease.IntakeLease:
             "fencing_token": 1,
         },
         lease_ttl_s=0.03,
+    )
+
+
+@pytest.mark.spec("ARBORA-MESSAGING-R800.1000")
+def test_a_row_that_the_engine_ended_does_not_stop_the_intake():
+    work_items = FakeWorkItems()
+    first, second = (
+        intake_lease._work_item_id("telegram", name)
+        for name in ("identity", "identity:1")
+    )
+    held = intake_lease.acquire_intake_lease(_engine(work_items), "telegram", SESSION)
+    assert held is not None and held.item_id == first
+    work_items.rows[first]["status"] = "dead_letter"
+    again = intake_lease.acquire_intake_lease(_engine(work_items), "telegram", SESSION)
+    assert again is not None and again.item_id == second
+    # Two processes still find the same row.
+    assert not intake_lease.acquire_intake_lease(
+        _engine(work_items), "telegram", SESSION
     )
 
 

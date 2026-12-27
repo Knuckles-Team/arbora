@@ -10,9 +10,10 @@ import asyncio
 import json
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -152,7 +153,9 @@ class Host:
 
 @contextmanager
 def served_with_switch(
-    folder: Path, config: dict[str, str] | None = None
+    folder: Path,
+    config: dict[str, str] | None = None,
+    env: Mapping[str, str] = MappingProxyType({}),
 ) -> Iterator[Host]:
     """The stack with the connector that destroys, and the switch in ``folder``."""
     held: dict[str, Any] = {}
@@ -182,6 +185,7 @@ def served_with_switch(
                 "BOOT_VOUCHER_KEY": KEY,
                 "BOOT_BYPASS_FOLDER": str(folder),
                 "ARBORA_PLAN_SEAL_KEY_HEX": SEAL.hex(),
+                **env,
             },
         ) as stack:
             switch.stack = held | stack

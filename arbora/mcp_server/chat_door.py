@@ -35,6 +35,7 @@ from arbora.messaging.chat_runs import ChatRefused, ChatRuns, PersonGone
 from arbora.messaging.chat_turns import ChatTurn, ChatTurns, Origin
 from arbora.messaging.models import MediaAttachment, SendOutcome
 from arbora.security.people import CHAT_SIGN_IN
+from arbora.work_items import session_request_context
 
 __all__ = ["ChatHost", "HostDoor", "chat_host"]
 
@@ -350,7 +351,7 @@ def chat_host(
             return await chats.links.stands(link_id)
 
     people.chat_stands = stands
-    bind_host_ports(chats=chats)
+    bind_host_ports(chats=chats, work_context=session_request_context)
     if chats.signed_in and str(read_env("MESSAGING_ALLOWED_SENDERS")).strip():
         logger.warning(
             "MESSAGING_ALLOWED_SENDERS has no effect here: people sign in, so each of "

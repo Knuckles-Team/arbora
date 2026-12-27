@@ -99,7 +99,7 @@ class _Talk:
         assert answer.status_code == 200, (
             f"{op_id}: {answer.text}\n{self.host.held['logs']()}"
         )
-        return dict(answer.json()["result"]["value"])
+        return dict(answer.json()["result"])
 
     def link(self) -> str:
         """The code of the page, sent in the chat. It is returned to look for it later."""
@@ -119,9 +119,11 @@ def talk(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Talk]:
             "MESSAGING_INTAKE_PLATFORMS": "telegram",
             "MESSAGING_BURST_WINDOW_S": "0.2",
             "TELEGRAM_API_BASE_URL": api.address,
-            "TELEGRAM_BOT_TOKEN": TOKEN,
+            # The chat names the page where the person decides.
+            "WEBUI_ORIGIN": "https://arbora.example",
         }
-        with served_with_switch(folder, config) as host:
+        env = {"TELEGRAM_BOT_TOKEN": TOKEN}
+        with served_with_switch(folder, config, env) as host:
             yield _Talk(host, api)
 
 
@@ -142,9 +144,9 @@ def test_a_linked_person_works_with_arbora_through_the_chat(
     assert not _Model.asked
 
     code = talk.link()
-    [mine] = talk.page.answer("messaging.links.list", {})["value"]["links"]
+    [mine] = talk.page.answer("messaging.links.list", {})["links"]
     assert (mine["platform"], mine["account_id"]) == ("telegram", "7"), mine
-    others = talk.door(OWNER).answer("messaging.links.list", {})["value"]["links"]
+    others = talk.door(OWNER).answer("messaging.links.list", {})["links"]
     assert others == []
 
     # The first send of the answer fails, and the answer still arrives, once.

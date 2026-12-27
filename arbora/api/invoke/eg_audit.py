@@ -20,6 +20,8 @@ from arbora.api.registry import AuditClass
 from arbora.core.claims import claim_values
 
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._:/-]{1,128}\Z")
+#: The doors of arbora whose acts the audit takes.
+_SURFACES = frozenset({"mcp", "http", "a2a", "console", "chat"})
 _DIGEST = re.compile(r"[0-9a-fA-F]{64}\Z")
 
 
@@ -131,7 +133,7 @@ class EgAuditAdapter:
         if _DIGEST.fullmatch(digest) is None:
             raise ValueError("invalid audit params digest")
         op, surface = event.get("op", ""), event.get("surface", "")
-        if not op or len(op) > 128 or surface not in {"mcp", "http", "a2a", "console"}:
+        if not op or len(op) > 128 or surface not in _SURFACES:
             raise ValueError("invalid audit operation")
         if (
             event.get("request_id") != caller.request_id
@@ -162,6 +164,9 @@ class EgAuditAdapter:
         "refusal",
         #: ``absent`` for a call that its connector judged by itself (ARBORA-OPS-R867.6).
         "approval",
+        #: Which chat account a person connected (ARBORA-MESSAGING-R007.3).
+        "platform",
+        "link",
     )
     #: What an event holds beside its evidence: the fields of the entry itself, and what
     #: other records keep. Any other key refuses the entry, so no evidence is lost unseen.

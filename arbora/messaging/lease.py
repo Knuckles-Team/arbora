@@ -9,16 +9,18 @@ authority, so another process can take over after an expired owner lease.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import dataclasses
 import enum
 import hashlib
+import itertools
 import json
 import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -26,6 +28,7 @@ from arbora.core.work_item_errors import (
     NativeWorkItemRequired,
     WorkItemBackendUnavailable,
 )
+from arbora.messaging.host_ports import host_ports
 
 logger = logging.getLogger(__name__)
 
@@ -47,44 +50,51 @@ def _work_items(engine: Any) -> Any:
     raise NativeWorkItemRequired("the knowledge engine serves no WorkItem methods")
 
 
-def _request_context(engine: Any) -> dict[str, Any]:
-    """The verified request context the engine bound to this client."""
-    for holder in (engine, getattr(engine, "_client", None)):
-        read = getattr(holder, "_effective_verified_context", None)
-        if callable(read):
-            return dict(read())
-    raise NativeWorkItemRequired("WorkItem submission needs a verified request context")
+@contextlib.contextmanager
+def _once() -> Iterator[None]:
+    """Let the refusal pass that says that the row of an earlier start stands already."""
+    try:
+        yield
+    except Exception as refused:
+        if "IDEMPOTENCY_CONFLICT" not in str(refused):
+            raise
 
 
 def _submit_lease_row(
-    engine: Any, *, item_id: str, tenant: str, metadata: dict[str, Any]
+    engine: Any, *, item_id: str, session: Any, metadata: dict[str, Any]
 ) -> None:
-    """Admit the lease row once; a replay of the same row is accepted."""
+    """Admit the lease row once; the caller reads the row and refuses a strange one."""
+    with _once():
+        _work_items(engine).submit(_lease_row(session, item_id, metadata))
+
+
+def _lease_row(session: Any, item_id: str, metadata: dict[str, Any]) -> dict[str, Any]:
+    tenant, context_of = _session_tenant(session), host_ports().work_context
+    if context_of is None:
+        raise NativeWorkItemRequired("no host names the context of a work item")
     body = {"kind": _LEASE_KIND, "tenant": tenant, "metadata": metadata}
     digest = hashlib.sha256(
         json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    _work_items(engine).submit(
-        {
-            "schema_version": "1",
-            "context": _request_context(engine),
-            "work_item_id": item_id,
-            "idempotency_key": item_id,
-            "command_digest": digest,
-            "kind": _LEASE_KIND,
-            "priority": 0,
-            "depends_on": [],
-            "input_ref": item_id,
-            "policy_digest": _LEASE_QUEUE,
-            "catalog_digest": _LEASE_QUEUE,
-            "model_digest": _LEASE_QUEUE,
-            "max_attempts": _MAX_LEASE_ATTEMPTS,
-            "deadline_unix": None,
-            "metadata": metadata,
-            "provenance_refs": [],
-            "max_tenant_in_flight": _MAX_TENANT_IN_FLIGHT,
-        }
-    )
+    return {
+        "schema_version": "1",
+        "context": context_of(session, item_id),
+        "work_item_id": item_id,
+        "idempotency_key": item_id,
+        "command_digest": digest,
+        "kind": _LEASE_KIND,
+        "priority": 0,
+        "depends_on": [],
+        "input_ref": item_id,
+        "policy_digest": _LEASE_QUEUE,
+        "catalog_digest": _LEASE_QUEUE,
+        "model_digest": _LEASE_QUEUE,
+        "max_attempts": _MAX_LEASE_ATTEMPTS,
+        "deadline_unix": None,
+        "metadata": metadata,
+        "provenance_refs": [],
+        "max_tenant_in_flight": _MAX_TENANT_IN_FLIGHT,
+    }
 
 
 # The lease is intentionally short enough to make a crashed poller fail over in
@@ -94,11 +104,10 @@ _RENEW_INTERVAL_MIN_S = 0.01
 _RENEW_INTERVAL_MAX_S = 30.0
 _LEASE_KIND = "messaging_intake_lease"
 _LEASE_QUEUE = "messaging-intake"
-_LEASE_RESOURCE_CLASS = "messaging-intake"
-# A lease generation is not a completed unit of work.  Keep the durable row
-# reclaimable for the life of the deployment instead of dead-lettering it after
-# the generic WorkItem default of three attempts.
-_MAX_LEASE_ATTEMPTS = 2**31 - 1
+# The most that the engine admits for one row. Each start after a crash uses one, a clean
+# end none. The engine ends a row that has none left, and the next row takes its place.
+_MAX_LEASE_ATTEMPTS = 4096
+_OVER = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 _MAX_TENANT_IN_FLIGHT = 4096
 
 
@@ -222,7 +231,8 @@ def _validate_lease_row(
     platform: str,
     identity_digest: str,
     tenant: str,
-) -> None:
+) -> dict[str, Any]:
+    """The row itself, once it is surely the one of this platform."""
     item = _work_items(engine).get(tenant=tenant, work_item_id=item_id)
     metadata = item.get("metadata") if item is not None else None
     if (
@@ -238,6 +248,34 @@ def _validate_lease_row(
         raise WorkItemBackendUnavailable(
             f"messaging intake lease row {item_id!r} failed identity validation"
         )
+    return dict(item)
+
+
+def _standing_row(engine: Any, platform: str, session: Any) -> str:
+    """The id of the row that is claimed now: the first one that has not ended.
+
+    Nobody holds a row that has ended, so two processes find the same next one.
+    """
+    identity = _identity_digest(platform)
+    for generation in itertools.count():
+        later = f":{generation}" if generation else ""
+        item_id = _work_item_id(platform, f"{identity}{later}")
+        _submit_lease_row(
+            engine,
+            item_id=item_id,
+            session=session,
+            metadata={"platform": platform, "identity_digest": identity},
+        )
+        row = _validate_lease_row(
+            engine,
+            item_id=item_id,
+            platform=platform,
+            identity_digest=identity,
+            tenant=_session_tenant(session),
+        )
+        if row.get("status") not in _OVER:
+            return item_id
+    raise AssertionError("the count of rows has no end")
 
 
 def acquire_intake_lease(
@@ -260,22 +298,7 @@ def acquire_intake_lease(
         raise ValueError("platform must be non-empty")
 
     tenant = _session_tenant(session)
-    identity_digest = _identity_digest(platform)
-    item_id = _work_item_id(platform, identity_digest)
-    _submit_lease_row(
-        engine,
-        item_id=item_id,
-        tenant=tenant,
-        metadata={"platform": platform, "identity_digest": identity_digest},
-    )
-    _validate_lease_row(
-        engine,
-        item_id=item_id,
-        platform=platform,
-        identity_digest=identity_digest,
-        tenant=tenant,
-    )
-
+    item_id = _standing_row(engine, platform, session)
     answer, owner_ref = _claim(engine, platform, item_id, tenant, lease_ttl_s)
     if not answer.get("claimed"):
         logger.info(
@@ -302,8 +325,9 @@ def _claim(
             "tenant_ref": tenant,
             "work_item_id": item_id,
             "queue_ref": None,
-            "resource_class": _LEASE_RESOURCE_CLASS,
-            "fairness_group": f"messaging:{platform}",
+            # The id names the row; the engine keeps no class or group for it.
+            "resource_class": None,
+            "fairness_group": None,
             "worker_ref": owner_ref,
             "now_ms": _now_ms(),
             "lease_ms": int(lease_ttl_s * 1000),
