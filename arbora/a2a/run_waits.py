@@ -21,11 +21,13 @@ from collections.abc import (
     Mapping,
 )
 from contextlib import asynccontextmanager, contextmanager
+from functools import partial
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.asked_questions import QuestionState
 from arbora.core.run_bounds import ProgramLimits, configured
-from arbora.work_items import WAITS_KEY, renewal, waits_of
+from arbora.work_items import REFUSED_KEY, WAITS_KEY, refused_of, renewal, waits_of
 
 __all__ = [
     "RunPutAside",
@@ -73,6 +75,12 @@ def call_digest(tool: str, arguments: Mapping[str, Any]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _what_it_does(tool: str, arguments: Mapping[str, Any]) -> str:
+    """Which act it is: another key or another word for the same act is the same act."""
+    does = {key: arguments.get(key) for key in ("op", "params", "intent")}
+    return call_digest(tool, does)
+
+
 class WaitingPlaces:
     """How many runs of this process may wait in their place."""
 
@@ -101,13 +109,14 @@ class RunWaits:
         context_id: str,
         limits: ProgramLimits,
         places: WaitingPlaces,
-        kept: Mapping[str, str],
-        parks: bool,
+        kept: Mapping[str, str] = MappingProxyType({}),
+        refused: Mapping[str, str] = MappingProxyType({}),
+        parks: bool = False,
     ) -> None:
         self._publish = publish
         self._names = {"task_id": task_id, "context_id": context_id}
         self.limits, self._places = limits, places
-        self._waits = dict(kept)
+        self._waits, self._refused = dict(kept), dict(refused)
         #: Those that a call of this process waits for, or that were there before it.
         self._live = set(kept)
         self._turn = asyncio.Lock()
@@ -127,6 +136,18 @@ class RunWaits:
         """The question that this call waited for before arbora took up the run."""
         digest = call_digest(tool, arguments)
         return next((one for one, call in self._waits.items() if call == digest), None)
+
+    def refused_question(self, tool: str, arguments: Mapping[str, Any]) -> str | None:
+        """The question that the person answered with a no for the same act."""
+        return self._refused.get(_what_it_does(tool, arguments))
+
+    def refuse(self, approval_id: str, tool: str, args: Mapping[str, Any]) -> None:
+        """Keep the no of the person; :meth:`over` writes it."""
+        self._refused[_what_it_does(tool, args)] = approval_id
+
+    def may_ask(self) -> bool:
+        """Whether the run may put one more question to its person."""
+        return len(self._waits) + len(self._refused) < self.limits.questions
 
     async def begun(self, approval_id: str, tool: str, args: Mapping[str, Any]) -> None:
         """Note and show that a call waits for ``approval_id``."""
@@ -157,8 +178,8 @@ class RunWaits:
 
     async def _write(self, waits: dict[str, str]) -> None:
         if self._publish is not None:
-            notes = {WAITS_KEY: waits} if self.parks else {}
-            await self._publish(self._event(waits), notes)
+            notes = {WAITS_KEY: waits, REFUSED_KEY: self._refused}
+            await self._publish(self._event(waits), notes if self.parks else {})
         self._waits = waits
 
     def _event(self, waits: Mapping[str, str]) -> dict[str, Any]:
@@ -201,28 +222,30 @@ async def waits_of_run(
 ) -> RunWaits | None:
     """The questions of a run, with those of its record when it goes on.
 
-    ``read`` gives the record. ``None`` for a coding session: its client asks the person,
-    and the call waits there.
+    ``read`` gives the record. ``None`` without the event log. In a coding session the
+    client asks the person and the call waits there, so nothing of it stands in the record.
     """
     from arbora.agent_runs import native_stream_protocol
 
-    if native_stream_protocol() == "acp" or events is None:
+    if events is None:
         return None
+    waits = partial(
+        RunWaits,
+        task_id=task_id,
+        context_id=context_id,
+        limits=configured(events.config).program,
+        places=places,
+    )
+    if native_stream_protocol() == "acp":
+        return waits(None)
     item = await asyncio.to_thread(read) or {}
     item_id = str(item.get("work_item_id") or "")
 
     async def publish(draft: dict[str, Any], notes: Mapping[str, Any]) -> None:
         await events.publish(item_id, draft, claim=claim, metadata=notes)
 
-    return RunWaits(
-        publish,
-        task_id=task_id,
-        context_id=context_id,
-        limits=configured(events.config).program,
-        places=places,
-        kept=waits_of(item),
-        parks=parks,
-    )
+    kept, refused = waits_of(item), refused_of(item)
+    return waits(publish, kept=kept, refused=refused, parks=parks)
 
 
 def let_go(work_engine: Any, item_id: str, claim: Any) -> None:

@@ -22,11 +22,19 @@ from typing import Any
 from arbora.agent_runs import client_of_run, require_run_effect
 from arbora.api.invoke.asked_questions import QuestionState, plan_ref_of
 from arbora.core.call_ending import CallEnding, ending_of
+from arbora.core.run_end import RunEnd, RunEnded
 from arbora.core.tool_work import only_waits
 from arbora.fleet.gated_model import current_run
 from arbora.security.proposer import proposer_of
 
-__all__ = ["after_decision", "approved_plan", "not_approved", "put_aside"]
+__all__ = [
+    "after_decision",
+    "approved_plan",
+    "keep_a_no",
+    "not_approved",
+    "put_aside",
+    "refused_before",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -132,14 +140,22 @@ async def _decided(
         await require_run_effect()
 
 
+def _require_question_left(run: Any) -> None:
+    """End the run by name when it asked its person as often as it may."""
+    if not run.waits.may_ask():
+        raise run.end(RunEnded(RunEnd.QUESTIONS_USED_UP))
+
+
 @asynccontextmanager
 async def _noted(
-    waits: Any, approval_id: str, tool: str, asked: Mapping[str, Any]
+    run: Any, approval_id: str, tool: str, asked: Mapping[str, Any]
 ) -> AsyncIterator[float]:
     """The wait stands in the record of the run; yields how long it may last."""
+    waits = getattr(run, "waits", None)
     if waits is None:
         yield math.inf
         return
+    _require_question_left(run)
     await waits.begun(approval_id, tool, asked)
     try:
         with waits.place() as seconds:
@@ -159,6 +175,33 @@ def not_approved(state: QuestionState | None, approval_id: str) -> Any:
     details = {"approval_id": approval_id, "next_step": text}
     error = {"code": code, "source": "arbora", "message": text, "details": details}
     return {"ok": False, "error": {**error, "retryable": False}}
+
+
+def keep_a_no(
+    waits: Any,
+    state: QuestionState | None,
+    approval_id: str,
+    tool: str,
+    asked: Mapping[str, Any],
+) -> None:
+    """Remember what the person refused, so that the run does not ask for it again."""
+    if waits is not None and state is QuestionState.DENIED:
+        waits.refuse(approval_id, tool, asked)
+
+
+def refused_before(tool: str, asked: Mapping[str, Any]) -> Any:
+    """The answer to a call that the person refused in this run, or ``None``."""
+    waits = getattr(current_run(), "waits", None)
+    if waits is None or asked.get("plan_ref"):
+        return None
+    question = waits.refused_question(tool, asked)
+    return question and not_approved(QuestionState.DENIED, question)
+
+
+async def unless_refused(call: Call, tool: str, asked: Mapping[str, Any]) -> Any:
+    """The answer of ``call``, or the no that the person gave to it in this run."""
+    refused = refused_before(tool, asked)
+    return await call(asked) if refused is None else refused
 
 
 #: A plan that exists because the call asked for one is used under the same word.
@@ -190,9 +233,10 @@ async def after_decision(
         return payload
     async with (
         _shown(run, approval_id, asked),
-        _noted(waits, approval_id, tool, asked) as wait_s,
+        _noted(run, approval_id, tool, asked) as wait_s,
     ):
         state = await _decided(run, approval_id, wait_s)
+        keep_a_no(waits, state, approval_id, tool, asked)
     if state is not QuestionState.APPROVED:
         return not_approved(state, approval_id) or payload
     return await call(approved_plan(asked, approval_id))

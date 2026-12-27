@@ -41,6 +41,8 @@ PORTS = {
     "agent_steps": "asks",
     # Sends the approved call of a run that goes on, by the way of every served verb.
     "cut_off_calls": "asks",
+    "more_changes": "asks",
+    "call_effect": "reads",
     # The run's own record. The engine checks owner and fence of each write.
     "checkpoint_store": "record",
     "scaffold_publication": "record",
@@ -71,8 +73,6 @@ PORTS = {
     "alternatives": "reads",
     "program_workers": "reads",
     "run_memory": "unbound",
-    "call_effect": "unbound",
-    "more_changes": "unbound",
 }
 
 

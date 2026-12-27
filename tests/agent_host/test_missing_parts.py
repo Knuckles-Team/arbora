@@ -130,6 +130,8 @@ OTHERS: Mapping[str, str] = MappingProxyType(
         "agent_steps": "ends the step with its reason",
         "step_gate": "holds the run",
         "alternatives": "data of this process",
+        "call_effect": "a change, until the call says why it is refused",
+        "more_changes": "the program may change no more",
         "cut_off_calls": "ends the run, which can go on again later",
         "program_workers": "ends the run without a closed process",
         "caller": "ends the step with the answer of arbora",

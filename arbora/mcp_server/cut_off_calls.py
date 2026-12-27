@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from arbora.api.invoke.asked_questions import QuestionState
 from arbora.core.call_ending import CallEnding, ending_of
-from arbora.mcp_server.step_approval import approved_plan, not_approved, put_aside
+from arbora.mcp_server.step_approval import (
+    approved_plan,
+    keep_a_no,
+    not_approved,
+    put_aside,
+)
 from arbora.security.proposer import proposer_of
 
 if TYPE_CHECKING:
@@ -55,6 +60,7 @@ class CutOff:
         if state is QuestionState.OPEN:
             put_aside(run, asked)
             return CutOffEnd("waits", reference=asked)
+        keep_a_no(waits, state, asked, cut.tool, cut.arguments)
         # Nothing takes the question for an open one once its call can be on its way.
         await waits.over(asked)
         if state is QuestionState.SENT:

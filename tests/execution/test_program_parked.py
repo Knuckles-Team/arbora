@@ -186,3 +186,17 @@ def test_a_program_sends_its_call_once_after_the_yes(
         assert _Model.written[path] == 1
         assert f"{path}-1" in _Model.heard[path], _Model.heard[path]
         assert f"{path}-2" in _Model.heard[path], _Model.heard[path]
+
+
+@pytest.mark.spec("ARBORA-PTE-R005", "ARBORA-PTE-R005.2")
+def test_a_no_is_an_answer_and_the_program_goes_on(tmp_path: Path) -> None:
+    path = "/path-no"
+    with _served(tmp_path, 900.0) as host:
+        person = _Person(host)
+        run = person.begun(path)
+        _decided(host, f"{path}-1", "denied")
+        _decided(host, f"{path}-2")
+        _state(person, run, "done")
+        assert host.done() == f"runs:{path}-2.", host.held["logs"]()
+        assert "APPROVAL_DENIED" in _Model.heard[path], _Model.heard[path]
+        assert f"{path}-2" in _Model.heard[path], _Model.heard[path]

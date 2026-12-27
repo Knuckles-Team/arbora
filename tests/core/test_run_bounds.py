@@ -19,6 +19,7 @@ from arbora.core.run_bounds import (
     ProgramLimits,
     RunBounds,
     lower,
+    said_at_the_start,
     within_bounds,
 )
 from arbora.core.run_end import RunEnd
@@ -37,6 +38,14 @@ def _config(monkeypatch: pytest.MonkeyPatch, **bounds: Any) -> RuntimeConfig:
 def _decided(config: RuntimeConfig, max_steps: int | None = None) -> Any:
     request = RunRequest(task="a question", run_id="run-1", max_steps=max_steps)
     return decide_run(request, config=config)
+
+
+def test_the_start_names_each_bound_that_is_not_there() -> None:
+    limits = "tokens, tool_calls, open_seconds, steps"
+    assert limits in said_at_the_start(RunBounds())
+    every = RunBounds(tokens=1, tool_calls=1, open_seconds=1.0, steps=1)
+    assert "no limit for: nothing" in said_at_the_start(every)
+    assert "for: requests, " in said_at_the_start(RunBounds(requests=None))
 
 
 def test_a_plan_has_no_fixed_number_of_steps(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,6 +146,7 @@ def test_each_bound_of_a_program_comes_from_the_operator(
         "layers": ["filter"],
         "wait_seconds": 6.5,
         "waiting": 7,
+        "questions": 8,
     }
     # A bound that is added later has to be set here too.
     assert limits.keys() == ProgramLimits.model_fields.keys()
@@ -148,8 +158,9 @@ def test_each_bound_of_a_program_comes_from_the_operator(
         plan = {"tasks": [task], "output_task_id": "a", "plan_digest": "d"}
         plan |= {"max_concurrency": 1, "max_steps": 1}
         plan = within_bounds(run_plan_for(plan, "m"), config)
-    # Arbora itself counts how long a program waits for a person (ARBORA-PTE-R005.1).
+    # Arbora itself counts what a run asks of its person (ARBORA-PTE-R005.1, R005.2).
     assert (limits.pop("wait_seconds"), limits.pop("waiting")) == (6.5, 7)
+    assert limits.pop("questions") == 8
     program = dataclasses.asdict(plan.harness.program)
     assert program.pop("memory_bytes") == 32 * 1024 * 1024
     assert program | {"memory_mb": 32} == limits | {"layers": ("filter",)}

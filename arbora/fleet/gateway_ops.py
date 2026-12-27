@@ -28,6 +28,7 @@ from arbora.access.call_words import (
 from arbora.access.fixed_values import FixedValues, fixed_values
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
+from arbora.api.domain.fleet.call_class import CallClass
 from arbora.api.domain.fleet.effect_by_call import unapproved_call
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
@@ -1196,6 +1197,18 @@ class FleetGateway:
             ),
         )
 
+    async def call_class(self, caller: Any, params: Mapping[str, Any]) -> CallClass:
+        """What a call of the caller counts as, before it is made (ARBORA-OPS-R867.24)."""
+        server, tool = str(params.get("server")), str(params.get("tool"))
+        descriptor = await self._admitted_tool(caller, server, tool)
+        return self._class_of(server, tool, descriptor, params.get("arguments"))
+
+    def _class_of(
+        self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any
+    ) -> CallClass:
+        declared = self._declared(server, tool, descriptor, arguments)[0]
+        return self._asked_calls.call_class(server, tool, declared, arguments)
+
     def _why_single(
         self,
         server: str,
@@ -1204,9 +1217,7 @@ class FleetGateway:
         params: Mapping[str, Any],
     ) -> str:
         """The reasons for a question of its own, as the text that a plan keeps."""
-        arguments = params.get("arguments")
-        declared = self._declared(server, tool, descriptor, arguments)[0]
-        found = self._asked_calls.call_class(server, tool, declared, arguments)
+        found = self._class_of(server, tool, descriptor, params.get("arguments"))
         return ",".join(found.why)
 
     def _judged(

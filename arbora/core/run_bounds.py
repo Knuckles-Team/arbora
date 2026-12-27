@@ -20,6 +20,7 @@ __all__ = [
     "NO_BOUND",
     "ProgramLimits",
     "RunBounds",
+    "said_at_the_start",
     "configured",
     "lower",
     "within_bounds",
@@ -60,6 +61,8 @@ class ProgramLimits(BaseModel):
     #: on after the decision (ARBORA-PTE-R005.1).
     wait_seconds: float = Field(default=900.0, ge=0, allow_inf_nan=False)
     waiting: int = Field(default=32, ge=0)
+    #: Questions of the run that are open or were answered with a no, before the run ends.
+    questions: int = Field(default=20, ge=1)
     #: Layers of its process without which no program runs (ARBORA-PTE-R008).
     layers: tuple[str, ...] = ()
 
@@ -101,6 +104,12 @@ class RunBounds(BaseModel):
 def configured(config: RuntimeConfig) -> RunBounds:
     """What the operator allows a run."""
     return RunBounds(**config.run_bounds)
+
+
+def said_at_the_start(bounds: RunBounds) -> str:
+    """Which bounds a run does not have, so that nobody is surprised by one."""
+    free = [name for name, value in bounds if value is None]
+    return f"a run has no limit for: {', '.join(free) or 'nothing'} (ARBORA_RUN_BOUNDS)"
 
 
 def within_bounds(plan: Any, config: RuntimeConfig) -> Any:

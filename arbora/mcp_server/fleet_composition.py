@@ -165,6 +165,10 @@ class LateFleetGateway:
         with _caller_session(caller):
             return await self._bound().search(caller, **params)
 
+    async def call_class(self, caller: Any, params: Mapping[str, Any]) -> Any:
+        with _caller_session(caller):
+            return await self._bound().call_class(caller, params)
+
     async def list(self, caller: Any, **params: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().list(caller, **params)

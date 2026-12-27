@@ -465,10 +465,13 @@ async def _call_native_intent(
     from arbora.core.bypass_answers import call_answers
     from arbora.mcp_server.folder_calls import shown_first
     from arbora.mcp_server.patient_calls import require_ready, settled
-    from arbora.mcp_server.step_approval import after_decision
+    from arbora.mcp_server.step_approval import after_decision, unless_refused
+
+    async def answer(asked: Mapping[str, Any]) -> Any:
+        return await _native_intent_answer(name, verb, run_id, dict(asked))
 
     async def once(asked: Mapping[str, Any]) -> Any:
-        return await _native_intent_answer(name, verb, run_id, dict(asked))
+        return await unless_refused(answer, name, asked)
 
     with call_answers() as answers:
         send = partial(settled, once, bounds=bounds)

@@ -93,9 +93,10 @@ The model writes programs, and a program calls the tools. `program` has these fi
 | `faults` | Programs with a fault, one after the other, before the run ends. Default 10. |
 | `wait_seconds` | Seconds that a program waits in its place for the word of a person. After that the run is put aside, and it goes on after the decision. Default 900. |
 | `waiting` | How many programs of one arbora process may wait so at the same time. One more is put aside at once. Default 32. |
+| `questions` | Questions of the run to its person that are open or were answered with a no. One more ends the run. Default 20. |
 | `layers` | Layers of the process of a program that must be there. Without one of them no program runs. Default none. |
 
-`null` takes a default away. A run that meets a bound ends without a result. It names the
+`null` takes a default away. The log of the start names each bound that a run does not have. A run that meets a bound ends without a result. It names the
 bound and the field that an operator can raise. The finished steps of a plan can be read
 with `runs.steps`.
 

@@ -8,12 +8,15 @@ provider is registered in harness module state: a run carries its own record.
 from __future__ import annotations
 
 import dataclasses
+import logging
 from typing import Any
 
 from arbora.mcp_server import harness_host
 from arbora.mcp_server.host_context import HostContext
 
 __all__ = ["bind_host_ports_of", "bound_service", "build_host_ports"]
+
+logger = logging.getLogger(__name__)
 
 
 def shaped_run_plan(plan: Any, owner: Any) -> Any:
@@ -68,11 +71,13 @@ def build_host_ports(
         step_gate,
     )
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
+    from arbora.core.run_bounds import configured, said_at_the_start
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
     from arbora.fleet.budgeted_model import BudgetedTools
     from arbora.fleet.gated_model import current_run, model_resolver
     from arbora.mcp_server.cut_off_calls import CutOff
+    from arbora.mcp_server.program_effects import CallEffects, MoreChanges
     from arbora.run_records import RUN_RECORDS
     from arbora.tree_budgets import TreeBudgets
 
@@ -101,6 +106,9 @@ def build_host_ports(
     bound = partial(bound_service, services)
     # The requests and the tools of a run write to the account of its tree together.
     budgets = TreeBudgets(partial(bound, "task_plan_work_engine"))
+    intent = harness_host.intent_call(host.caches.tools, emit)
+    limits = configured(host.config)
+    logger.info(said_at_the_start(limits))
     base: dict[str, Any] = {
         "decide": partial(decide_run, config=host.config, shape_plan=shaped_run_plan),
         "models": model_resolver(bound, host.config, budgets),
@@ -126,9 +134,9 @@ def build_host_ports(
         "alternatives": RunWays(),
         # One pool for this process: runs, programs of a caller and the recursive runner.
         "program_workers": ProgramWorkers(),
-        "cut_off_calls": CutOff(
-            harness_host.intent_call(host.caches.tools, emit), current_run
-        ),
+        "cut_off_calls": CutOff(intent, current_run),
+        "call_effect": CallEffects(partial(_fleet_gateway, services), current_run),
+        "more_changes": MoreChanges(intent, current_run, limits.program.changes),
         "agent_steps": partial(run_agent_step, lambda: host.runs.a2a.authority),
         **_ecosystem_ports(host, services, emit),
     }
@@ -145,6 +153,12 @@ def build_host_ports(
             seams=seams,
             base=base,
         )
+
+
+def _fleet_gateway(services: Any) -> Any:
+    """The gateway of the served fleet, or ``None`` before it is composed."""
+    bindings = getattr(getattr(services, "runtime", None), "bindings", None) or {}
+    return bindings.get("fleet_gateway")
 
 
 def _ecosystem_ports(host: HostContext, services: Any, emit: Any) -> dict[str, Any]:

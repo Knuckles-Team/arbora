@@ -21,7 +21,7 @@ from types import MappingProxyType
 from typing import Any, NoReturn
 
 from arbora.core.run_end import CANCELLED, RunEnd
-from arbora.work_items import WAITS_KEY
+from arbora.work_items import REFUSED_KEY, WAITS_KEY
 
 from .event_log import EVENT_SEQ_KEY, EVENTS_LOST_KEY, FAILURE_KEY
 from .run_delegation import DELEGATION_ENDED
@@ -110,6 +110,9 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         RunEnd.PLAN_TOO_LONG: _raisable("the number of steps of its plan", "steps"),
         RunEnd.BOUND_MET: _reached("one that its harness did not name"),
         RunEnd.REFUSED_AGAIN: "The model sent the same refused call again and again, so arbora stopped the run. It has no answer.",
+        RunEnd.QUESTIONS_USED_UP: _raisable(
+            "the number of its questions that are open or got a no", "program.questions"
+        ),
         RunEnd.NO_PLACE_AT_MODEL: "The run got no place at the model in the time that the operator allows. Please start it again later.",
         RunEnd.PAUSED_TOO_LONG: "The run was paused for longer than the operator allows.",
         RunEnd.CONNECTOR_NOT_READY: "A connector that the run needs was not ready in the time that the operator allows. Please start the run again later.",
@@ -130,6 +133,7 @@ _WRITABLE = frozenset(
         QUESTIONS_KEY,
         DOUBTS_KEY,
         WAITS_KEY,
+        REFUSED_KEY,
     }
 )
 #: A lease is renewed when a third of it has passed.

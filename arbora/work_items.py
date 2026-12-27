@@ -561,6 +561,9 @@ STOP_KEY = "arbora_stopped_runs"
 #: The questions that the calls of a run wait for (ARBORA-PTE-R005.1), on its own item:
 #: the id of the approval to a digest of the call. Only the holder of the run writes it.
 WAITS_KEY = "arbora_waits"
+#: The calls that the person of a run said no to (ARBORA-PTE-R005.2): a digest of the call
+#: to the id of its question. Only the holder of the run writes it.
+REFUSED_KEY = "arbora_refused_calls"
 #: How many times a pause write retries when the item's metadata changed under it.
 _PAUSE_ATTEMPTS = 3
 
@@ -588,7 +591,16 @@ def stops_of(first: Mapping[str, Any]) -> dict[str, int]:
 
 def waits_of(item: Mapping[str, Any]) -> dict[str, str]:
     """The questions that a run waits for, with the digest of each call."""
-    kept = (item.get("metadata") or {}).get(WAITS_KEY)
+    return _texts(item, WAITS_KEY)
+
+
+def refused_of(item: Mapping[str, Any]) -> dict[str, str]:
+    """The calls that the person of a run said no to, with the question of each."""
+    return _texts(item, REFUSED_KEY)
+
+
+def _texts(item: Mapping[str, Any], key: str) -> dict[str, str]:
+    kept = (item.get("metadata") or {}).get(key)
     return dict(kept) if isinstance(kept, Mapping) else {}
 
 
