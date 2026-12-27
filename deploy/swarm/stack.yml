@@ -14,6 +14,10 @@
 #   openssl rand -hex 32 | docker secret create arbora_service_auth_secret -
 #   docker secret create arbora_client_secret <file>         # from your provider
 #   docker secret create arbora_broker_client_secret <file>  # from your provider
+#   openssl rand -hex 32 | docker secret create arbora_data_key -
+# The data key must be there before the first start: media can not be stored
+# without it, and a store can not get one later. Keep a copy of it. For a store
+# that was already filled without a key, remove the three lines that name it.
 #
 # Deploy, with the settings of docs/identity.md exported (AUTH_JWT_ISSUER,
 # AUTH_JWT_JWKS_URI, AUTH_JWT_AUDIENCE, KG_IDENTITY_OAUTH2, IDENTITY_BROKER_CLIENT_ID).
@@ -41,6 +45,7 @@ services:
         export GRAPH_SERVICE_AUTH_SECRET="$$(cat /run/secrets/arbora_service_auth_secret)" &&
         export ARBORA_CLIENT_SECRET="$$(cat /run/secrets/arbora_client_secret)" &&
         export ARBORA_BROKER_CLIENT_SECRET="$$(cat /run/secrets/arbora_broker_client_secret)" &&
+        export MEDULLA_ENCRYPTION_KEY="$$(cat /run/secrets/arbora_data_key)" &&
         exec arbora --transport streamable-http --host 0.0.0.0 --port 8000
     environment:
       APP_PROFILE: ${ARBORA_APP_PROFILE:-production}
@@ -85,6 +90,7 @@ services:
       - arbora_service_auth_secret
       - arbora_client_secret
       - arbora_broker_client_secret
+      - arbora_data_key
     networks:
       - arbora
     ports:
@@ -155,4 +161,6 @@ secrets:
   arbora_client_secret:
     external: true
   arbora_broker_client_secret:
+    external: true
+  arbora_data_key:
     external: true

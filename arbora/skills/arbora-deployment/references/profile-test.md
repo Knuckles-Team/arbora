@@ -1,6 +1,6 @@
 # Profile `test` (non-prod, kubernetes, namespace `platform-test`)
 
-profile-sha256: b460ddb42146b5d6fb982363621051bdabf493ff5f35d4ca057aa5d7f549da0a
+profile-sha256: b3a1f796e2b60f422db3e95840582e5e6226a175a4ae0f57f4ac201fb0f8b711
 
 Support status: supported. The target cell of this profile has an adapter; a
 cell without one is listed as `unsupported_target` and never as supported.

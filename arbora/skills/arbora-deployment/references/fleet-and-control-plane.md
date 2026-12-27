@@ -20,8 +20,8 @@ the served app — see **Not available yet** below.
 
 ## Fleet multiplexer
 
-arbora connects to the fleet of MCP connectors (from its MCP configuration,
-`MCP_CONFIG`) and reaches it through the intent tools: `find(intent=...)` and
+arbora connects to the fleet of MCP connectors (from its `mcp_config.json`,
+or the file that `ARBORA_MCP_CONFIG_FILE` names) and reaches it through the intent tools: `find(intent=...)` and
 `ask(op="fleet.status")` discover, `act(op="fleet.call")` calls and
 `manage(op="fleet.tools.load")` or `manage(op="fleet.tools.unload")` mounts or releases. No fleet tool
 is added to the served tool list. Discovery spans fleet tools, agent skills,

@@ -1,0 +1,24 @@
+# Your mcp_config.json for the stack, read-only. Use it together with stack.yml, and only
+# when you have such a file; arbora also starts without one:
+#
+#   docker config create arbora_mcp_config mcp_config.json
+#   ARBORA_IMAGE=... docker stack deploy \
+#     -c deploy/swarm/stack.yml -c deploy/swarm/stack.mcp.yml arbora
+#
+# No tool that runs beside arbora can change this file, so nobody but you decides which
+# commands arbora starts. Put secrets into it as references only (env://, vault://). To
+# change it, create a config with a new name and deploy again.
+version: "3.9"
+
+services:
+  arbora:
+    environment:
+      ARBORA_MCP_CONFIG_FILE: /etc/arbora/mcp/mcp_config.json
+    configs:
+      - source: arbora_mcp_config
+        target: /etc/arbora/mcp/mcp_config.json
+        mode: 0444
+
+configs:
+  arbora_mcp_config:
+    external: true

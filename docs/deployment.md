@@ -59,6 +59,11 @@ binary at matching releases, pinned by digest.
 | `deploy/swarm/stack.yml` | Docker Swarm: the same single Arbora service as Compose, one replica with stop-first updates, pinned to the node that holds the data, secrets as Swarm secrets, overlay network |
 | `deploy/helm/arbora` | Kubernetes: Arbora with its engine as a native sidecar (or child) in one pod, or a shared engine StatefulSet; namespaced RBAC, split API and web UI ingress, NetworkPolicy |
 
+A new store needs a data key (`MEDULLA_ENCRYPTION_KEY`) before its first start:
+media can not be stored without it, and a store can not get one later. Compose
+makes one on the data volume, Swarm reads the secret `arbora_data_key` and the
+chart the Secret named in `engine.dataKey.secretName`. Keep a copy of the key.
+
 Validate before use:
 
 ```bash
@@ -74,6 +79,22 @@ or Swarm service past one replica. The bundled operator skills `arbora-genesis`
 through both the development (Compose) and production (Kubernetes/Helm)
 profiles end to end, including the emergency administrator (`arbora-identity setup`), default
 authorization policy, secrets backend selection, and first-boot verification.
+
+### Your MCP servers in a container
+
+Arbora reads the MCP servers that you name from `mcp_config.json`. A command in this file
+starts with the rights of Arbora, so mount the file read-only:
+
+- **Kubernetes:** `kubectl create secret generic arbora-mcp-config
+  --from-file=mcp_config.json`, then set `arbora.mcpConfig.secretName`.
+- **Docker Swarm:** create the config `arbora_mcp_config` and deploy with
+  `deploy/swarm/stack.mcp.yml` beside `stack.yml`.
+- **Docker Compose:** add `-f compose.mcp.yaml` to the command.
+
+Each of them sets `ARBORA_MCP_CONFIG_FILE`. Arbora does not start when this setting names a
+file that it can not read. Without the setting it starts also without such a file. If a
+file already lies in the configuration folder on the data volume, copy its entries into
+the new one first: Arbora then reads only the new one.
 
 ## Local sandbox
 

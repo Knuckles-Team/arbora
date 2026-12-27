@@ -1,0 +1,19 @@
+# Your mcp_config.json for arbora, read-only. Use it together with compose.yaml, and only
+# when you have such a file; arbora also starts without one:
+#
+#   chmod 644 mcp_config.json      # nobody but you may write it
+#   docker compose -f compose.yaml -f compose.mcp.yaml up -d
+#
+# No tool that runs beside arbora can change this file, so nobody but you decides which
+# commands arbora starts. Put secrets into it as references only (env://, vault://).
+services:
+  arbora:
+    environment:
+      ARBORA_MCP_CONFIG_FILE: /etc/arbora/mcp/mcp_config.json
+    volumes:
+      - type: bind
+        source: ${ARBORA_MCP_CONFIG:-./mcp_config.json}
+        target: /etc/arbora/mcp/mcp_config.json
+        read_only: true
+        bind:
+          create_host_path: false

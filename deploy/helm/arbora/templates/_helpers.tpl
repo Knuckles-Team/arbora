@@ -127,6 +127,15 @@ embedded
 {{- fail "identity.mode=none needs identity.noneHosts: the Host names with port that reach this pod, comma separated (ARBORA_AUTH_NONE_HOSTS)" -}}
 {{- end -}}
 {{- include "arbora.validateSignIn" . -}}
+{{- if and (not .Values.engine.dataKey.secretName) (not .Values.engine.dataKey.existingStoreWithoutKey) -}}
+{{- fail "engine.dataKey.secretName is required: name a Secret that holds the data key MEDULLA_ENCRYPTION_KEY before the first start (media can not be stored without it, and a store can not get one later)" -}}
+{{- end -}}
+{{- if and .Values.engine.dataKey.secretName .Values.engine.dataKey.existingStoreWithoutKey -}}
+{{- fail "engine.dataKey has both secretName and existingStoreWithoutKey: a new store takes the key, a store filled without one takes none; set only one" -}}
+{{- end -}}
+{{- if and (gt (int (include "arbora.replicas" .)) 1) (not .Values.arbora.planSeal.secretName) -}}
+{{- fail "arbora.planSeal.secretName is required with more than one arbora replica: name a Secret that holds ARBORA_PLAN_SEAL_KEY_HEX (64 hexadecimal digits), the same for every replica" -}}
+{{- end -}}
 {{- if and (include "arbora.engineTcp" .) (not .Values.engine.tls.secretName) -}}
 {{- fail "engine.tls.secretName is required: the engine refuses a non-loopback TCP listener without TLS (out-of-process-shared, or engine.tcp.enabled)" -}}
 {{- end -}}
@@ -159,6 +168,23 @@ imagePullSecrets:
 {{- end }}
 {{- end }}
 
+{{/* The data key of the store, by reference; the engine gets it from its environment. */}}
+{{- define "arbora.dataKeyVar" -}}
+- name: MEDULLA_ENCRYPTION_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.engine.dataKey.secretName }}
+      key: {{ .Values.engine.dataKey.secretKey }}
+{{- end }}
+
+{{/* The most arbora processes that may run at once. The unified pod is one. */}}
+{{- define "arbora.replicas" -}}
+{{- if include "arbora.unified" . -}}1
+{{- else if .Values.autoscaling.enabled -}}{{ .Values.autoscaling.maxReplicas }}
+{{- else -}}{{ .Values.arbora.replicas }}
+{{- end -}}
+{{- end }}
+
 {{/* The engine container's envFrom: the shared ConfigMap plus the optional
      runtime secret. Identical whether the engine runs as its own
      StatefulSet or as the unified pod's sidecar/child container. */}}
@@ -169,6 +195,10 @@ envFrom:
   - secretRef:
       name: {{ .Values.runtimeSecret.name }}
       optional: {{ .Values.runtimeSecret.optional }}
+{{- if .Values.engine.dataKey.secretName }}
+env:
+  {{- include "arbora.dataKeyVar" . | nindent 2 }}
+{{- end }}
 {{- end }}
 
 {{/* The three volume mounts both the unified pod's engine (sidecar/child)

@@ -32,6 +32,15 @@ MINIMUM = {
 _VARIABLE = re.compile(r"(?<!\$)\$\{(\w+)(?::([-?])([^}]*))?\}")
 
 
+#: Two arbora replicas beside a shared engine.
+SHARED = (
+    "--set=topology=out-of-process-shared",
+    "--set=engine.image.repository=registry.example.invalid/engine",
+    "--set-string=engine.image.tag=1",
+    "--set=engine.tls.secretName=engine-tls",
+)
+
+
 def _chart(tmp_path: Path, *options: str) -> subprocess.CompletedProcess[str]:
     helm = shutil.which("helm")
     assert helm is not None, "Helm must be provisioned to run chart rendering tests"
@@ -106,6 +115,91 @@ def test_the_chart_starts_with_the_documented_minimum(
         and "ARBORA_AUTH_MODE" in document["data"]
     ]
     assert _start(monkeypatch, settings).auth_jwt_audience == "arbora"
+
+
+def test_the_chart_needs_the_data_key_before_the_first_start(tmp_path: Path) -> None:
+    refused = _chart(
+        tmp_path, f"--values={SIGN_IN}", "--set=engine.dataKey.secretName="
+    )
+    assert refused.returncode != 0
+    assert "engine.dataKey.secretName is required" in refused.stderr
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        (),
+        ("--set=engine.placement=child",),
+        (*SHARED, "--set=autoscaling.enabled=false"),
+    ],
+)
+def test_the_engine_gets_the_data_key_by_reference(
+    tmp_path: Path, options: tuple[str, ...]
+) -> None:
+    rendered = _chart(tmp_path, f"--values={SIGN_IN}", *options)
+    assert rendered.returncode == 0, rendered.stderr
+    assert _key_sources(rendered.stdout) == [
+        {"name": "arbora-data-key", "key": "MEDULLA_ENCRYPTION_KEY"}
+    ]
+
+
+def test_the_chart_refuses_a_key_for_a_store_filled_without_one(tmp_path: Path) -> None:
+    refused = _chart(
+        tmp_path,
+        f"--values={SIGN_IN}",
+        "--set=engine.dataKey.existingStoreWithoutKey=true",
+    )
+    assert refused.returncode != 0
+    assert "set only one" in refused.stderr
+
+
+def test_several_replicas_need_the_shared_seal_key(tmp_path: Path) -> None:
+    unnamed = "--set=arbora.planSeal.secretName="
+    refused = _chart(tmp_path, f"--values={SIGN_IN}", unnamed, *SHARED)
+    assert refused.returncode != 0
+    assert "arbora.planSeal.secretName is required" in refused.stderr
+
+
+def test_the_replicas_are_counted_and_share_the_seal_key(tmp_path: Path) -> None:
+    named = "--set=arbora.planSeal.secretName=seal"
+    rendered = _chart(tmp_path, f"--values={SIGN_IN}", named, *SHARED)
+    assert rendered.returncode == 0, rendered.stderr
+    assert 'ARBORA_REPLICAS: "10"' in rendered.stdout
+    assert _key_sources(rendered.stdout, "ARBORA_PLAN_SEAL_KEY_HEX") == [
+        {"name": "seal", "key": "ARBORA_PLAN_SEAL_KEY_HEX"}
+    ]
+
+
+def _containers(rendered: str) -> list[dict[str, Any]]:
+    """Every container of the workloads that the chart renders."""
+    pods = [
+        document["spec"]["template"]["spec"]
+        for document in yaml.safe_load_all(rendered)
+        if document and document["kind"] in ("Deployment", "StatefulSet")
+    ]
+    return [c for p in pods for c in [*p.get("initContainers", []), *p["containers"]]]
+
+
+def _key_sources(
+    rendered: str, name: str = "MEDULLA_ENCRYPTION_KEY"
+) -> list[dict[str, str]]:
+    """Where the containers take a key from."""
+    return [
+        entry["valueFrom"]["secretKeyRef"]
+        for container in _containers(rendered)
+        for entry in container.get("env", [])
+        if entry["name"] == name
+    ]
+
+
+def test_swarm_takes_the_data_key_from_a_secret_made_before() -> None:
+    stack = yaml.safe_load((DEPLOY / "swarm/stack.yml").read_text(encoding="utf-8"))
+    service = stack["services"]["arbora"]
+
+    assert stack["secrets"]["arbora_data_key"] == {"external": True}
+    assert "arbora_data_key" in service["secrets"]
+    assert "cat /run/secrets/arbora_data_key" in service["command"][0]
+    assert "MEDULLA_ENCRYPTION_KEY" not in service["environment"]
 
 
 @pytest.mark.parametrize(

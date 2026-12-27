@@ -691,6 +691,14 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9184 [US1] ARBORA-FLEET-R101.25 A server gets only the secrets that the deployment gives it.
 - [ ] T360 [US1] ARBORA-FLEET-R101.33 Rule: a command starts only when the operator's file names it or a person approved exactly it.
 - [ ] T361 [US1] ARBORA-FLEET-R101.34 Rule: an installation that many people use starts only the commands of installed connectors unless its operator allows more.
+- [ ] T9349 [US1] ARBORA-FLEET-R101.36 Rule: a deployment in containers mounts the operator's MCP file read-only.
+  - Files: `deploy/helm/arbora/`, `deploy/swarm/stack.mcp.yml`, `deploy/compose/compose.mcp.yaml`, `tests/deployment/test_operator_mcp_file.py`.
+  - Wire: `ARBORA_MCP_CONFIG_FILE` in the environment of arbora. Wire change: no.
+  - Errors: none of its own.
+  - Security: the file is a mount that no process of the container can write.
+  - Out of scope: the check of the file's rights (ARBORA-FLEET-R101.33).
+  - Accept: `uv run pytest tests/deployment/test_operator_mcp_file.py`.
+  - Docs: `docs/deployment.md`, the section on your MCP servers in a container.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
 - [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.

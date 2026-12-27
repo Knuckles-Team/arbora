@@ -12,6 +12,9 @@ data:
   ENABLE_WEB_UI: {{ .Values.arbora.webUi | toString | quote }}
   ARBORA_WEBUI_PORT: {{ .Values.arbora.webUiPort | toString | quote }}
   ARBORA_AUTH_MODE: {{ .Values.identity.mode | quote }}
+  {{- if not (include "arbora.unified" .) }}
+  ARBORA_REPLICAS: {{ include "arbora.replicas" . | quote }}
+  {{- end }}
   {{- with .Values.identity.issuer }}
   ARBORA_IDENTITY_ISSUER: {{ . | quote }}
   {{- end }}
@@ -68,6 +71,9 @@ data:
   {{- end }}
   {{- with .Values.capacity.prometheusUrl }}
   SCALING_PROMETHEUS_URL: {{ . | quote }}
+  {{- end }}
+  {{- if .Values.arbora.mcpConfig.secretName }}
+  ARBORA_MCP_CONFIG_FILE: /etc/arbora/mcp/mcp_config.json
   {{- end }}
   {{- if .Values.connectorApprovals.enabled }}
   ARBORA_CONNECTOR_IDENTITIES_FILE: /etc/arbora/connector-identities/identities.json

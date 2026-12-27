@@ -135,6 +135,21 @@ arbora:
     pullPolicy: IfNotPresent
   # Only out-of-process-shared honours values above 1.
   replicas: 1
+  # The key that seals reviewed calls (ARBORA_PLAN_SEAL_KEY_HEX, 64 hexadecimal
+  # digits), in a Secret. Required with more than one replica, the same for all:
+  #   kubectl create secret generic arbora-plan-seal \
+  #     --from-literal=ARBORA_PLAN_SEAL_KEY_HEX="$(openssl rand -hex 32)"
+  planSeal:
+    secretName: ""
+    secretKey: ARBORA_PLAN_SEAL_KEY_HEX
+  # Your mcp_config.json, with the MCP servers that arbora uses, in a Secret:
+  #   kubectl create secret generic arbora-mcp-config --from-file=mcp_config.json
+  # The chart mounts it read-only, so no tool that runs beside arbora can change which
+  # commands arbora starts. Without a name, arbora starts without this mount.
+  # After a change of the Secret, restart arbora.
+  mcpConfig:
+    secretName: ""
+    secretKey: mcp_config.json
   port: 8000
   # arbora serves the web UI in-process on this port when webUi is true.
   webUi: true
@@ -199,6 +214,16 @@ engine:
     # fullnameOverride: <that name>-engine). "" uses the public authorities.
     authorityKey: ca.crt
   extraArgs: []
+  # The data key of the store (MEDULLA_ENCRYPTION_KEY), in a Secret made before the
+  # first start, for example:
+  #   kubectl create secret generic arbora-data-key \
+  #     --from-literal=MEDULLA_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+  # Media can not be stored without it. Keep a copy: without it the data is lost.
+  dataKey:
+    secretName: ""
+    secretKey: MEDULLA_ENCRYPTION_KEY
+    # Only for a store that was already filled without a key: it can not get one.
+    existingStoreWithoutKey: false
   config:
     MEDULLA_PERSIST_BACKEND: redb
   # Separate volume only for out-of-process-shared; unified uses arbora.persistence.

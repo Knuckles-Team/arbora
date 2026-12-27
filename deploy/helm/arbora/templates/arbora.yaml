@@ -72,6 +72,22 @@ spec:
             - secretRef:
                 name: {{ .Values.runtimeSecret.name }}
                 optional: {{ .Values.runtimeSecret.optional }}
+          {{- $dataKey := and $unified (not $sidecar) .Values.engine.dataKey.secretName }}
+          {{- if or $dataKey .Values.arbora.planSeal.secretName }}
+          env:
+            {{- if $dataKey }}
+            {{- include "arbora.dataKeyVar" . | nindent 12 }}
+            {{- end }}
+            {{- with .Values.arbora.planSeal }}
+            {{- if .secretName }}
+            - name: ARBORA_PLAN_SEAL_KEY_HEX
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretName }}
+                  key: {{ .secretKey }}
+            {{- end }}
+            {{- end }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.arbora.port }}
@@ -125,6 +141,9 @@ spec:
             # The folder, not the file: a new file of the host shows at once.
             - {name: approval-bypass, mountPath: /etc/arbora/bypass, readOnly: true}
             {{- end }}
+            {{- if .Values.arbora.mcpConfig.secretName }}
+            - {name: mcp-config, mountPath: /etc/arbora/mcp, readOnly: true}
+            {{- end }}
             {{- with .Values.arbora.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -168,6 +187,15 @@ spec:
               - configMap:
                   name: kube-root-ca.crt
                   items: [{key: ca.crt, path: ca.crt}]
+        {{- end }}
+        {{- with .Values.arbora.mcpConfig }}
+        {{- if .secretName }}
+        - name: mcp-config
+          secret:
+            secretName: {{ .secretName }}
+            defaultMode: 0440
+            items: [{key: {{ .secretKey }}, path: mcp_config.json}]
+        {{- end }}
         {{- end }}
         {{- with .Values.arbora.extraVolumes }}
         {{- toYaml . | nindent 8 }}

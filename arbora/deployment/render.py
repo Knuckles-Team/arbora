@@ -907,8 +907,8 @@ def _common_env(topology: dict[str, Any]) -> str:
               value: "/tmp/.config/arbora"
             - name: ARBORA_DATA_DIR
               value: "/tmp/.local/share/arbora"
-            - name: MCP_CONFIG
-              value: "/tmp/.config/arbora/mcp_config.json"
+            - name: ARBORA_MCP_CONFIG_FILE
+              value: "/etc/arbora/mcp/mcp_config.json"
             - name: GRAPH_SERVICE_ENDPOINTS
               value: {_q(topology["engine_endpoint"])}
             - name: ENGINE_CA_BUNDLE
@@ -1172,7 +1172,6 @@ def _render(topology: dict[str, Any], *, rollback: bool = False) -> str:
                 "            - |",
                 "              set -eu",
                 "              cp /config-source/config.json /config/config.json",
-                "              cp /config-source/mcp_config.json /config/mcp_config.json",
                 "          securityContext:",
                 "            allowPrivilegeEscalation: false",
                 "            capabilities:",
@@ -1241,6 +1240,9 @@ def _render(topology: dict[str, Any], *, rollback: bool = False) -> str:
                 "          volumeMounts:",
                 "            - name: config",
                 "              mountPath: /tmp/.config/arbora",
+                "            - name: mcp-config",
+                "              mountPath: /etc/arbora/mcp",
+                "              readOnly: true",
                 "            - name: local-data",
                 "              mountPath: /tmp/.local/share/arbora",
                 "            - name: ca-bundle",
@@ -1291,6 +1293,13 @@ def _render(topology: dict[str, Any], *, rollback: bool = False) -> str:
                 "          configMap:",
                 f"            name: {_q(topology['configmap_name'])}",
                 "            optional: false",
+                "        - name: mcp-config",
+                "          configMap:",
+                f"            name: {_q(topology['configmap_name'])}",
+                "            optional: false",
+                "            items:",
+                "              - key: mcp_config.json",
+                "                path: mcp_config.json",
                 "        - name: local-data",
                 "          emptyDir: {}",
                 "        - name: ca-bundle",
