@@ -30,6 +30,8 @@ class KeptStep:
     seq: int = 0
     #: How many rows the whole answer had, when it was a list.
     rows: int | None = None
+    #: What the model said before it, since the step before.
+    before: str = ""
 
 
 def _data_of(record: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -38,31 +40,43 @@ def _data_of(record: Mapping[str, Any]) -> Mapping[str, Any]:
     return data if isinstance(data, Mapping) else {}
 
 
+def _text_of(record: Mapping[str, Any]) -> str:
+    """The words of the model in one event of the reply."""
+    parts = record.get("artifact", {}).get("parts", ())
+    return "".join(str(part.get("text", "")) for part in parts)
+
+
 def _ended(data: Mapping[str, Any]) -> str:
     return str(data.get("state") or ("done" if data.get("ok") else "failed"))
 
 
-def _begun(call_id: str, data: Mapping[str, Any]) -> KeptStep:
+def _begun(call_id: str, data: Mapping[str, Any], before: str) -> KeptStep:
     return KeptStep(
         call_id,
         str(data.get("toolName") or ""),
         str(data.get("args") or ""),
         parent=str(data.get("parentToolCallId") or ""),
         seq=int(data.get("seq") or 0),
+        before=before,
     )
 
 
+def _finish(step: KeptStep, data: Mapping[str, Any]) -> None:
+    step.result, step.state = str(data.get("result") or ""), _ended(data)
+    step.rows = data.get("rows")
+
+
 def steps_of(records: Iterable[Mapping[str, Any]]) -> list[KeptStep]:
-    """The calls in the order in which they began."""
+    """The calls in the order in which they began, with the words before each."""
     steps: dict[str, KeptStep] = {}
-    for data in map(_data_of, records):
+    said = ""
+    for record in records:
+        data, said = _data_of(record), said + _text_of(record)
         call_id, kind = str(data.get("toolCallId") or ""), data.get("type")
         if kind == "tool-call":
-            steps[call_id] = _begun(call_id, data)
+            steps[call_id], said = _begun(call_id, data, said), ""
         elif kind == "tool-result" and call_id in steps:
-            steps[call_id].result = str(data.get("result") or "")
-            steps[call_id].state = _ended(data)
-            steps[call_id].rows = data.get("rows")
+            _finish(steps[call_id], data)
     return list(steps.values())
 
 

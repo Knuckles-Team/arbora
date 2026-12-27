@@ -69,7 +69,9 @@ class PastTurn:
     @property
     def size(self) -> int:
         texts = [self.asked, self.answer]
-        texts += [part for one in self.steps for part in (one.args, one.result)]
+        texts += [
+            part for one in self.steps for part in (one.before, one.args, one.result)
+        ]
         return sum(len(text.encode()) for text in texts)
 
 

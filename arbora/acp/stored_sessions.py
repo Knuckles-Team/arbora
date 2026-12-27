@@ -8,6 +8,8 @@ from typing import Any, NoReturn, Protocol, cast
 import acp
 from acp import schema
 
+from arbora.a2a.kept_steps import KeptStep
+
 from .carried_turn import CarriedTurn
 from .client_words import place_of, validate_session_options, wants_folder_only
 from .folder_sessions import (
@@ -78,11 +80,19 @@ def _without_end(turn: PastTurn, number: int) -> Iterator[Any]:
         yield ending_card(number, stopped=turn.ended == "cancelled")
 
 
+def _step_again(step: KeptStep, number: int) -> Iterator[Any]:
+    """What the model said before the step, and its card."""
+    if step.before:
+        yield acp.update_agent_message_text(step.before)
+    yield kept_card(step, number)
+
+
 def _shown_again(turn: PastTurn, number: int) -> Iterator[Any]:
     """The updates that bring one earlier turn back, in the order of the run."""
     if turn.asked:
         yield acp.update_user_message_text(turn.asked)
-    yield from (kept_card(step, number) for step in turn.steps)
+    for step in turn.steps:
+        yield from _step_again(step, number)
     if turn.lacks_steps:
         yield missing_card(number)
     if turn.answer:

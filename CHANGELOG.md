@@ -4,6 +4,7 @@
 
 ### Added
 
+- A loaded session shows again what the agent said before each of its steps, and not only the steps and the last answer.
 - `finance.receipts.list` has the parameter `everybody`. It is for an administrator, and each such read has an audit entry.
 - You confirm the removal of your own things yourself: a chat, a schedule, the link of a chat account. No operator has to approve it. A sign-in method of yours needs a second factor of the last five minutes, else an operator decides. A rule that an operator wrote still counts. An administrator ends the chat link of somebody else with `messaging.links.revoke`.
 - You can work with arbora in a private chat, for example on Telegram. Ask for a code on arbora's page and send it to the bot as `/link CODE`. From then on each message starts a run as you, with the rights that you have at that moment, and the answer comes back whole and once. The next message goes on with the conversation; `/new` begins another one, `/stop` ends the run, and `/agent` and `/usecase` name who works. A restart loses no message. New operations: `messaging.links.code`, `messaging.links.list` and `messaging.links.remove`.

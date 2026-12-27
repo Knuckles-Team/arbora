@@ -17,8 +17,10 @@ from pydantic_ai.messages import (
 
 from arbora.a2a.kept_steps import as_lines, read_steps, steps_of
 from arbora.a2a.run_events import RunEventObserver
+from arbora.acp.folder_sessions import PastTurn
 from arbora.acp.kept_steps import FolderSteps
 from arbora.acp.run_updates import kept_card
+from arbora.acp.stored_sessions import _shown_again
 from arbora.agent_runs import _shown_and_kept
 from arbora.api.invoke.screening import screen_settings
 from arbora.core.call_secrets import call_secrets, current_secrets
@@ -97,6 +99,22 @@ async def test_a_step_without_its_end_is_unknown():
     drafts = await _kept(("run_command", {"command": "make"}, "ok"))
     [step] = steps_of(drafts[:1])
     assert (step.state, kept_card(step, 3).status) == ("unknown", "failed")
+
+
+async def test_the_words_before_a_step_stand_before_it_in_the_history():
+    drafts = await _kept(("read_file", {"path": "a.py"}, "x"), ("ask", {}, "y"))
+    said = {"artifact": {"parts": [{"kind": "text", "text": "I look."}]}}
+    first, second = steps_of([said, said, *drafts])
+    assert (first.before, second.before) == ("I look.I look.", "")
+    turn = PastTurn("do it", "Done.", [first, second])
+    shown = [one.session_update for one in _shown_again(turn, 0)]
+    assert shown == [
+        "user_message_chunk",
+        "agent_message_chunk",
+        "tool_call",
+        "tool_call",
+        "agent_message_chunk",
+    ]
 
 
 async def test_a_call_inside_a_program_names_its_program():
