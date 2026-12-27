@@ -33,9 +33,11 @@ from arbora.core.call_secrets import CallSecrets, current_secrets, hidden
 from arbora.core.inside_calls import InsideCall
 
 from .effects import Effect
-from .kept_steps import refusal_of, state_of
+from .kept_steps import FILE_TOOLS
+from .refusal_words import PROGRAM, own_refusal, said_of_kept, said_to_person, state_of
+from .shown_calls import came_of, title_of
 
-__all__ = ["RunUpdates", "kept_card", "missing_card", "nothing_said"]
+__all__ = ["RunUpdates", "ending_card", "kept_card", "missing_card", "nothing_said"]
 
 #: The longest piece of text in one update, and the longest shown tool answer.
 CHUNK = 4096
@@ -61,7 +63,7 @@ _EFFECT_TOOLS: Mapping[str, tuple[str, ...]] = MappingProxyType(
 )
 #: The answer of these is the content of the client's own file; a card names the file. A
 #: program can hand on the same content, and each of its calls has a card of its own.
-_UNSHOWN = frozenset({"read_file", "run_code"})
+_UNSHOWN = frozenset({"read_file", PROGRAM})
 
 Send = Callable[[Any], Awaitable[None]]
 #: The program around a call and the number of the call there; empty without one.
@@ -86,13 +88,6 @@ def _shown(text: str) -> str:
     return f"{head}\n[cut: {len(head.encode())} of {len(raw)} bytes shown here]"
 
 
-def _title(name: str, args: Mapping[str, Any]) -> str:
-    said = args.get("path") or args.get("pattern")
-    if name == "run_command":
-        said = " ".join([str(args.get("command", "")), *(args.get("args") or ())])
-    return f"{name} {said}" if said else name
-
-
 def _answer_of(part: Any) -> str:
     said = getattr(part, "model_response_str", None)
     return said() if said else ""
@@ -106,15 +101,29 @@ def _args_of(step: KeptStep) -> dict[str, Any]:
     return args if isinstance(args, dict) else {}
 
 
+def _came(tool: str, state: str, rows: int | None) -> dict[str, str]:
+    """How much a call brought that did its work."""
+    return came_of(tool, rows) if state == "done" else {}
+
+
+def _kept_words(step: KeptStep) -> str:
+    """What a person reads of a kept step; the size of a file is only for the model."""
+    if step.state != "done":
+        return said_of_kept(step.result)
+    return "" if step.tool in FILE_TOOLS else step.result
+
+
 def kept_card(step: KeptStep, turn: int) -> Any:
     """One step of an earlier turn as one card that has ended."""
     about = {"history": True, "state": step.state}
     if step.parent:
         about |= {"parent": f"{turn}:{step.parent}", "seq": step.seq}
-    text = [acp.tool_content(acp.text_block(step.result))] if step.result else None
+    came, said = _came(step.tool, step.state, step.rows), _kept_words(step)
+    about |= came
+    text = [acp.tool_content(acp.text_block(said))] if said else None
     card = acp.start_tool_call(
         f"{turn}:{step.id}",
-        _title(step.tool, _args_of(step)),
+        title_of(step.tool, _args_of(step)),
         kind=_KINDS.get(step.tool, "other"),
         status="completed" if step.state == "done" else "failed",
         content=text,
@@ -126,19 +135,29 @@ def kept_card(step: KeptStep, turn: int) -> Any:
 def missing_card(turn: int) -> Any:
     """Says that steps of an earlier turn are not shown."""
     title = "Some steps of this turn are not shown"
-    card = acp.start_tool_call(f"{turn}:missing", title, status="completed")
-    card.field_meta = {"arbora": {"history": True, "state": "left out"}}
+    return _word_of(turn, "missing", title, "left out")
+
+
+def ending_card(turn: int, *, stopped: bool) -> Any:
+    """Says that an earlier turn has no answer because it was stopped, or it failed."""
+    if stopped:
+        return _word_of(turn, "end", "Stopped", "stopped")
+    return _word_of(turn, "end", "This turn failed", "turn failed")
+
+
+def _word_of(turn: int, name: str, title: str, state: str) -> Any:
+    card = acp.start_tool_call(f"{turn}:{name}", title, status="completed")
+    card.field_meta = {"arbora": {"history": True, "state": state}}
     return card
 
 
-def _with_end(place: Place, answer: str) -> Place:
+def _with_end(place: Place, refusal: str) -> Place:
     """How a call inside of a program ended; a refusal of the person says it itself."""
-    refusal = refusal_of(answer) if place else ""
-    return {**place, "state": state_of(refusal)} if refusal else place
+    return {**place, "state": state_of(refusal)} if place and refusal else place
 
 
-def _failed(answer: str, place: Place) -> bool:
-    return bool(refusal_of(answer)) or place.get("state", "done") != "done"
+def _failed(refusal: str, place: Place) -> bool:
+    return bool(refusal) or place.get("state", "done") != "done"
 
 
 def _is_about(args: Mapping[str, Any], key: str, asked: Any) -> bool:
@@ -220,11 +239,14 @@ class RunUpdates:
 
     async def _inside(self, call: InsideCall) -> None:
         """A call inside of a program is a card of its own below that of the program."""
-        event, place = call.event, {"parent": call.parent, "seq": call.seq}
+        event = call.event
+        place: dict[str, Any] = {"parent": call.parent, "seq": call.seq}
         if isinstance(event, FunctionToolCallEvent):
             await self._started(event.part, place)
         else:
-            await self._ended(event, {**place, "state": call.state})
+            came = _came(str(event.part.tool_name), call.state, call.rows)
+            place |= {"state": call.state, **came}
+            await self._ended(event, place)
 
     async def _started(self, part: ToolCallPart, place: Place = _TOP) -> None:
         try:
@@ -236,7 +258,7 @@ class RunUpdates:
         path = args.get("path")
         card = acp.start_tool_call(
             part.tool_call_id,
-            _shown(hidden(_title(part.tool_name, args))),
+            _shown(hidden(title_of(part.tool_name, args))),
             kind=_KINDS.get(part.tool_name, "other"),
             status="in_progress",
             locations=[schema.ToolCallLocation(path=path)]
@@ -255,14 +277,15 @@ class RunUpdates:
         part = event.part
         name, _args = self._open.pop(part.tool_call_id, ("", {}))
         answer = _answer_of(part)
-        place = _with_end(place, answer)
-        failed = isinstance(part, RetryPromptPart) or _failed(answer, place)
+        refusal = own_refusal(name, answer)
+        place = _with_end(place, refusal)
+        failed = isinstance(part, RetryPromptPart) or _failed(refusal, place)
         content = self._instead.pop(part.tool_call_id, "") or hidden(answer)
         shown = failed or name not in _UNSHOWN
         card = acp.update_tool_call(
             part.tool_call_id,
             status="failed" if failed else "completed",
-            content=[acp.tool_content(acp.text_block(_shown(content)))]
+            content=[acp.tool_content(acp.text_block(_shown(said_to_person(content))))]
             if shown and content
             else None,
         )

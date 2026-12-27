@@ -99,10 +99,10 @@ async def test_a_yes_is_for_one_exact_effect_and_is_spent_once():
     session = await opened(person)
     await session.to.permit(WRITE, write("a.py"))
     # The yes was for another text: this one is a new question, and the person says no.
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(WRITE, write("a.py", "other"))
     assert await session.to.call(WRITE, write("a.py")) == "written"
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(WRITE, write("a.py"))
     assert len(person.questions) == 3
     assert [path for path, _base in person.done] == ["/shop/a.py"]
@@ -137,26 +137,27 @@ async def test_a_yes_for_the_session_covers_plain_edits_only():
     await session.to.call(WRITE, write("a.py"))
     await session.to.call(WRITE, write("b.py"))
     assert len(person.questions) == 1
-    for method, step in (
-        (WRITE, write(".env")),
-        (WRITE, write(".git/hooks/pre-commit")),
-        # An answer that was not offered is no yes.
-        (CREATE, {"command": "ls"}),
+    for method, step, reason in (
+        (WRITE, write(".env"), "person_refused"),
+        (WRITE, write(".git/hooks/pre-commit"), "person_refused"),
+        # An answer that was not offered is no yes, and no word of the person either.
+        (CREATE, {"command": "ls"}, "permission_required"),
     ):
-        with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        with pytest.raises(ClientCapabilityRefused, match=reason):
             await session.to.call(method, step)
     assert len(person.questions) == 4 and len(person.done) == 2
 
 
 @pytest.mark.spec("ARBORA-ACP-R001.10.1")
 async def test_the_client_hears_the_start_text_and_its_refusal_reaches_the_model():
-    person = Person("allow_once", "allow_once", "allow_once")
+    person = Person(*["allow_once"] * 4)
     session = await opened(person)
     await session.to.call(WRITE, write("new.py", old=None))
     assert person.done == [("/shop/new.py", None)]
     for said, heard in (
         ({"reason": "FILE_CHANGED"}, "file_changed"),
-        ({"reason": "PATH_OUTSIDE_ROOT"}, "permission_denied"),
+        ({"reason": "PATH_OUTSIDE_ROOT"}, "outside_folder"),
+        ({"reason": "APPROVAL_DENIED"}, "person_refused"),
     ):
         person.refuse = acp.RequestError(-32001, "refused", said)
         with pytest.raises(ClientCapabilityRefused, match=heard):
@@ -226,7 +227,7 @@ async def test_what_others_follow_is_asked_for_each_time(path):
     person = Person("allow_always", "reject")
     session = await opened(person)
     await session.to.call(WRITE, write("a.py"))
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(WRITE, write(path))
     assert len(person.questions) == 2
 
@@ -320,7 +321,7 @@ async def test_a_refused_tool_call_fails_and_a_long_answer_is_marked():
 
     updates = RunUpdates(send, thinking=False)
     for call_id, answer in (
-        ("c1", '{"error": "client_capability_refused", "reason": "permission_denied"}'),
+        ("c1", '{"error": "client_capability_refused", "reason": "person_refused"}'),
         ("c2", "x" * 20000),
     ):
         call = ToolCallPart("run_command", {"command": "ls"}, tool_call_id=call_id)
@@ -329,6 +330,7 @@ async def test_a_refused_tool_call_fails_and_a_long_answer_is_marked():
         await updates.observe(FunctionToolResultEvent(result))
     refused, long = shown[1], shown[3]
     assert refused.status == "failed" and long.status == "completed"
+    assert refused.content[0].content.text == "You said no."
     assert long.content[0].content.text.endswith(
         "[cut: 16384 of 20000 bytes shown here]"
     )

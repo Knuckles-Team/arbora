@@ -59,7 +59,7 @@ async def test_the_record_names_each_effect_without_its_content():
     assert records.states == ["happened", "happened", "unknown"]
     await session.to.call("terminal/wait_for_exit", of)
     await session.to.call("terminal/kill", of)
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(CREATE, {"command": "make"})
     assert [(e["kind"], e["decision"], e["result"]) for e in records.said] == [
         ("write", "once", "begun"),
@@ -151,7 +151,7 @@ async def test_a_call_that_names_another_command_than_the_one_shown_is_asked_aga
     session = await working(person, records)
     await session.to.permit(CREATE, {"command": "ls"})
     for other in ({"command": "rm -rf x"}, {"command": "ls", "args": ["-la"]}):
-        with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        with pytest.raises(ClientCapabilityRefused, match="person_refused"):
             await session.to.call(CREATE, other)
     shown = [asked[0].raw_input for asked in person.questions]
     assert [one["command"] for one in shown] == ["ls", "rm -rf x", "ls"]

@@ -257,11 +257,14 @@ def test_real_tokenless_read_and_http_admission(anonymous_stack):
 
 
 def _agent_is_set_up(stack):
-    """Wait as arbora asks for just after its start; the terminal client does not."""
+    """Wait as arbora asks for just after its start; the terminal client does not.
+
+    The answer comes after the end of this run. One that still worked would hold the one
+    place that a model without declared capacity has, and the next run would wait for it.
+    """
     nonce = "set-up-" + uuid.uuid4().hex
     part = {"kind": "text", "text": "hello"}
     params = {
-        "configuration": {"blocking": False},
         "message": {"role": "user", "messageId": nonce, "parts": [part]},
     }
     said = {"jsonrpc": "2.0", "id": nonce, "method": "message/send", "params": params}

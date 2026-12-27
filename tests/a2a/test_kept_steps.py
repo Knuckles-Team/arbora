@@ -25,7 +25,7 @@ from arbora.core.call_secrets import call_secrets, current_secrets
 from arbora.core.settings import RuntimeConfig
 
 pytestmark = pytest.mark.spec("ARBORA-ACP-R001.11.15")
-REFUSED = '{"error": "client_capability_refused", "reason": "permission_denied"}'
+REFUSED = '{"error": "client_capability_refused", "reason": "person_refused"}'
 
 
 async def _kept(*calls: tuple[str, dict[str, Any], str]) -> list[dict[str, Any]]:
@@ -64,8 +64,9 @@ async def test_a_step_with_a_file_keeps_its_place_and_size_and_never_its_text():
     assert json.loads(edited.args)["characters"] == {"old_text": 20, "new_text": 21}
     states = [one.state for one in (read, edited, refused, failed)]
     assert states == ["done", "done", "refused", "failed"]
-    assert refused.result == "permission_denied"
-    assert as_lines([refused])[0].endswith(": refused")
+    assert refused.result == "person_refused"
+    assert as_lines([refused])[0].endswith(": refused (person_refused)")
+    assert kept_card(refused, 0).content[0].content.text == "You said no."
 
 
 async def test_a_command_keeps_the_ends_of_its_output_and_says_what_is_left_out():

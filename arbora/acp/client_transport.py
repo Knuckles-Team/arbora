@@ -19,7 +19,7 @@ from meristem.host_ports import ClientCapabilityRefused
 
 from .bypass_here import NO_BYPASS_HERE, FolderBypass
 from .carried_turn import carried
-from .client_refusals import client_refusal, refused
+from .client_refusals import client_refusal, no_yes, refused
 from .client_steps import ClientSteps
 from .coding_session import READS, ClientCapability, EffectDecision, FolderKind
 from .effect_book import UNKEPT, EffectBook, Entry
@@ -92,7 +92,7 @@ class ClientTransport:
         self._trace(effect.method, decision.outcome, decision.refusal_reason)
         if decision.outcome not in _DECISIONS:
             await self._book.not_sent(effect, "refused")
-            raise ClientCapabilityRefused(AcpRefusalReason.PERMISSION_DENIED.value)
+            raise no_yes(decision.outcome)
         self._granted.setdefault(effect.digest, []).append(decision.outcome)
 
     async def _without_asking(self, session: Any, effect: Effect) -> EffectDecision:
@@ -258,11 +258,11 @@ class ClientTransport:
             raise refused(exc) from None
 
     async def _ask(self, effect: Effect, call_id: str) -> str:
-        """Ask the person; a question that is closed without an answer is a no."""
+        """Ask the person; a question that is closed without an answer is no yes."""
         chosen = await self._turn.ask_person(
             self._session_id, question(effect, call_id), options(effect), about(effect)
         )
-        return chosen or "reject"
+        return chosen or ""
 
 
 _TERMINAL_STEPS = frozenset(

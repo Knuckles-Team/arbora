@@ -6,12 +6,18 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    ToolCallPart,
+    ToolReturnPart,
+)
 
 from arbora.acp.run_updates import RunUpdates
 from arbora.core.inside_calls import inside_calls_port
 
 pytestmark = pytest.mark.spec("ARBORA-ACP-R001.10.5")
-REFUSED = '{"error": "client_capability_refused", "reason": "permission_denied"}'
+REFUSED = '{"error": "client_capability_refused", "reason": "person_refused"}'
 
 
 def _call(number: int, tool: str, state: str, **said: Any) -> dict[str, Any]:
@@ -24,6 +30,10 @@ def _call(number: int, tool: str, state: str, **said: Any) -> dict[str, Any]:
         "state": state,
         **said,
     }
+
+
+def _fleet_call(params: dict[str, Any]) -> dict[str, Any]:
+    return {"op": "fleet.call", "params": params}
 
 
 async def _shown(*told: tuple[str, dict[str, Any]]) -> tuple[RunUpdates, list[Any]]:
@@ -72,6 +82,61 @@ async def test_a_call_inside_of_a_program_is_a_card_below_it():
         .content.text.endswith("[cut: 4000 characters left out here]")
     )
     assert [place.get("state") for place in places[-2:]] == ["refused", "unknown"]
+    assert cards[5].content[0].content.text == "You said no."
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.6")
+async def test_a_call_of_arbora_says_in_one_line_what_was_asked_and_how_much_came():
+    listed = {"op": "fleet.tools", "params": {"server": "mail", "limit": 5}}
+    sent = {"server": "mail", "tool": "send", "arguments": {"to": "somebody"}}
+    said_no = {
+        "ok": False,
+        "error": {"code": "APPROVAL_DENIED", "message": "for the model"},
+    }
+    failed = {"ok": False, "error": {"code": "NOT_FOUND", "message": "No such thing."}}
+    _updates, cards = await _shown(
+        ("tool_call", _call(1, "find", "running", arguments={"intent": "who\n mails"})),
+        ("tool_result", _call(1, "find", "done", result={"items": [1]}, rows=1)),
+        ("tool_call", _call(2, "ask", "running", arguments=listed)),
+        ("tool_result", _call(2, "ask", "done", result="begins", rows=26)),
+        ("tool_call", _call(3, "act", "running", arguments=_fleet_call(sent))),
+        ("tool_result", _call(3, "act", "refused", result=said_no)),
+        ("tool_call", _call(4, "ask", "running", arguments={"op": "runs.get"})),
+        ("tool_result", _call(4, "ask", "refused", result=failed)),
+        ("tool_call", _call(5, "ask", "running", arguments={"op": "runs.get"})),
+        ("tool_result", _call(5, "ask", "done", result={"id": "x"})),
+    )
+    titles = [card.title for card in cards[::2]]
+    assert titles == [
+        "find who mails",
+        "ask fleet.tools mail",
+        "act mail send",
+        "ask runs.get",
+        "ask runs.get",
+    ]
+    came = [card.field_meta["arbora"].get("came") for card in cards[1::2]]
+    assert came == ["1 row", "26 rows", None, None, "one answer"]
+    texts = [card.content[0].content.text for card in cards[1::2]]
+    # The answer stays in the card, and a refusal is one sentence.
+    assert texts[1:4] == [
+        "begins",
+        "You said no, so nothing was sent.",
+        "No such thing.",
+    ]
+
+
+async def test_a_program_that_hands_on_a_refusal_did_its_own_work():
+    shown: list[Any] = []
+
+    async def send(card: Any) -> None:
+        shown.append(card)
+
+    updates = RunUpdates(send, thinking=False)
+    call = ToolCallPart("run_code", {"code": "await read_file('x')"}, "p")
+    await updates.observe(FunctionToolCallEvent(call))
+    answer = ToolReturnPart("run_code", REFUSED, "p")
+    await updates.observe(FunctionToolResultEvent(answer))
+    assert (shown[1].status, shown[1].content) == ("completed", None)
 
 
 async def test_a_question_names_the_call_inside_of_the_program():

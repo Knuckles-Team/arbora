@@ -154,7 +154,7 @@ async def test_nothing_falls_back_to_the_server(why, watched):
         said.add(refused.value.reason)
     expected = {
         "gone": "client_disconnected",
-        "refuses": "permission_denied",
+        "refuses": "outside_folder",
         "can not": "capability_not_declared",
     }
     assert said == {expected[why]}
@@ -254,13 +254,13 @@ async def test_a_standing_yes_is_listed_and_withdrawn():
     listed = await session.agent.ext_method("session/standing", asked)
     assert listed == {"folder": "/work", "allowed": [WRITE]}
     # Another session of the same person in the same folder has no part of it.
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await ClientTransport(session.agent, other.session_id).call(
             WRITE, write("c.py")
         )
     left = await session.agent.ext_method("session/withdraw", asked)
     assert left["allowed"] == []
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(WRITE, write("d.py"))
     assert [path for path, _base in person.done] == ["/work/a.py", "/work/b.py"]
 
@@ -332,11 +332,11 @@ async def test_a_file_with_secrets_is_read_only_after_a_yes(name):
     person = Files("reject", "allow_once", "reject")
     session = await opened(person, "/work")
     assert await session.to.call(READ, {"path": "a.py"}) == "of the person"
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(READ, {"path": name})
     assert await session.to.call(READ, {"path": name}) == "of the person"
     # The yes was for one read, and the next one asks again.
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(READ, {"path": name})
     assert person.done == [("read", "/work/a.py"), ("read", f"/work/{name}")]
 

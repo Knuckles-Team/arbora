@@ -37,3 +37,5 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T031 [US2] ARBORA-ACP-R001.11.17 A turn may work longer than one sign-in lasts.
 - [x] T032 [US2] ARBORA-ACP-R001.11.18 A turn works on without its connection.
 - [x] T033 [US2] ARBORA-ACP-R001.10.5 A person sees each call inside of a program.
+- [x] T034 [US2] ARBORA-ACP-R001.10.6 A card says in one line what was asked and how much came.
+- [x] T035 [US2] ARBORA-ACP-R001.11.19 A conversation keeps its model.

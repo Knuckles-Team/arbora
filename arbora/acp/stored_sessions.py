@@ -20,7 +20,7 @@ from .folder_sessions import (
     Stop,
     Stored,
 )
-from .run_updates import kept_card, missing_card
+from .run_updates import ending_card, kept_card, missing_card
 
 __all__ = ["StoredSessions", "session_capabilities"]
 
@@ -66,10 +66,16 @@ def _takes(said: Any) -> bool:
 
 
 def _loaded(
-    folder: str, left_out: int, effects: Any, **more: bool
+    folder: str, left_out: int, effects: Any, **more: Any
 ) -> schema.LoadSessionResponse:
     told = {"folder": folder, "leftOut": left_out, "effects": effects, **more}
     return schema.LoadSessionResponse(field_meta={"arbora": told})
+
+
+def _without_end(turn: PastTurn, number: int) -> Iterator[Any]:
+    """The word about a turn that was stopped or that failed."""
+    if turn.ended != "succeeded":
+        yield ending_card(number, stopped=turn.ended == "cancelled")
 
 
 def _shown_again(turn: PastTurn, number: int) -> Iterator[Any]:
@@ -81,6 +87,7 @@ def _shown_again(turn: PastTurn, number: int) -> Iterator[Any]:
         yield missing_card(number)
     if turn.answer:
         yield acp.update_agent_message_text(turn.answer)
+    yield from _without_end(turn, number)
 
 
 class StoredSessions:
@@ -138,7 +145,8 @@ class StoredSessions:
         except BaseException:
             await self._host.let_go(session_id)
             raise
-        return _loaded(stored.label, left_out, effects)
+        model = self._sessions.model(stored)
+        return _loaded(stored.label, left_out, effects, **model)
 
     async def _reopen(self, session_id: str, label: str, said: Any) -> None:
         alone, place = wants_folder_only(said), place_of(said)
@@ -177,7 +185,8 @@ class StoredSessions:
         except BaseException:
             await self._host.let_go(session_id)
             raise
-        return _loaded(stored.label, left_out, effects, running=True)
+        model = self._sessions.model(stored)
+        return _loaded(stored.label, left_out, effects, running=True, **model)
 
     def leave(self, turn: CarriedTurn) -> None:
         """The turn holds the session itself until its end or the next connection."""

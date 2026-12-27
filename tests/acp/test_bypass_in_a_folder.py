@@ -106,7 +106,7 @@ async def test_a_step_runs_without_a_question_only_while_the_mode_is_on():
     assert all(said["bypass"] is True for said in client.said) and len(client.said) == 3
     assert {one["decision"] for one in session.kept} == {"bypass"}
     mode.on = False
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(WRITE, write("a.py", "newer"))
     assert len(client.questions) == 1 and len(client.done) == 4
 
@@ -126,7 +126,7 @@ async def test_off_between_the_yes_and_the_step_asks_the_person():
     session = await _open(client, mode)
     await session.to.permit(CREATE, {"command": "make"})
     mode.on = False
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="person_refused"):
         await session.to.call(CREATE, {"command": "make"})
     assert client.done == [] and len(client.questions) == 1
 
@@ -135,7 +135,7 @@ async def test_off_between_the_yes_and_the_step_asks_the_person():
 async def test_the_folder_stays_the_bound_while_the_mode_is_on():
     client = Client()
     session = await _open(client, Mode())
-    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+    with pytest.raises(ClientCapabilityRefused, match="outside_folder"):
         await session.to.call(WRITE, write("../elsewhere"))
     assert client.done == []
 

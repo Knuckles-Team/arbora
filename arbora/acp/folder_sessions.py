@@ -15,6 +15,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from arbora.a2a.kept_steps import KeptStep, read_steps
+from arbora.a2a.model_choice import MODEL_KEY
+from arbora.api.domain.agent_host.open_models import models_for
 from arbora.folder_runs import FOLDER_KEY, SECRETS_KEY, SESSION_KEY
 from arbora.run_records import read_run_records
 from arbora.security.session import use_session
@@ -61,6 +63,8 @@ class PastTurn:
     steps: Sequence[KeptStep] = ()
     #: Whether steps are missing: there was no room for them, or they can not be read.
     lacks_steps: bool = False
+    #: The state of its run.
+    ended: str = "succeeded"
 
     @property
     def size(self) -> int:
@@ -114,6 +118,11 @@ class Stored:
         moment = max(_changed(item) for item in self.items) / 1000
         return datetime.fromtimestamp(moment, UTC).isoformat()
 
+    @property
+    def model(self) -> str:
+        """The model that the person chose for the last turn; empty for arbora's choice."""
+        return str(self.items[-1]["metadata"].get(MODEL_KEY) or "")
+
     def before(self, item_id: str) -> Stored:
         """The session without the turn that works now."""
         ended = [one for one in self.items if one["work_item_id"] != item_id]
@@ -144,7 +153,7 @@ def _that_fits(turn: PastTurn, room: int) -> PastTurn:
     """The turn, without its steps when only its two texts have room."""
     if turn.size <= room:
         return turn
-    return PastTurn(turn.asked, turn.answer, lacks_steps=bool(turn.steps))
+    return replace(turn, steps=(), lacks_steps=bool(turn.steps))
 
 
 def _began(item: Mapping[str, Any]) -> int:
@@ -248,10 +257,20 @@ class FolderSessions:
             told.append(turn)
         return told[::-1], len(stored.items) - len(told)
 
+    def model(self, session: Any, stored: Stored) -> dict[str, Any]:
+        """The model of the conversation, or those to choose from when it is gone."""
+        if not (named := stored.model):
+            return {}
+        allowed = models_for(session, self._authority._config)
+        if named in allowed:
+            return {"model": named}
+        return {"modelGone": named, "allowed": sorted(allowed)}
+
     async def _turn(self, item: Mapping[str, Any]) -> PastTurn:
         asked = str(item["metadata"].get("description") or "")
         steps, whole = await read_steps(self._authority.events, item)
-        return PastTurn(asked, await self._answer(item), steps, lacks_steps=not whole)
+        answer, ended = await self._answer(item), str(item["status"])
+        return PastTurn(asked, answer, steps, lacks_steps=not whole, ended=ended)
 
     async def _answer(self, item: Mapping[str, Any]) -> str:
         name = str(item["work_item_id"]).removeprefix(RUN_ITEM)
@@ -356,6 +375,9 @@ class CallerSessions:
     async def turns(self, stored: Stored, most: int) -> tuple[list[PastTurn], int]:
         with use_session(self.caller()):
             return await self.sessions.turns(stored, most)
+
+    def model(self, stored: Stored) -> dict[str, Any]:
+        return self.sessions.model(self.caller(), stored)
 
     async def effects(self, stored: Stored) -> tuple[list[dict[str, str]], bool]:
         with use_session(self.caller()):

@@ -34,7 +34,14 @@ class InsideCall:
     seq: int
     #: How it ended, as the harness knows it; empty at the start.
     state: str = ""
+    #: How many rows its whole result has; ``None`` when it is no list.
+    rows: int | None = None
     event_kind: str = "inside_call"
+
+    @property
+    def brought(self) -> dict[str, int]:
+        """The number of rows for a record; empty when nobody knows one."""
+        return {} if self.rows is None else {"rows": self.rows}
 
 
 def _text_of(result: Any) -> Any:
@@ -60,7 +67,9 @@ def _inside(kind: str, content: Mapping[str, Any]) -> InsideCall | None:
     answer = ToolReturnPart(name, _text_of(content.get("result")), call_id)
     # The end that the harness could not learn has one word in every record of arbora.
     state = "unknown" if state == "unclear" else state
-    return InsideCall(FunctionToolResultEvent(answer), str(parent), seq, state)
+    return InsideCall(
+        FunctionToolResultEvent(answer), str(parent), seq, state, content.get("rows")
+    )
 
 
 class _Told:

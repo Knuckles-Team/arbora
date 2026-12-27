@@ -172,7 +172,7 @@ class RunEventObserver:
     async def _inside(self, call: InsideCall) -> None:
         """A call inside of a program stands below the call of its program."""
         await self.flush()
-        place = {"parentToolCallId": call.parent, "seq": call.seq}
+        place = {"parentToolCallId": call.parent, "seq": call.seq, **call.brought}
         if call.state:
             await self._answered(call.event.part, state=call.state, place=place)
         else:

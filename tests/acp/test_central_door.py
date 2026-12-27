@@ -219,7 +219,9 @@ async def test_the_steps_of_a_turn_come_back_and_the_next_turn_knows_them(door, 
         await ask(conn, session, person("what did you do"))
         known = " ".join(map(_asked, door["model"].seen))
     assert "what this run did in the folder" in known
-    assert "echo it works" in known and "write_file" in known and "refused" in known
+    assert "echo it works" in known and "write_file" in known
+    # The next turn knows that the person said no.
+    assert "refused (person_refused)" in known
     again = FolderPerson(folder)
     async with window(door["url"], lambda: door["proof"], again) as conn:
         await conn.load_session(cwd=str(folder), session_id=session)
@@ -230,6 +232,7 @@ async def test_the_steps_of_a_turn_come_back_and_the_next_turn_knows_them(door, 
         "refused",
     ]
     assert "it works" in cards[1].content[0].content.text
+    assert cards[2].content[0].content.text == "You said no."
     assert "the text of the file" not in str(again.cards)
 
 
@@ -253,6 +256,8 @@ async def test_two_windows_answer_the_same_question_and_one_counts(door, folder)
             cwd=str(folder), session_id=session, arbora={"take": True}
         )
         first.may_answer.set()
+        # The turn that the other window had was stopped, and its history says so.
+        assert second.cards[-1].title == "Stopped"
         assert (await turn).stop_reason == "cancelled"
         with pytest.raises(acp.RequestError) as gone:
             await ask(one, session, "more")

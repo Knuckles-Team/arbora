@@ -34,7 +34,7 @@ def absolute_path(path: Any, root: str) -> str:
         raise ClientCapabilityRefused("permission_denied")
     absolute = posixpath.normpath(posixpath.join(root, path))
     if posixpath.commonpath((root, absolute)) != root:
-        raise ClientCapabilityRefused("permission_denied")
+        raise ClientCapabilityRefused("outside_folder")
     return absolute
 
 

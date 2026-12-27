@@ -28,6 +28,8 @@ class KeptStep:
     #: The call of the program that this one stands in, and its place there.
     parent: str = ""
     seq: int = 0
+    #: How many rows the whole answer had, when it was a list.
+    rows: int | None = None
 
 
 def _data_of(record: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -60,6 +62,7 @@ def steps_of(records: Iterable[Mapping[str, Any]]) -> list[KeptStep]:
         elif kind == "tool-result" and call_id in steps:
             steps[call_id].result = str(data.get("result") or "")
             steps[call_id].state = _ended(data)
+            steps[call_id].rows = data.get("rows")
     return list(steps.values())
 
 
@@ -79,6 +82,12 @@ async def read_steps(log: Any, item: Mapping[str, Any]) -> tuple[list[KeptStep],
     return steps_of(records), False
 
 
+def _end_of(step: KeptStep) -> str:
+    """How it ended; the reason of a refusal says whether the person said no."""
+    named = step.state == "refused" and step.result.isidentifier()
+    return f"{step.state} ({step.result})" if named else step.state
+
+
 def as_lines(steps: Iterable[KeptStep]) -> list[str]:
     """One line for each step, for the model that goes on with the conversation."""
-    return [f"- {step.tool} {step.args}: {step.state}" for step in steps]
+    return [f"- {step.tool} {step.args}: {_end_of(step)}" for step in steps]

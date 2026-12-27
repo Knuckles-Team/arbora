@@ -8,18 +8,18 @@ size is.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from .dangers import READS_SECRETS, command_dangers
+from .refusal_words import PROGRAM, own_refusal, state_of
 
-__all__ = ["FolderSteps", "refusal_of", "state_of"]
+__all__ = ["FILE_TOOLS", "FolderSteps"]
 
 #: These can have the text of a file in their arguments or in their answer. The program
 #: of a model is one of them.
-_FILE_TOOLS = frozenset(
+FILE_TOOLS = frozenset(
     {
         "read_file",
         "list_files",
@@ -27,7 +27,7 @@ _FILE_TOOLS = frozenset(
         "edit_file",
         "write_file",
         "apply_patch",
-        "run_code",
+        PROGRAM,
     }
 )
 _COMMAND = "run_command"
@@ -50,22 +50,6 @@ def _ends(text: str) -> str:
     return f"{text[:_HEAD]}\n[cut: {left} characters left out here]\n{text[-_TAIL:]}"
 
 
-def refusal_of(text: str) -> str:
-    """Why the step did nothing; empty when it did its work."""
-    if not text.startswith('{"error"'):
-        return ""
-    try:
-        return str(json.loads(text).get("reason") or "")
-    except ValueError:
-        return ""
-
-
-def state_of(refusal: str) -> str:
-    """How a step with this refusal ended."""
-    named = {"": "done", "permission_denied": "refused"}
-    return named.get(refusal, "failed")
-
-
 def _line(args: Mapping[str, Any]) -> str:
     words = [str(args.get("command", "")), *map(str, args.get("args") or ())]
     return " ".join(words)
@@ -85,16 +69,17 @@ class FolderSteps:
 
     #: The open steps whose output is kept, by the id of their call.
     _printing: set[str] = field(default_factory=set)
-    _open: set[str] = field(default_factory=set)
+    #: Every open step, by the id of its call, with its tool.
+    _open: dict[str, str] = field(default_factory=dict)
 
     def begun(
         self, call_id: str, tool: str, args: Mapping[str, Any]
     ) -> dict[str, Any] | None:
         """What is kept of a step in the folder; nothing for any other call."""
-        if tool not in _FILE_TOOLS and tool != _COMMAND:
+        if tool not in FILE_TOOLS and tool != _COMMAND:
             return None
-        self._open.add(call_id)
-        if tool in _FILE_TOOLS:
+        self._open[call_id] = tool
+        if tool in FILE_TOOLS:
             return _about(args)
         line = _line(args)
         if READS_SECRETS.isdisjoint(command_dangers(line, "/")):
@@ -103,10 +88,11 @@ class FolderSteps:
 
     def ended(self, call_id: str, text: str) -> tuple[str, str] | None:
         """What is kept of the answer, and how the step ended."""
-        if call_id not in self._open:
+        tool = self._open.pop(call_id, None)
+        if tool is None:
             return None
-        self._open.discard(call_id)
-        refusal, prints = refusal_of(text), call_id in self._printing
+        refusal = own_refusal(tool, text)
+        prints = call_id in self._printing
         self._printing.discard(call_id)
         if refusal:
             return refusal, state_of(refusal)

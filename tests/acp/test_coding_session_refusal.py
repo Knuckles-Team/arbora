@@ -114,10 +114,11 @@ def test_each_reason_is_typed_and_forwards_nothing() -> None:
         )
     assert disconnected.value.reason is AcpRefusalReason.CLIENT_DISCONNECTED
 
-    # A reject, and a cancel, deny with PERMISSION_DENIED: nothing is forwarded.
+    # A no and a question that nobody answered are two reasons: nothing is forwarded.
     import asyncio
 
-    for answer in ("reject", None):
+    reasons = {"reject": "person_refused", None: "permission_required"}
+    for answer, reason in reasons.items():
         agent = _agent(declared)
         client = _Forwarded(answer)
         agent._client = client
@@ -128,7 +129,7 @@ def test_each_reason_is_typed_and_forwards_nothing() -> None:
                     "fs/write_text_file", {"path": "/workspace/a", "content": "x"}
                 )
             )
-        assert "permission_denied" in str(denied.value)
+        assert str(denied.value) == reason
         assert client.calls == ["permission"]
 
     # An undeclared terminal refuses with no request at all.

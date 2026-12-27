@@ -10,13 +10,13 @@ from meristem.host_ports import ClientCapabilityRefused
 
 from .session_policy import AcpRefusal, AcpRefusalReason
 
-__all__ = ["client_refusal", "refused"]
+__all__ = ["client_refusal", "no_yes", "refused"]
 
 #: What a client says about a refused step, in the words that the harness knows.
 _CLIENT_REASONS: Mapping[str, str] = MappingProxyType(
     {
-        "approval_denied": "permission_denied",
-        "path_outside_root": "permission_denied",
+        "approval_denied": "person_refused",
+        "path_outside_root": "outside_folder",
     }
 )
 #: The error code of ACP for something that is not there.
@@ -29,6 +29,12 @@ _NOT_ALLOWED = frozenset(
         AcpRefusalReason.LOOPBACK_ONLY,
     }
 )
+
+
+def no_yes(outcome: str | None) -> ClientCapabilityRefused:
+    """The person said no, or the question was closed without an answer."""
+    said = "person_refused" if outcome == "denied" else "permission_required"
+    return ClientCapabilityRefused(said)
 
 
 def refused(refusal: AcpRefusal) -> ClientCapabilityRefused:

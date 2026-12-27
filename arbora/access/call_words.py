@@ -22,6 +22,7 @@ from arbora.access.shown_arguments import NOT_SHOWN, shown_plan_arguments
 from arbora.core.call_secrets import CallSecrets, current_secrets, hidden
 
 __all__ = [
+    "INTENTS",
     "NOTHING_SAID",
     "Declared",
     "DeclaredOf",
@@ -37,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 _FLEET_CALL = "fleet.call"
 #: The tools of a run: each names an operation and carries its parameters.
-_INTENTS = frozenset({"find", "ask", "why", "write", "act", "manage"})
+INTENTS = frozenset({"find", "ask", "why", "write", "act", "manage"})
 #: What stands beside the parameters: the words of the model and the way of the call.
 _ENVELOPE = frozenset(
     {"op", "intent", "plan_ref", "require_plan", "execute", "idempotency_key"}
@@ -231,7 +232,7 @@ async def _said(op_id: str, params: Mapping[str, Any], ask: DeclaredOf) -> Decla
 async def shown_call(tool: str, arguments: Any, ask: DeclaredOf) -> ShownCall:
     """The call of a run as its record shows it, and its secrets hidden from now on."""
     given = _opened(arguments)
-    if not isinstance(given, Mapping) or tool not in _INTENTS:
+    if not isinstance(given, Mapping) or tool not in INTENTS:
         return ShownCall(_names(given))
     op_id, params = str(given.get("op") or ""), given.get("params")
     if not isinstance(params, Mapping):

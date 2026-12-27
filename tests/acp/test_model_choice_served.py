@@ -58,6 +58,18 @@ def _newest(door: SignedIn, who: str) -> dict[str, Any]:
     return dict(max(tasks, key=lambda one: one["updated_at_ms"] or 0))
 
 
+async def _back(conn: Any, folder: Any, session: str) -> Any:
+    take = {"take": True}
+    return await conn.load_session(cwd=str(folder), session_id=session, arbora=take)
+
+
+async def _model_of(door: SignedIn, folder: Any, session: str) -> Any:
+    """The model that another window learns when it opens the conversation."""
+    async with window(door.url, door.proof(ANN), FolderPerson(folder)) as other:
+        loaded = await _back(other, folder, session)
+    return loaded.field_meta["arbora"].get("model")
+
+
 async def test_the_turn_works_with_the_chosen_model_and_the_next_with_the_default(
     door, tmp_path
 ) -> None:
@@ -68,9 +80,12 @@ async def test_the_turn_works_with_the_chosen_model_and_the_next_with_the_defaul
         await _asked(conn, session, model="hers")
         assert _used(door) == {"hers-at-the-server"}
         assert _newest(door, ANN)["model"] == "hers"
+        assert await _model_of(door, tmp_path, session) == "hers"
+        await _back(conn, tmp_path, session)
         await _asked(conn, session)
         assert _used(door) == {"boot-model"}
         assert _newest(door, ANN)["model"] is None
+        assert await _model_of(door, tmp_path, session) is None
 
 
 async def test_a_model_of_somebody_else_is_refused_with_the_own_list(
