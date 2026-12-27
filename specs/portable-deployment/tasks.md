@@ -295,6 +295,7 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T054 ARBORA-DEPLOY-R009.2.1 Small-profile import footprint.
 - [ ] T055 ARBORA-DEPLOY-R009.2.2 Single image serves a capability and refusal parity matrix.
 - [ ] T056 ARBORA-DEPLOY-R009.3 Deployment selection imports the approved ontology once.
+- [ ] T9809 ARBORA-DEPLOY-R009.3.1 An administrator loads an ontology with a confirmation. Next release.
 - [ ] T057 ARBORA-DEPLOY-R013.7 Secrets default to the vault and the trust bundle reaches every component.
 - [ ] T058 ARBORA-DEPLOY-R010.4 Complexity gate adds argument-count and try-statement rules.
 - [ ] T059 ARBORA-DEPLOY-R600.1 Lock model.

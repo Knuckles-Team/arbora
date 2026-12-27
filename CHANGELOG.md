@@ -4,6 +4,7 @@
 
 ### Added
 
+- `finance.receipts.list` has the parameter `everybody`. It is for an administrator, and each such read has an audit entry.
 - You confirm the removal of your own things yourself: a chat, a schedule, the link of a chat account. No operator has to approve it. A sign-in method of yours needs a second factor of the last five minutes, else an operator decides. A rule that an operator wrote still counts. An administrator ends the chat link of somebody else with `messaging.links.revoke`.
 - You can work with arbora in a private chat, for example on Telegram. Ask for a code on arbora's page and send it to the bot as `/link CODE`. From then on each message starts a run as you, with the rights that you have at that moment, and the answer comes back whole and once. The next message goes on with the conversation; `/new` begins another one, `/stop` ends the run, and `/agent` and `/usecase` name who works. A restart loses no message. New operations: `messaging.links.code`, `messaging.links.list` and `messaging.links.remove`.
 - When a run of a chat needs your word, the chat shows what waits and a link to arbora's page. No message in a chat approves anything.
@@ -163,6 +164,7 @@
 
 ### Changed
 
+- The service identity of arbora no longer needs `finance:read` and `finance:propose-order`. You can take both roles from it.
 - `chats.delete` answers `removed_from_view` in place of `deleted`. The engine keeps the earlier text of a chat for now, and the answer says so.
 - An operator sets an approval rule with `approvals.rules.set` and takes it back with
   `approvals.rules.remove`; a served Arbora refused both before. Arbora's own rule counts again at
@@ -303,6 +305,9 @@
 
 ### Fixed
 
+- `finance.receipts.list` shows the receipts that arbora wrote for you. Before, they were missing from the list.
+- The finance reads of a venue (`orders.*`, `markets.*`, `events.*`, the ledger, positions and performance) and `orders.change` read the answer of the connector. Before, they took its envelope for the answer and refused every call.
+- `positions.list` and `orders.paper_submit` work for a signed-in person, for the account that the venue has verified. They refused everybody before. Another account gets `SUBJECT_ACCESS_DENIED`.
 - A query can be saved without naming a version. The first version is 1; arbora sent 0, which was always refused.
 - A server whose address or tools you just approved is asked at once. Before, a failure from before the approval held the next question back for a minute, and its tools were unknown.
 - A run that waits for your word says so in its answer too, with the page to decide on. Before, a client that showed only the answer showed nothing.
@@ -455,6 +460,8 @@
 
 ### Known limits
 
+- **A signed-in person can load no ontology in this version, and an administrator can not either.** `ontology.portable.import` and `deploy.ontology.import` work only for arbora itself and for the one person of an installation without sign-in. Connector packs are not affected.
+- `orders.paper_submit` sends an order only to a connector whose order tool declares the mode `paper` in its capabilities. Without that it answers `CAPABILITY_UNAVAILABLE` and sends nothing. The present connector SDK has no field for this declaration.
 - Arbora can not ingest a single file or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
 - To hand arbora a text, store it as a `Document` with `eg.graph.CreateNodeIfAbsent`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
 - Some reads need the right to write: the runs and the list of schedules (`jobs:write`), the skill measures (`telemetry:write`) and dashboards (`dashboard:write`). A person with the basic role cannot make them; an editor can. The refusal names the right.

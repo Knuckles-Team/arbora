@@ -73,6 +73,7 @@ Missing deployment producers or target runtimes leave their scenarios unexecuted
 ## Additional owner requirements
 
 - `ARBORA-DEPLOY-R009.2`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
+- `ARBORA-DEPLOY-R009.3.1`: `tests/test_real_boot_ontology_load.py::test_an_approved_load_is_carried_out_once_for_the_administrator` (L4, planned).
 - `ARBORA-DEPLOY-R009.3`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-DEPLOY-R013.7`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-DEPLOY-R010.4`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
@@ -235,6 +236,7 @@ Each entry names the test that proves the row Outcome.
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
+| `ARBORA-DEPLOY-R009.3.1` | content that the engine refuses is not loaded | no approver: the request waits | ARBORA-DEPLOY-R009.3.1 (one approval carries one load) | an open request is not repeated by itself | ARBORA-DEPLOY-R009.3.1 (a second try with the same approval loads nothing) | the approval ends with its rule | ARBORA-DEPLOY-R009.3.1 (no person gets the administration right of the engine) | n/a: no stored format changes |
 | `ARBORA-DEPLOY-R019.8` | ARBORA-DEPLOY-R019.8 (a profile without a fixture connector refuses SANDBOX_FLEET_INCOMPLETE) | ARBORA-DEPLOY-R019.8 | n/a: one fleet per sandbox run | ARBORA-DEPLOY-R019.8 (each missing, down or non-fixture profile is named) | n/a: up is not retried within a run | ARBORA-DEPLOY-R019.8 (the readiness deadline bounds the warming census) | n/a: the sandbox runs unattended by design | n/a: the sandbox store is rebuilt each run |
 | `ARBORA-DEPLOY-R016.1` | ARBORA-DEPLOY-R016.1 (a limit outside its range is refused ENGINE_CONFIG_INVALID) | n/a: the limits have defaults | n/a: one engine for each store | ARBORA-DEPLOY-R016.1 (an engine that needs longer is ended, and the next start reads again) | n/a: a restart keeps the limits | ARBORA-DEPLOY-R016.1 | n/a: no caller sets the limits | ARBORA-DEPLOY-R016.1 (a release that migrates a large store has the same time) |
 | `ARBORA-DEPLOY-R019.11` | n/a: the policy is rendered from the shipped default | ARBORA-DEPLOY-R019.8 | n/a: one policy write before start | n/a: the policy is written whole or not at all | n/a: up is not retried within a run | n/a: the policy write precedes any child | ARBORA-DEPLOY-R019.11 (the declared set is the only widening) | n/a: the policy file is rendered per run |
