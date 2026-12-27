@@ -22,6 +22,7 @@ from tests.test_real_boot import (
     FIXTURES,
     _boot_message,
     _booted_stack,
+    _post_op,
     pytestmark,
 )
 from tests.test_real_boot_second_try import _agents_published
@@ -83,8 +84,21 @@ def test_nothing_of_a_system_that_holds_secrets_is_shown(
     booted: dict[str, Any],
 ) -> None:
     events, task = _run(booted, "safe", drawer="upper left drawer")
-    assert "This system holds secrets" in events and '"safe' in events.replace("\\", "")
-    for place in (events, task, booted["logs"]()):
+    assert '"toolName":"run_code"' in events
+    record = _record_of(booted, json.loads(task))
+    for place in (events, task, json.dumps(record), booted["logs"]()):
         assert SAFE not in place
-    called = [line for line in events.splitlines() if ":tool-call:" in line]
-    assert len(called) == 1 and "upper left drawer" not in called[0]
+    # The task shows the message of the person, who named the drawer themselves.
+    assert "upper left drawer" not in events + json.dumps(record)
+    assert len(record) == 1, record
+    shown = {name: record[0][name] for name in ("op", "server", "tool", "outcome")}
+    wanted = {"op": "fleet.call", "server": CONNECTOR, "tool": "safe", "outcome": "ok"}
+    assert shown == wanted, record
+
+
+def _record_of(stack: dict[str, Any], task: dict[str, Any]) -> list[dict[str, Any]]:
+    """The kept calls of the run that works on ``task``."""
+    shown = task["result"]["value"]
+    run = shown["metadata"]["arbora"]["runId"]
+    params = {"task_id": shown["id"], "run_id": run}
+    return list(_post_op(stack, "runs.calls", params)["result"]["calls"])
