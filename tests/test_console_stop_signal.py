@@ -63,6 +63,33 @@ time.sleep(60)
 """
 
 
+_IN_A_DESTRUCTOR = """
+import atexit, os, signal, sys, time
+from arbora import console
+atexit.register(lambda: print("exit hooks ran", flush=True))
+console._hear_the_stop_signal()
+class Cleaned:
+    def __del__(self):
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(0.01)
+Cleaned()
+print("starting", flush=True)
+time.sleep(60)
+"""
+
+
+def test_a_stop_that_comes_while_an_object_is_cleaned_up_is_not_lost() -> None:
+    """Python drops an exception of a destructor, so the first signal ends nothing."""
+    ended = subprocess.run(
+        [sys.executable, "-c", _IN_A_DESTRUCTOR],
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=STOP_LIMIT_S,
+    )
+    assert ended.stdout == "starting\nexit hooks ran\n"
+    assert ended.returncode == STOPPED
+
+
 def test_a_stop_during_the_start_runs_the_exit_hooks() -> None:
     process = subprocess.Popen(
         [sys.executable, "-c", _HOOKS], stdout=subprocess.PIPE, text=True
