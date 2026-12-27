@@ -281,6 +281,8 @@
 
 ### Fixed
 
+- To promote a skill to a tier and to ship a harness edit need the person at the approval page, also when an agent works under their login.
+- The refusal of a call without an approval rule says what helps, instead of naming an operation that refuses everybody.
 - `ingest.sources.list` names under `unavailable` each connector that Arbora has not read yet since its start. Before, the list was simply empty.
 - A free question without a planner model is refused with the name of the setting that is missing.
 - An approval rule that an operator stored holds every write that it names, also one that a person asks for themselves and one without a plan.

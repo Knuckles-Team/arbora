@@ -287,10 +287,8 @@ direct request counts, not one over MCP or inside another operation.
 
 The same holds for policies and their review, for accepting a proposal of the evolution, of
 the development or of the curation, and for applying a drift repair, also when somebody
-calls the engine method (`eg.*`) for it. Two acts are not guarded this way: an agent that
-works under a person's login and holds the scope can promote a skill tier
-(`skills:review`) and ship a harness edit (`harness:edit`). Give these scopes only to
-people whose agents may do that.
+calls the engine method (`eg.*`) for it. It holds for the promotion of a skill tier
+(`skills:review`) and for moving a harness edit on (`harness:edit`) too.
 
 Name only a client that signs in people through a browser. A client in that list approves
 for every person whose token it holds, so an automation client never belongs there. An

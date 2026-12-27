@@ -85,6 +85,7 @@ PERSONAL_OPERATIONS = frozenset(
         "policy.update",
         "project.mode.set",
         "secrets.sync",
+        "skills.tier.promote",
         "write_back.proposal.approve",
     }
 )
@@ -113,6 +114,8 @@ FREE_INNER_ACTIONS: Mapping[str, frozenset[str]] = MappingProxyType(
             " learn.record_ablation learn.record_canary learn.record_model_compile"
             " learn.fit_catalog_encoder learn.record_session_note"
         ),
+        # A transition ships the edit; the harness then works by it.
+        "eg.coordination.HarnessEdit": _free("create get"),
         "eg.ingestion.ClassificationClaim": _free("propose"),
         "eg.ingestion.Glossary": _free("put_scheme put_term bind propose_description"),
         "eg.ingestion.SourceConnectionControl": _free(""),
@@ -178,9 +181,19 @@ def inner_action(params: Any) -> str:
 
 def _is_personal_operation(op_id: str, params: Any) -> bool:
     if op_id not in FREE_VALUES:
-        return op_id in PERSONAL_OPERATIONS
+        return any((op_id in PERSONAL_OPERATIONS, _reviews_a_tier(params)))
     name, values = FREE_VALUES[op_id]
     return _part(params, name) not in tuple(values)
+
+
+def _reviews_a_tier(params: Any) -> bool:
+    """Whether a question to the engine carries the review of a skill's new tier.
+
+    Such a question is the promotion itself, whichever operation passes it on.
+    """
+    given = _part(_part(params, "request"), "params")
+    items = given if isinstance(given, list | tuple) else ()
+    return any(_part(item, "name") == "tier_review" for item in items)
 
 
 def is_personal(op_id: str, params: Any) -> bool:

@@ -12,6 +12,7 @@ from typing import Annotated, Any, TypeAliasType, Union, get_args, get_origin
 
 import medulla.generated.models as contract
 import pytest
+from medulla.decision_client import param
 from pydantic import BaseModel
 from test_inner_calls import CREATE, RULE, _Host, service_session
 from test_invoke_contract import caller as made_caller
@@ -265,7 +266,6 @@ NOT_ATTENDED = {
     "roles.instances.update": "only narrows a binding",
     "semantic.bindings.bind": NAME_ONLY,
     "semantic.bindings.unbind": NAME_ONLY,
-    "skills.tier.promote": JUDGEMENT,
 }
 
 
@@ -342,6 +342,7 @@ PERSONAL_INSIDE = {
     "eg.coordination.DecisionLog": "approve_rule harness_adoption learn.move_pointer"
     " learn.record_policy_review policy_activation promote_rule review revoke_rule"
     " writeback.approve",
+    "eg.coordination.HarnessEdit": "transition",
     "eg.ingestion.ClassificationClaim": "promote reject",
     "eg.ingestion.Glossary": "review_description transition",
     "eg.ingestion.SourceConnectionControl": "delete put",
@@ -361,7 +362,6 @@ NOTHING_PERSONAL_INSIDE = {
     "eg.coordination.FailureIngest": "get ingest mark_addressed",
     "eg.coordination.FeatureLedger": "close get open plan",
     "eg.coordination.FrictionReport": "get group report transition",
-    "eg.coordination.HarnessEdit": "create get transition",
     "eg.coordination.KnowledgeCuration": "inputs metrics propose status",
     "eg.coordination.KnowledgeFlag": "get list raise resolve",
     "eg.coordination.Loops": "beacon claim file_gap get mine offer ratchet record_sample release"
@@ -456,6 +456,8 @@ OVERRIDE = {
         "value": {"field": "enabled", "enabled": True},
     },
 }
+#: The promotion of a skill to a tier, as each operation passes it to the engine.
+TIER_REVIEW = {"params": [param("tier_review", "text", "{}")]}
 #: What an operation of arbora does, as the engine method it sends to.
 SIDE_DOORS = [
     ("eg.cluster.FleetCatalog", {"op": OVERRIDE}),
@@ -480,6 +482,13 @@ SIDE_DOORS = [
         {"provider": "files", "label": "Files", "credential_ref": "env://FILES_KEY"},
     ),
     ("eg.ingestion.ProposalDecide", {"request": {"decision": "approve"}}),
+    (
+        "eg.coordination.HarnessEdit",
+        {"op": {"op": "transition", "edit_id": "edit:1", "event": "ship"}},
+    ),
+    ("skills.tier.promote", {"request": TIER_REVIEW}),
+    ("skills.canary.decide", {"request": TIER_REVIEW}),
+    ("eg.query.Decide", {"request": TIER_REVIEW}),
 ]
 
 
