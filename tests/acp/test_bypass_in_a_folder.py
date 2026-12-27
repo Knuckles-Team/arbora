@@ -12,6 +12,11 @@ from meristem.host_ports import ClientCapabilityRefused
 from arbora.access.bypass_judgement import Act, bypass_covers
 from arbora.acp.bypass_here import FolderBypass, bypass_for
 from arbora.acp.client_transport import ClientTransport
+from arbora.acp.dangers import (
+    command_dangers,
+    path_dangers,
+    without_secret_files,
+)
 from arbora.acp.effect_book import EffectBook, reads_secrets
 from arbora.acp.folder_run import FolderRun
 from arbora.fleet import whose_system
@@ -262,3 +267,29 @@ async def test_the_session_keeps_that_it_read_secrets_until_its_end(strange):
     plain = {**session.kept[0], "dangers": []}
     refused = {**session.kept[0], "result": "refused"}
     assert not any(reads_secrets(json.dumps(one)) for one in (plain, refused))
+
+
+@CALLS
+@pytest.mark.parametrize(
+    "name",
+    """.env .env.local .env.production.local .env-old .ENV .envrc .git-credentials
+    .docker/config.json .config/gh/hosts.yml terraform.tfvars prod.auto.tfvars.json
+    terraform.tfstate terraform.tfstate.backup service-account.json
+    my_service_account-prod.json secrets.enc.yaml ID_RSA Server.PEM .netrc
+    .aws/credentials""".split(),
+)
+def test_a_file_that_holds_secrets_by_its_name_is_known(name: str):
+    for path in (name, f"conf/{name}"):
+        assert path_dangers(path, reads=True) == ("reads a file with secrets",)
+        assert "names a file with secrets" in command_dangers(f"cat '{path}'", "/r")
+        assert without_secret_files(f"{path}:1: x\na.py:1: y\n") == "a.py:1: y\n"
+
+
+@CALLS
+@pytest.mark.parametrize(
+    "name",
+    "environment.py src/env.ts docker/config.json hosts.yml tfstate.md account.json"
+    " secretary.txt .envoy".split(),
+)
+def test_an_ordinary_file_is_not_taken_for_one_with_secrets(name: str):
+    assert path_dangers(name, reads=True) == ()

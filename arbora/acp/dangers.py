@@ -37,9 +37,14 @@ _READS_IT, _NAMES_IT = "reads a file with secrets", "names a file with secrets"
 READS_SECRETS = frozenset({_READS_IT, _NAMES_IT})
 _COMMAND = re.compile(r"(?:^|[;&|(\n`]|\$\()\s*(?:\w+=\S*\s+)*(?:\S*/)?")
 _SECRETS = re.compile(
-    r"(?:^|[/\s'\"=])(?:\.env(?:\.\w+)?|\.netrc|\.pgpass|\.npmrc|\.pypirc|id_[a-z0-9]+"
-    r"|credentials(?:\.\w+)?|secrets?\.\w+|\S+\.(?:pem|key|p12|pfx|kdbx)|\.(?:ssh|aws|gnupg|kube)/\S*)"
-    r"(?=$|[\s'\";|&)])"
+    # An environment file with any ending: ``.env.production.local``, ``.env-old``, ``.env*``.
+    r"(?:^|[/\s'\"=])(?:\.env(?:[^\s\w'\";|&)/][^\s'\";|&)/]*)?|\.envrc|\.netrc|\.pgpass"
+    r"|\.npmrc|\.pypirc|\.git-credentials|id_[a-z0-9]+"
+    r"|credentials(?:\.\w+)?|secrets?(?:\.\w+)+|\S+\.(?:pem|key|p12|pfx|kdbx)"
+    r"|\S*\.(?:tfvars|tfstate)(?:\.\w+)*|[^\s/]*service[-_]?account[^\s/]*\.json"
+    r"|\.docker/config\.json|\.config/gh/hosts\.ya?ml|\.(?:ssh|aws|gnupg|kube)/\S*)"
+    r"(?=$|[\s'\";|&)])",
+    re.IGNORECASE,
 )
 _OUTSIDE = re.compile(r"(?:^|[\s'\"=])(~[/\s]|~$|\.\.(?:/|\s|$)|/[^\s'\";|&)]*)")
 #: The folders whose files a program or an agent reads and follows by itself.
