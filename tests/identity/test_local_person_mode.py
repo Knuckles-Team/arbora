@@ -80,6 +80,12 @@ class _Local:
         found = PLAN.search(json.dumps(first))
         return self.ask(op, params, found[0], page=page) if found else first
 
+    def clicks(self, plan: str) -> dict[str, Any]:
+        """The click on the page that confirms a held plan and carries it out."""
+        path = f"/api/v1/console/confirmations/{plan}/confirm"
+        key = {"idempotency-key": uuid.uuid4().hex}
+        return dict(self.page.post(path, json={}, headers=key).json())
+
     def audited(self) -> list[str]:
         """The engine's own audit entries of the calls of the writing tool."""
 
@@ -143,6 +149,13 @@ def local(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Local]:
         yield host
 
 
+def _row(host: _Local) -> dict[str, Any]:
+    """The server in the list; other servers of it wait for a confirmation too."""
+    listed = host.ask("fleet.servers", {})
+    [row] = [r for r in listed["result"]["value"]["servers"] if r["name"] == SERVER]
+    return dict(row)
+
+
 def _admit(host: _Local, server: str) -> None:
     asked = {
         "name": SERVER,
@@ -157,9 +170,14 @@ def _admit(host: _Local, server: str) -> None:
 
     _wait(registered, timeout=300, what="the server registry")
     assert answers[-1]["ok"] is True, f"{answers[-1]}\n{host.logs()}"
-    listed = json.dumps(host.ask("fleet.servers", {}))
-    digest = re.search(r'"definitions_digest": "([^"]+)"', listed)
-    assert digest is not None, listed
+    # The server is inside the network, so the person approves its address first.
+    approve = _row(host)["approve_endpoint"]
+    held = host.ask(approve["op"], approve["params"])
+    approved = host.clicks(held["error"]["details"]["plan_ref"])
+    assert approved["ok"] is True, f"{approved}\n{host.logs()}"
+    row = json.dumps(_row(host))
+    digest = re.search(r'"definitions_digest": "([^"]+)"', row)
+    assert digest is not None, row
     effects = {"read_note": "read", "write_note": "write"}
     admitted = host.confirmed(
         "fleet.server.admit",

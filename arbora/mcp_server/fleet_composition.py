@@ -93,10 +93,11 @@ def _refusals() -> Iterator[Any]:
 
 
 def _way_out(refusal: Any) -> dict[str, str]:
-    """What an operator does about an address that arbora may not reach."""
+    """Why the registry refused; for an address that arbora may not reach, what helps."""
     from arbora.fleet.reachable_address import ADDRESS_NOT_ALLOWED, ALLOW_HOST
 
-    return {"reason": ALLOW_HOST} if refusal.code == ADDRESS_NOT_ALLOWED else {}
+    not_reachable = refusal.code == ADDRESS_NOT_ALLOWED
+    return {"reason": ALLOW_HOST if not_reachable else refusal.code}
 
 
 def _unavailable() -> Exception:
