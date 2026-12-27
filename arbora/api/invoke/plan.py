@@ -50,13 +50,12 @@ from arbora.api.invoke.inner_calls import (
     shown_calls,
 )
 from arbora.api.invoke.open_calls import Earlier, OpenCalls
-from arbora.api.invoke.personal_acts import FREE_INNER_ACTIONS, PERSONAL_OPERATIONS
+from arbora.api.invoke.personal_acts import is_own_act
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.call_texts import beside_the_loop
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import bound_release, same_tool
-from arbora.core.rights_words import is_rights_operation
 from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
 from arbora.security.anonymous import how_to_decide, page_port
 from arbora.security.operation_result import OpError
@@ -1266,9 +1265,9 @@ def _is_own_act(grant: Mapping[str, Any]) -> bool:
     said = (
         grant.get("only_a_person") != "",
         needs_a_person(str(grant.get("inner") or "")),
-        is_rights_operation(str(grant.get("op_id") or "")),
-        # It approves something or changes what arbora trusts, or can hold such an act.
-        grant.get("op_id") in PERSONAL_OPERATIONS | FREE_INNER_ACTIONS.keys(),
+        is_own_act(str(grant.get("op_id") or "")),
+        # What administers arbora is a person's own act, whatever its name is.
+        grant.get("effect") == "admin",
     )
     return any(said)
 

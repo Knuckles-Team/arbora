@@ -31,10 +31,10 @@ from arbora.api.invoke.personal_acts import (
     inner_action,
     is_personal,
 )
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan import _only_a_person, approval_id_for
 from arbora.api.invoke.steps import AnonymousCaller
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry import Confirm, Effect, Registry
+from arbora.api.registry import Confirm, Effect, PrincipalRule, Registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import AGENT_RUN, RunOriginRegistry, asked_over
 from arbora.security.actor_context import ActorContext, ActorType, SessionUse
@@ -284,6 +284,54 @@ def test_no_operation_that_changes_trust_is_forgotten() -> None:
         and (CHANGES_TRUST.search(op.id) or TRUST_SCOPES & op.scopes)
     }
     assert found - known == set(NOT_ATTENDED)
+
+
+TAKES_AWAY = "ends or removes something and gives nobody a right"
+#: What the bypass covers although its name, scope or rule sounds like a person's own act.
+COVERED = {
+    **NOT_ATTENDED,
+    "a2a.peer.delete": TAKES_AWAY,
+    "apps.retire_connector": TAKES_AWAY,
+    "browser.revoke_lease": TAKES_AWAY,
+    "capacity.lease.revoke": TAKES_AWAY,
+    "deploy.manifest.apply": DEPLOY,
+    "orders.paper_submit": "an order of a trial account without money",
+    "roles.instances.retire": TAKES_AWAY,
+    "schedules.delete": TAKES_AWAY,
+}
+
+
+def _sounds_personal(op: Any) -> bool:
+    """Whether an operation could be an act that a person does themselves."""
+    by_person = op.principals is PrincipalRule.HUMAN_UNDELEGATED
+    return any(
+        (
+            CHANGES_TRUST.search(op.id),
+            TRUST_SCOPES & op.scopes,
+            op.effect is Effect.ADMIN,
+            op.confirm is Confirm.CONSOLE,
+            by_person and op.confirm is not Confirm.NONE,
+        )
+    )
+
+
+def _id(op: Any) -> str:
+    return op.id
+
+
+def _by_bypass(op: Any) -> bool:
+    """Whether the bypass answers for a change with this operation."""
+    grant = {"pays": "", "only_a_person": "", "op_id": op.id, "effect": op.effect.value}
+    return op.effect is not Effect.READ and not _only_a_person(grant)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.29.3")
+def test_the_bypass_covers_no_act_that_a_person_does_themselves() -> None:
+    """A new operation of this kind is red here until somebody classes it."""
+    covered = [op for op in get_registry() if _by_bypass(op)]
+    assert not {op.id for op in covered} & PERSONAL_OPERATIONS
+    assert not [op.id for op in covered if op.effect is Effect.ADMIN]
+    assert not set(map(_id, filter(_sounds_personal, covered))) - set(COVERED)
 
 
 @cache

@@ -65,6 +65,9 @@ def test_a_tool_about_rights_stays_with_the_person(
         "fleet.server.release_hold",
         "fleet.server.admit",
         "skills.tier.promote",
+        "entity.approve_link",
+        "agents.autonomy.lift",
+        "catalog.trust_flag.set",
     ],
 )
 @pytest.mark.parametrize("asked_by_run", ["", "run-1"])
