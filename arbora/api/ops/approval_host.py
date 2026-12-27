@@ -321,6 +321,7 @@ class Approvals:
         )
         if not gate.asks:
             return None
+        gate = gate.for_question(recorded)
         content = _unchanged(approval_grant(plan_ref, binding, gate), recorded)
         return Request(
             str(recorded["proposer"]),

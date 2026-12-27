@@ -103,8 +103,11 @@ def _open(host: Host, path: str) -> list[dict[str, Any]]:
 
 def _decided(host: Host, path: str, decision: str = "approved") -> None:
     """The word of the person for the one question about ``path``."""
-    logs = host.held["logs"]
     found: list[Any] = []
+
+    def logs() -> str:
+        said = {"asked": _Model.asked, "heard": _Model.heard, "open": _open(host, "")}
+        return json.dumps(said, default=str) + host.held["logs"]()
 
     def asked() -> bool:
         found[:] = _open(host, path)
@@ -130,6 +133,11 @@ def _state(person: _Person, run: dict[str, Any], wanted: str) -> dict[str, Any]:
         logs=lambda: json.dumps(person.state(run["task_id"])),
     )
     return person.state(run["task_id"])
+
+
+def _calls(person: _Person, run: dict[str, Any]) -> str:
+    """What became of the calls of the run, as its person reads it."""
+    return json.dumps(person._door.answer("runs.calls", {**run, "limit": 100}))
 
 
 def _rpc(person: _Person, method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -191,7 +199,9 @@ def test_a_program_sends_its_call_once_after_the_yes(
         between(host)
         # Nobody holds a run that was put aside or whose arbora died any more.
         time.sleep(2 * HOLD_S)
-        assert host.done() == f"runs:{path}-1."
+        assert host.done() == f"runs:{path}-1.", (
+            _calls(person, run) + host.held["logs"]()
+        )
         _decided(host, f"{path}-2")
         _state(person, run, "done")
         assert host.done() == f"runs:{path}-1,{path}-2.", host.held["logs"]()

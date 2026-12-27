@@ -82,6 +82,16 @@ class GateResolution:
         """Whether an approval item is filed under this gate."""
         return self.source in ASKING_SOURCES
 
+    def for_question(self, asked: Mapping[str, Any]) -> GateResolution:
+        """This gate with the time of the question ``asked``, which ends with its run.
+
+        That can be less than the rule gives, and never more (ARBORA-PTE-R005.1).
+        """
+        ends = asked.get("gate_expires_in_ms")
+        if not isinstance(ends, int):
+            return self
+        return replace(self, expires_in_ms=min(ends, self.expires_in_ms))
+
     def as_grant(self) -> dict[str, Any]:
         return {
             "gate_class": self.gate_class,

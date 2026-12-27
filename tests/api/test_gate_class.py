@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any
+
+import pytest
 
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.api.invoke.gate_class import (
     DECIDE_SCOPE,
     DEFAULT_APPROVER_ROLES,
+    DEFAULT_EXPIRY_MS,
     GATE_CLASSES,
     NO_APPROVAL,
     STRICT_DEFAULT,
     STRICTEST_CLASS,
+    GateResolution,
     no_engine_answer,
     resolve_gate,
 )
@@ -179,3 +184,20 @@ def test_engine_gate_reader_maps_the_decision_answer_and_unresolved_is_strict() 
     assert [row["kind"] for row in client.control_leases.issued] == ["arbora.plan"]
     assert client.control_leases.issued[0]["grant"]["gate_source"] == "none"
     assert asyncio.run(store.approval_wait(plan_ref, "tenant-a", "agent:one")) is None
+
+
+@pytest.mark.spec("ARBORA-PTE-R005.1")
+@pytest.mark.parametrize(
+    ("asked", "ends"),
+    [
+        ({"gate_expires_in_ms": 60_000}, 60_000),
+        # Never more than the rule gives, and the rule itself without a question's time.
+        ({"gate_expires_in_ms": 10 * DEFAULT_EXPIRY_MS}, DEFAULT_EXPIRY_MS),
+        ({}, DEFAULT_EXPIRY_MS),
+    ],
+)
+def test_a_question_has_no_more_time_than_its_run_and_its_rule(
+    asked: dict[str, int], ends: int
+) -> None:
+    gate = GateResolution("production_qa", ("operator",), DEFAULT_EXPIRY_MS, "engine")
+    assert gate.for_question(asked) == replace(gate, expires_in_ms=ends)

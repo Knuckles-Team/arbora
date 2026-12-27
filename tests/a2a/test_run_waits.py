@@ -15,9 +15,10 @@ import pytest
 
 from arbora.a2a import run_take_up
 from arbora.a2a.run_notes import RunNotes
-from arbora.a2a.run_waits import WaitingPlaces, call_digest, let_go_when_cut
+from arbora.a2a.run_waits import RunWaits, WaitingPlaces, call_digest, let_go_when_cut
 from arbora.a2a.run_worker import RunWorkerRefused
 from arbora.api.invoke.asked_questions import QuestionState
+from arbora.core.run_bounds import ProgramLimits
 from arbora.security.session import use_session
 from arbora.work_items import (
     PAUSE_END_KEY,
@@ -293,3 +294,26 @@ def test_a_call_is_known_again_by_what_it_says() -> None:
     assert call_digest("act", call) == call_digest("act", {**call, "intent": ""})
     assert call_digest("act", call) != call_digest("act", {**call, "params": {}})
     assert call_digest("act", call) != call_digest("write", call)
+
+
+async def test_a_waiting_run_names_its_page_also_in_plain_text() -> None:
+    """A client that shows only text would otherwise show an answer without words."""
+    sent: list[Any] = []
+
+    async def publish(draft: dict[str, Any], _notes: Any) -> None:
+        sent.append(draft)
+
+    waits = RunWaits(
+        publish,
+        task_id="task-1",
+        context_id="c-1",
+        limits=ProgramLimits(),
+        places=WaitingPlaces(),
+    )
+    await waits.begun("action_approval:1", "run_code", {})
+    said, shown = sent[0]["message"]["parts"]
+    page = "/console/approve/action_approval:1"
+    assert page in said["text"]
+    assert shown["data"]["approvals"] == [
+        {"approvalId": "action_approval:1", "page": page}
+    ]

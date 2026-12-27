@@ -958,7 +958,8 @@ class EgPlanStore:
         """Why the gate of now does not let the plan run, or ``None``."""
         refusal = _gate_refusal(grant, binding, gate)
         if refusal is None and gate is not None and gate.asks:
-            return await self._approval_refusal(plan_ref, binding, gate, person)
+            asked = gate.for_question(grant)
+            return await self._approval_refusal(plan_ref, binding, asked, person)
         return refusal
 
     async def _approval_refusal(
@@ -1066,6 +1067,7 @@ class EgPlanStore:
             )
         used_at_ms = _used_at(plan)
         binding = binding.as_issued(plan["grant"])
+        gate = gate.for_question(plan["grant"])
         return await self._authority.verify(
             await self._item(plan_ref, binding),
             tenant=binding.tenant,

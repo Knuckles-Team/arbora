@@ -56,6 +56,12 @@ class RunPutAside(RuntimeError):
         self.usage: Any = None
 
 
+def _to_read(approvals: Iterable[Mapping[str, str]]) -> str:
+    """The same for a client that shows only text."""
+    pages = " ".join(one["page"] for one in approvals)
+    return f"Waits for your decision. Decide here, and the work goes on: {pages}"
+
+
 def pages_of(approval_ids: Iterable[str]) -> list[dict[str, str]]:
     """Each question with the page of arbora where its person decides."""
     return [
@@ -195,10 +201,8 @@ class RunWaits:
 
     def _message(self, approval_ids: Iterable[str]) -> dict[str, Any]:
         """What a client shows; only the person decides, on the page of arbora."""
-        waits = {
-            "type": "waits-for-person",
-            "approvals": pages_of(approval_ids),
-        }
+        pages = pages_of(approval_ids)
+        waits = {"type": "waits-for-person", "approvals": pages}
         task_id = self._names["task_id"]
         return {
             "kind": "message",
@@ -206,7 +210,10 @@ class RunWaits:
             "messageId": f"{task_id}:waits:{call_digest('', waits)[:16]}",
             "taskId": task_id,
             "contextId": self._names["context_id"],
-            "parts": [{"kind": "data", "data": waits}],
+            "parts": [
+                {"kind": "text", "text": _to_read(pages)},
+                {"kind": "data", "data": waits},
+            ],
         }
 
 
