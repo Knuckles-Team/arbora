@@ -670,6 +670,15 @@ async def test_a_person_without_the_fleet_rights_is_told_which(wired: Any) -> No
     assert refused.value.details == {"missing_scopes": ["mcp:delegate"]}
 
 
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_a_connector_that_is_still_read_is_named_in_the_lists(wired: Any) -> None:
+    """The catalog does not hold it yet: an empty list alone would say it has nothing."""
+    runner = wired.build(_Fleet(), not_known=lambda: ("fixture", "importing"))
+    for listed in (service.list_sources, service.list_packs):
+        found = (await listed(_context(runner), {}, None))["value"]
+        assert found["unavailable"] == ["importing"]
+
+
 @pytest.mark.spec("ARBORA-OPS-R020.6.2")
 async def test_a_silent_connector_is_named_and_the_rest_is_shown(wired: Any) -> None:
     class Partly(_Fleet):

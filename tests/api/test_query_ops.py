@@ -126,7 +126,8 @@ def test_an_engine_without_a_planner_names_the_missing_setting() -> None:
             )
         )
     assert refused.value.code == "UNAVAILABLE"
-    assert "MEDULLA_NL_ENDPOINT is not set" in refused.value.details["reason"]
+    assert refused.value.details["reason"] == "nl_planner_unconfigured"
+    assert "Set MEDULLA_NL_ENDPOINT" in refused.value.details["next_step"]
 
 
 def test_nl_dispatch_refuses_graph_retargeting_before_send() -> None:

@@ -349,7 +349,8 @@ async def test_the_fleet_is_callable_within_seconds_of_every_start(
     print(f"PHASE slow: {len(fleet.slow)} callable after {_started_s(stack):.1f} s")
     assert not late, late
     assert all((await _all_answer(stack, fleet.dead, 1.0)).values())
-    assert not _call(stack, fleet.unproven)  # the missing proof is only a mark
+    # Without a proof "this only reads" is a claim, so the served tool asks (R101.27).
+    assert "CONFIRMATION_REQUIRED" in _call(stack, fleet.unproven)
     await _report_proofs(stack, fleet, 120.0)
     await _report_imports(stack, fleet)
 

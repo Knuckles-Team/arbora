@@ -25,6 +25,7 @@ __all__ = [
     "awaits_approval",
     "bind_work",
     "is_stopped",
+    "not_known",
     "note_answer",
     "note_stopped",
     "note_through",
@@ -164,6 +165,23 @@ def reading(connector: str) -> Stopped:
     if _is_silent(view, connector):
         return Stopped(Reading.SILENT)
     return view.stopped.get(connector, Stopped(Reading.BEING_READ))
+
+
+def not_known() -> tuple[str, ...]:
+    """The enabled connectors whose pack arbora does not have: being read, stopped, silent."""
+    view = _view()
+    if view is None or not view.loaded:
+        return ()
+    names = (item.name for item in view.snapshot() if _is_enabled_connector(item))
+    return tuple(name for name in names if _lacks_pack(view, name))
+
+
+def _is_enabled_connector(item: Any) -> bool:
+    return item.wanted and item.kind == "connector"
+
+
+def _lacks_pack(view: ConfiguredView, name: str) -> bool:
+    return view.works_on(name) or name in view.stopped or _is_silent(view, name)
 
 
 def refuse_silent(connector: str) -> None:

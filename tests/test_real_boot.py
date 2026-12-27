@@ -1467,8 +1467,23 @@ def _do_booted_stack(
             serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs
         )
 
-        require_this_arbora(gos_log_path.read_text(errors="replace"))
         starts = [base_url]
+
+        def require_these_starts() -> None:
+            """A test that measures the start asks before arbora says anything."""
+
+            def log() -> str:
+                return gos_log_path.read_text(errors="replace")
+
+            _wait(
+                lambda: log().count("arbora runs from") >= len(starts),
+                timeout=BOOT_TIMEOUT_S,
+                what="the first line of arbora",
+                logs=gos_logs,
+            )
+            require_this_arbora(log(), len(starts))
+
+        require_these_starts()
 
         def restart_engine() -> None:
             """Reopen this fixture's same durable store, without re-enrollment."""
@@ -1513,8 +1528,7 @@ def _do_booted_stack(
                 logs=gos_logs,
             )
             starts.append(base_url)
-            log = gos_log_path.read_text(errors="replace")
-            require_this_arbora(log, len(starts))
+            require_these_starts()
 
         def second_arbora(**changed: str) -> str:
             """Another arbora process on the same engine, as a second replica; its address."""

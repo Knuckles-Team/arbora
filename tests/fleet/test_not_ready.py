@@ -18,6 +18,7 @@ from arbora.fleet.gateway_ops import _refuse_unread
 from arbora.fleet.not_ready import (
     MASS_WITHDRAWAL_CODE,
     Reading,
+    not_known,
     note_answer,
     note_stopped,
     note_through,
@@ -149,3 +150,19 @@ def test_a_pack_whose_last_check_failed_asks_no_person(tmp_path: Any) -> None:
     calls.require_pack(OWN, Effect.WRITE)
     settle_effects(OWN, PROOF, "digest")
     calls.require_pack(OWN, Effect.DESTRUCTIVE)
+
+
+def test_the_connectors_without_a_pack_are_named_for_a_list(
+    view: ConfiguredView,
+) -> None:
+    """ARBORA-OPS-R020.6.16: a list says which connectors it knows nothing about."""
+    view.works_on = lambda _name: False
+    assert not_known() == ()
+    view.works_on = lambda name: name == "one"
+    assert not_known() == ("one",)
+    view.works_on = lambda _name: False
+    note_stopped("one", _refusal())
+    assert not_known() == ("one",)
+    note_through("one")
+    note_answer("one", {"error": "timeout after 5s"})
+    assert not_known() == ("one",)

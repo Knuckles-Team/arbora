@@ -1558,6 +1558,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must give a worse second attempt and a better one.
   - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_better_first_attempt_is_returned -q`.
 - [ ] T9198 [US1] ARBORA-OPS-R930.6 Filter the reasoning.
+- [x] T9199 ARBORA-OPS-R855.7 A free question without a planner model is refused by name.
   - Files: new: `tests/integration/test_reasoning_choice_served.py`.
   - Outcome: The test must send a marked reasoning text and search every store and log, with the switch off, on and ended.
   - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_no_store_holds_the_text_of_the_reasoning -q`.

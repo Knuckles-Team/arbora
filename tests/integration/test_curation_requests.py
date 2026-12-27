@@ -79,15 +79,14 @@ async def _loop_state(stack: dict[str, Any], loop_id: str) -> str:
 def test_the_engine_accepts_each_request_of_a_tick(stack: dict[str, Any]) -> None:  # noqa: F811
     """The claim, the inputs and the release are taken; no agent runs and no lease stays."""
     deadline = time.monotonic() + TICK_DEADLINE_S
-    while "curation tick failed for a tenant" not in stack["logs"]():
+    # The engine took the claim and the inputs. The run itself needs a confirmation that
+    # no schedule can give, so arbora refused it before it started. A tick while arbora
+    # still publishes its schemas gets no verdict; the next one does.
+    refused = "CONFIRMATION_REQUIRED autonomy_require_confirmation"
+    while f"curation tick failed for a tenant: {refused}" not in stack["logs"]():
         assert time.monotonic() < deadline, stack["logs"]()
         time.sleep(1.0)
-    logs = stack["logs"]()
-    # The engine took the claim and the inputs. The run itself needs a confirmation that
-    # no schedule can give, so arbora refused it before it started.
-    assert "curation claim failed" not in logs
-    refused = "CONFIRMATION_REQUIRED autonomy_require_confirmation"
-    assert f"curation tick failed for a tenant: {refused}" in logs, logs
+    assert "curation claim failed" not in stack["logs"]()
 
     tasks = _a2a(stack, "tasks/list", {}, stack["token"]).json()["result"]
     assert not tasks.get("tasks"), tasks

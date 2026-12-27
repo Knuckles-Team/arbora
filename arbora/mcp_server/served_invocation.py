@@ -146,6 +146,7 @@ def _with_ingest_runner(
         administrators_only,
         for_each_person,
     )
+    from arbora.fleet.not_ready import not_known
     from arbora.ingest.connector_sources import ConnectorIngestRunner
     from arbora.mcp_server.served_engine import SessionRoutedClient
     from arbora.semantic_provisioning import CONTROL_GRAPH
@@ -159,6 +160,7 @@ def _with_ingest_runner(
         readers_of=(readers := bindings.get("source_readers", administrators_only)),
         per_person=getattr(readers, "per_person", for_each_person),
         work_session=work_session,
+        not_known=not_known,
     )
     return {**bindings, "ingest_runner": runner}
 

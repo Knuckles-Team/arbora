@@ -20,6 +20,7 @@ from tests.test_real_boot import (
     pytestmark,  # noqa: F401 -- the module's heavy-boot marks
     stack,  # noqa: F401
 )
+from tests.test_real_boot_second_try import _agents_published
 
 PEER = {"endpoint": "https://peer.example.test/a2a", "credential_ref": "env://PEER"}
 
@@ -51,6 +52,7 @@ class _ToServer(httpx.AsyncBaseTransport):
 def test_a_forwarded_message_returns_the_reply_of_the_peer(
     stack: dict[str, Any],  # noqa: F811
 ) -> None:
+    _agents_published(stack)
     server = _ToServer(stack["base_url"])
     peer = A2APeerTransport(
         resolve_credential=lambda _reference, _by: stack["token"],

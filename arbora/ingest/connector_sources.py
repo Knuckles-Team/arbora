@@ -17,7 +17,7 @@ import inspect
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from functools import lru_cache
 from itertools import chain
@@ -493,14 +493,17 @@ class ConnectorIngestRunner:
         readers_of: ReadersOf = administrators_only,
         work_session: Callable[[], Any] | None = None,
         per_person: Callable[[str], bool] = for_each_person,
+        not_known: Callable[[], Iterable[str]] = tuple,
     ) -> None:
         """``data`` and ``control`` are views of the tenant's two graphs.
 
         They send each request for the session around it, so the runner says for each
         step whether the caller or the host asks. ``per_person`` says whether a server
         is called with the caller's credential; without it every server counts as one.
+        ``not_known`` names the connectors whose pack arbora does not have yet.
         """
         self._per_person = per_person
+        self._not_known = not_known
         self._fleet = fleet
         self._readers_of = readers_of
         self._data = data
@@ -642,8 +645,13 @@ class ConnectorIngestRunner:
         records = await self._records(tenant, declarations.of, caller)
         return IngestSourceInventory(
             sources=tuple(chain.from_iterable(records.values())),
-            unavailable=declarations.unavailable,
+            unavailable=self._not_told(declarations),
         )
+
+    def _not_told(self, declarations: _Declarations) -> tuple[str, ...]:
+        """The connectors whose sources nobody knows now; a list without them is not empty."""
+        unknown = {*declarations.unavailable, *self._not_known()}
+        return tuple(sorted(unknown - declarations.of.keys()))
 
     async def get_source_status(
         self, *, tenant: str, source_id: str, caller: Any = None
@@ -922,7 +930,7 @@ class ConnectorIngestRunner:
                 )
             )
         return IngestPackInventory(
-            packs=tuple(packs), unavailable=declarations.unavailable
+            packs=tuple(packs), unavailable=self._not_told(declarations)
         )
 
     @staticmethod
