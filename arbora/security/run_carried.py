@@ -54,29 +54,32 @@ CARRIED: frozenset[str] = frozenset(
 )
 NOT_CARRIED: frozenset[str] = frozenset(
     """
-    admin:backup admin:cluster admin:connector-pack admin:decision-eval
-    admin:decision-fit admin:decision-log admin:fleet-catalog admin:ledger
-    admin:model-policy-register admin:outbox admin:policy-capability
-    admin:policy-evaluation-write admin:policy-evolution-store admin:sqlite-file
-    admin:training-run-write agent:pack-control analytics:worker approvals:decide
-    approvals:read audit:operator blob:admin broker:ack broker:admin broker:consume
-    broker:publish capacity:admin capacity:lease capacity:read capacity:throttle
-    catalog:access-decide cdc:admin cep:admin channel:admin connector:catalog-attest
-    connector:write-back connector:write-back-read decide:commit events:write
-    federation:admin finance:admin finance:approve-live-order fleet:control fleet:events
-    governance:approve-schema-repair governance:approve-source-authority graph:admin
-    host:issue-start identity:admin identity:authenticate identity:delegate
-    identity:provision identity:read identity:self kg:admin knowledge:approve
-    kv:shared:write lane:cleanup lane:quota lane:reserve lease:read lease:write
-    ledger:admin loops:control matview:admin mcp:admin memory:events node:admin
-    observe:profile observe:read ops:admin ops:read rbac:approve-elevation
-    rbac:elevation rbac:elevation-read record:retire request:cancel resource:host
+    admin:backup admin:cluster admin:connector-pack admin:decision-catalog
+    admin:decision-eval admin:decision-fit admin:decision-head admin:decision-log
+    admin:decision-policy admin:fleet-catalog admin:ledger admin:model-policy-register
+    admin:outbox admin:policy-capability admin:policy-evaluation-write
+    admin:policy-evolution-store admin:sqlite-file admin:training-run-write
+    agent:pack-control analytics:worker approvals:decide approvals:read audit:operator
+    blob:admin broker:ack broker:admin broker:consume broker:publish capacity:admin
+    capacity:lease capacity:read capacity:read:aggregate capacity:throttle
+    catalog:access-decide catalog:usage:principals cdc:admin cep:admin channel:admin
+    connector:catalog-attest connector:write-back connector:write-back-read
+    decide:commit events:write federation:admin finance:admin finance:approve-live-order
+    fleet:control fleet:events governance:approve-schema-repair
+    governance:approve-source-authority graph:admin host:issue-start identity:admin
+    identity:authenticate identity:delegate identity:provision identity:read
+    identity:self kg:admin knowledge:approve kv:shared:write lane:cleanup lane:quota
+    lane:reserve lease:read lease:write ledger:admin loops:control matview:admin
+    mcp:admin memory:events node:admin observe:profile observe:read ops:admin ops:read
+    rbac:approve-elevation rbac:elevation rbac:elevation-read record:retire
+    repository:enrichment:submit request:cancel resource:host resource:read:aggregate
     resource:reserve retention:run runs:control scheduler:admin security:admin
     security:audit security:audit-write security:bootstrap security:check security:read
     semantic:source-admit semantic:stage-claim semantic:stage-complete service:admin
-    service:control service:read skills:review source:approve-query stream:admin
-    telemetry:derive timeseries:write txn:control udf:admin usage:write webhook:manage
-    webui:admin webui:maintainer webui:reader webui:user work:claim-capability
+    service:control service:read skills:review source:approve-query
+    source:reconcile-empty source:reconcile:override stream:admin telemetry:derive
+    timeseries:write txn:control udf:admin usage:write webhook:manage webui:admin
+    webui:maintainer webui:reader webui:user work:claim-capability
     """.split()
 )
 
