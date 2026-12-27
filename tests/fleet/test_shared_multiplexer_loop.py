@@ -123,6 +123,10 @@ def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> N
         def __init__(self) -> None:
             self.fleet = SimpleNamespace(config=RuntimeConfig())
             self.calls: list[tuple[str, int, Any]] = []
+            self.children: dict[str, Any] = {}
+
+        def load_catalog(self) -> dict[str, Any]:
+            return {"docs": {"url": "https://d.example/mcp", "readers": ["owner-a"]}}
 
         async def delegated_server_tools(self, server: str) -> list[dict[str, Any]]:
             self.calls.append(("list", threading.get_ident(), server))

@@ -10,10 +10,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
+from types import SimpleNamespace
 from typing import Any, TypedDict
 
 from fastmcp.exceptions import ToolError
 
+from arbora.api.domain.ingest.source_readers import SourceReaders
 from arbora.fleet.child_mounts import provider_tools
 from arbora.fleet.child_payload_bounds import (
     assert_bounded_delegated_value,
@@ -21,6 +23,7 @@ from arbora.fleet.child_payload_bounds import (
 )
 from arbora.fleet.multiplexer import MCPMultiplexer, require_fleet_capability
 from arbora.fleet.shared_multiplexer import run_on_served_multiplexer
+from arbora.fleet.source_access import SourceAccess, bind_source_readers
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.security.session import current_session
 
@@ -59,7 +62,20 @@ async def _native_server_tools(
 async def _child_server_tools(
     server_name: str, mux: MCPMultiplexer
 ) -> list[dict[str, Any]]:
+    """The tools of a connector, for a person who may open it (ARBORA-IDENTITY-R047)."""
+    _require_open(server_name, mux)
     return await mux.delegated_server_tools(server_name)
+
+
+def _require_open(server_name: str, mux: MCPMultiplexer) -> None:
+    """Refuse who is neither a reader nor a writer, before the server is asked."""
+    session = current_session()
+    if session is None:
+        raise ToolError("Verified caller session required")
+    person = SimpleNamespace(principal=session.actor.actor_id, session=session)
+    access = SourceAccess(bind_source_readers(SourceReaders(), mux))
+    if not access.may_open(server_name, person):
+        raise ToolError("POLICY_DENIED")
 
 
 async def _list_mcp_server_tools(

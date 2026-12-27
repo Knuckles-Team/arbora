@@ -11,11 +11,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastmcp.exceptions import ToolError
 
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import webui_mcp_delegation as mcp_delegation
 from arbora.mcp_server.host_caches import ToolTable
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.process_authority import ProcessAuthority
+from arbora.security.session import GraphSession, use_session
 
 pytestmark = pytest.mark.spec("ARBORA-HOST-R017")
 
@@ -25,6 +28,14 @@ class _FakeMux:
         self._host_mcp = object()
         self.fleet = SimpleNamespace(config=RuntimeConfig())
         self.child_probes: list[str] = []
+        self.children: dict[str, Any] = {}
+
+    def load_catalog(self) -> dict[str, Any]:
+        login = {"url": "https://media.example/mcp"}
+        return {
+            "jellyfin": {**login, "readers": ["usr:ada"]},
+            "journal": {**login, "writers": ["usr:ada"]},
+        }
 
     async def delegated_server_tools(self, server_name: str) -> list[dict[str, Any]]:
         self.child_probes.append(server_name)
@@ -74,22 +85,40 @@ def test_native_server_lists_registered_tools_without_a_child_probe(
     assert mux.child_probes == []
 
 
-def test_a_child_server_is_probed_through_the_catalog(mux: _FakeMux) -> None:
-    helpers = mcp_delegation.webui_mcp_delegation_helpers(_TOOLS)
+def _as(person: str) -> GraphSession:
+    actor = ActorContext(
+        actor_id=person,
+        actor_type=ActorType.HUMAN,
+        tenant_id="tenant-a",
+        roles=("mcp:discover",),
+        authenticated=True,
+        used_by=SessionUse.REQUEST,
+        person_id=person,
+    )
+    return GraphSession(actor=actor, tenant="tenant-a")
 
-    async def _call() -> list[dict[str, Any]]:
-        return await helpers["list_mcp_server_tools"](server_name="jellyfin")
 
-    tools = asyncio.run(_call())
-    assert tools == [{"name": "jellyfin_tool"}]
-    assert mux.child_probes == ["jellyfin"]
+@pytest.mark.parametrize("server", ["jellyfin", "journal"])
+def test_a_child_server_is_probed_through_the_catalog(
+    mux: _FakeMux, server: str
+) -> None:
+    with use_session(_as("usr:ada")):
+        assert _list(server) == [{"name": f"{server}_tool"}]
+    assert mux.child_probes == [server]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R047")
+def test_who_is_on_no_list_of_a_server_reads_no_tool_of_it(mux: _FakeMux) -> None:
+    with use_session(_as("usr:bob")), pytest.raises(ToolError, match="POLICY_DENIED"):
+        _list("jellyfin")
+    with pytest.raises(ToolError, match="session required"):
+        _list("jellyfin")
+    assert mux.child_probes == []
 
 
 def test_native_listing_refuses_when_the_host_surface_is_absent(
     mux: _FakeMux,
 ) -> None:
-    from fastmcp.exceptions import ToolError
-
     mux._host_mcp = None
     with pytest.raises(ToolError):
         _list(mcp_delegation.NATIVE_SERVER_NAME)
