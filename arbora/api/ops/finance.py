@@ -1,16 +1,15 @@
-"""Position and paper-trading operations with subject ownership (ARBORA-OPS-R017.2).
+"""Position and paper-trading operations on the caller's account (ARBORA-OPS-R017.2).
 
-Each operation runs under the service executor: ``prepare_executor`` resolves
-the ``account_id`` parameter as the subject and asks the runtime whether the
-caller owns it before any handler runs. A caller who does not own the account
-gets ``SUBJECT_ACCESS_DENIED``; a request that names an owner is refused
-``INVALID_ARGUMENT``. The handlers reach the venue only through the governed
-fleet call, so a denied check makes zero provider calls.
+A person acts for themselves: each operation runs with the caller's own rights. The
+handler asks the venue which account it has verified for this caller and compares it
+with ``account_id`` first. Any other account is refused ``SUBJECT_ACCESS_DENIED``
+before a position is read or an order is sent; a request that names an owner is
+refused ``INVALID_ARGUMENT``. The handlers reach the venue only through the governed
+fleet call.
 """
 
 from __future__ import annotations
 
-import json
 import unicodedata
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
@@ -29,18 +28,16 @@ from arbora.api.ops.nested_invoke import (
     capability_call,
     invoke_capability,
     invoke_registered,
+    tool_payload,
 )
 from arbora.api.registry import (
     AuditClass,
     Composite,
     Confirm,
     Effect,
-    Executor,
     Idempotency,
     OpSpec,
     PrincipalRule,
-    SubjectRef,
-    SubjectSource,
     Verb,
 )
 from arbora.core.capability_binding import Binding
@@ -186,12 +183,7 @@ async def venue_call_bound(
     binding, reply = await invoke_capability(
         context, capability, arguments, invoke_registered, **options
     )
-    value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            value = None
+    value = tool_payload(reply)
     if isinstance(value, list):
         value = {"items": value}
     if not isinstance(value, Mapping) or set(value) == {"error"}:
@@ -204,7 +196,8 @@ async def venue_call_bound(
 async def handle_positions_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """The open positions of one owned account."""
+    """The open positions of the caller's own account."""
+    await _require_own_account(context, params)
     answer = await venue_call(context, PORTFOLIO, {})
     return {"value": {"account_id": params["account_id"], **answer}}
 
@@ -271,8 +264,9 @@ async def paper_order_call(context: Any, params: Mapping[str, Any]) -> dict[str,
 async def handle_orders_paper_submit(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Submit one paper order for an owned account; a live or unknown mode is refused."""
+    """Submit one paper order for the own account; a live or unknown mode is refused."""
     arguments = _paper_order_arguments(params)
+    await _require_own_account(context, params)
     with paper_order_scope():
         _, answer = await venue_call_bound(
             context, ORDERS_SUBMIT, arguments, require=_obeys_paper
@@ -331,6 +325,13 @@ async def _authority(context: Any) -> tuple[Any, str, str]:
     if not isinstance(account, str) or not account:
         raise OperationRefused("UNAVAILABLE", {"reason": "account binding unverified"})
     return port, tenant, account
+
+
+async def _require_own_account(context: Any, params: Mapping[str, Any]) -> None:
+    """Refuse an account that the venue has not verified for this caller."""
+    _port, _tenant, account = await _authority(context)
+    if params["account_id"] != account:
+        raise OperationRefused("SUBJECT_ACCESS_DENIED")
 
 
 async def _page(
@@ -541,15 +542,13 @@ def read_operations() -> tuple[OpSpec, ...]:
     )
 
 
-def _service(op_id: str, **fields: Any) -> OpSpec:
+def _account_op(op_id: str, **fields: Any) -> OpSpec:
     return OpSpec(
         id=op_id,
         binding=Composite(
             handler=f"arbora.api.ops.finance.handle_{op_id.replace('.', '_')}"
         ),
-        executor=Executor.SERVICE,
         principals=PrincipalRule.HUMAN_UNDELEGATED,
-        subject=SubjectRef(source=SubjectSource.PARAM, path="params.account_id"),
         result=FinanceReply,
         **fields,
     )
@@ -558,24 +557,22 @@ def _service(op_id: str, **fields: Any) -> OpSpec:
 def operations() -> tuple[OpSpec, ...]:
     return (
         *read_operations(),
-        _service(
+        _account_op(
             "positions.list",
             verb=Verb.ASK,
             summary="List the open positions of an account the caller owns",
             examples=("show my open positions",),
             params=PositionsListParams,
             scopes=frozenset({READ_SCOPE}),
-            executor_scopes=frozenset({READ_SCOPE}),
             effect=Effect.READ,
         ),
-        _service(
+        _account_op(
             "orders.paper_submit",
             verb=Verb.ACT,
             summary="Submit a paper order for an account the caller owns",
             examples=("paper trade this symbol",),
             params=PaperSubmitParams,
             scopes=frozenset({READ_SCOPE, PAPER_SCOPE}),
-            executor_scopes=frozenset({PAPER_SCOPE}),
             effect=Effect.WRITE,
             confirm=Confirm.PLAN,
             idempotency=Idempotency.KEY_REQUIRED,

@@ -8,6 +8,7 @@ name never grants what the target would refuse (ARBORA-OPS-R908, R913).
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from collections.abc import Callable, Mapping
@@ -66,6 +67,46 @@ async def capability_call(
         "tool": binding.tool,
         "arguments": binding.call_arguments(arguments),
     }
+
+
+def tool_payload(reply: Any) -> Any:
+    """What the tool itself answered, out of the result of a ``fleet.call``.
+
+    The call answers with the whole result of the tool. Its structured part counts, and
+    without one its text, read as JSON when it is JSON. A tool that returns no object has
+    its answer under ``result``. A result that is marked as an error comes back as
+    ``{"error": ...}`` alone, so nobody takes it for data.
+    """
+    value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
+    payload = _said(value)
+    if isinstance(payload, Mapping) and set(payload) == {"result"}:
+        payload = payload["result"]
+    payload = _read_json(payload) if isinstance(payload, str) else payload
+    return {"error": _named_error(payload)} if _is_error(value) else payload
+
+
+def _is_error(value: Any) -> bool:
+    marks = ("isError", "is_error")
+    return isinstance(value, Mapping) and any(value.get(mark) for mark in marks)
+
+
+def _named_error(payload: Any) -> Any:
+    return payload.get("error", payload) if isinstance(payload, Mapping) else payload
+
+
+def _said(value: Any) -> Any:
+    if not isinstance(value, Mapping) or "content" not in value:
+        return value
+    structured = value.get("structuredContent", value.get("structured_content"))
+    parts = value["content"] or [{}]
+    return structured if structured is not None else parts[0].get("text")
+
+
+def _read_json(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
 
 
 async def connector_answer(context: Any, call: Mapping[str, Any]) -> Any:

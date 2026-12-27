@@ -104,7 +104,7 @@ async def test_positions_quote_and_cancel_fit_the_served_tools(
     from arbora.api.domain.finance.venue_capabilities import MARKET_DATA, ORDERS_CANCEL
 
     sent = _fleet(monkeypatch)
-    context = venue.context()
+    context = venue.account_context("a")
     op: Any = SimpleNamespace()
     await finance.handle_positions_list(context, {"account_id": "a"}, op)
     await finance.venue_call(context, MARKET_DATA, {"symbol": "VTI"})
@@ -151,3 +151,62 @@ async def test_market_and_event_reads_fit_the_served_tools_with_venue_optional(
     assert sent[1][1] == {"limit": 5, "cursor": "p2", "venue": "kalshi"}
     assert sent[3][1] == {"market_id": "RAIN-1"}
     assert sent[6][1] == {"event_id": "WX"}
+
+
+def _result(structured: Any, text: str = "", **said: Any) -> dict[str, Any]:
+    """The result of a tool as ``fleet.call`` answers it."""
+    content = [{"type": "text", "text": text}]
+    return {"value": {"content": content, "structuredContent": structured, **said}}
+
+
+ORDER = {"order_id": "o1"}
+
+
+@pytest.mark.parametrize(
+    ("reply", "payload"),
+    [
+        (_result(ORDER, "shown to a model"), ORDER),
+        (_result({"result": [ORDER]}), [ORDER]),
+        (_result(None, '{"order_id": "o1"}'), ORDER),
+        (_result(None, "no json"), "no json"),
+        (_result(None, "refused", isError=True), {"error": "refused"}),
+        (_result({**ORDER, "error": "E1"}, isError=True), {"error": "E1"}),
+        ({"value": {"content": [], "isError": False}}, None),
+        ({"value": ORDER}, ORDER),
+        ({"value": '{"order_id": "o1"}'}, ORDER),
+    ],
+)
+@pytest.mark.spec("ARBORA-FLEET-R121")
+def test_the_answer_of_the_tool_is_taken_out_of_its_result(
+    reply: Any, payload: Any
+) -> None:
+    from arbora.api.ops.nested_invoke import tool_payload
+
+    assert tool_payload(reply) == payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-FLEET-R121")
+async def test_the_account_and_the_order_are_two_calls_with_their_own_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With one key the engine takes the second for a repeat and refuses its entry."""
+    from arbora.api.ops import nested_invoke
+
+    keys: list[str | None] = []
+
+    async def call(_context: Any, _op: str, arguments: Any, **options: Any) -> Any:
+        keys.append(options.get("key_suffix"))
+        rows = ANSWERS[arguments["tool"]]
+        return _result(rows if isinstance(rows, dict) else {"result": rows})
+
+    monkeypatch.setattr(finance, "invoke_registered", call)
+    monkeypatch.setattr(nested_invoke, "invoke_registered", call)
+    port = FleetFinanceReadPort()
+    context = venue.context(
+        SimpleNamespace(tenant="t1", principal="alice"), finance_read_port=port
+    )
+    op: Any = SimpleNamespace()
+    answer = await finance.handle_positions_list(context, {"account_id": "acct-1"}, op)
+    assert answer["value"]["items"] == [{"symbol": "AAPL", "qty": 2}]
+    assert len(keys) == len(set(keys)) == 2

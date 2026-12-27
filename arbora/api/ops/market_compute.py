@@ -13,7 +13,6 @@ R003.12 research kernels and R003.14 banking operations.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -32,7 +31,11 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.nested_invoke import invoke_capability, invoke_registered
+from arbora.api.ops.nested_invoke import (
+    invoke_capability,
+    invoke_registered,
+    tool_payload,
+)
 from arbora.api.registry import OpSpec
 
 READ_SCOPE = "finance:read"
@@ -163,12 +166,7 @@ def _ceiling(value: Any, budget: list[int]) -> None:
 
 def _tool_value(reply: Any) -> Any:
     """The strategy tool's answer as plain data; a refusal it names is raised."""
-    value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            value = None
+    value = tool_payload(reply)
     if isinstance(value, Mapping) and isinstance(value.get("error"), str):
         named = value["error"]
         if named == "STRATEGY_NOT_MAPPED":

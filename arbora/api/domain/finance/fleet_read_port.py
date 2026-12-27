@@ -10,8 +10,8 @@ has no order method: a read cannot reach a submission or reserve an effect.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
+from functools import partial
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -80,12 +80,7 @@ def _arguments(request: ReadRequest) -> dict[str, Any]:
 
 
 def _answer(value: Any) -> Any:
-    """The venue's answer as an object: JSON text decoded, a list wrapped as its items."""
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            return None
+    """The venue's answer as an object: a list is wrapped as its items."""
     return {"items": value} if isinstance(value, list) else value
 
 
@@ -109,12 +104,19 @@ class FleetFinanceReadPort:
         self, context: Any, capability: str, arguments: dict[str, Any]
     ) -> Any:
         from arbora.api.invoke.pipeline import OperationRefused
-        from arbora.api.ops.nested_invoke import invoke_capability
-
-        _binding, reply = await invoke_capability(context, capability, arguments)
-        value = _answer(
-            reply.get("value", reply) if isinstance(reply, Mapping) else reply
+        from arbora.api.ops.nested_invoke import (
+            invoke_capability,
+            invoke_registered,
+            tool_payload,
         )
+
+        # One operation reads the account first and then calls the venue again. Each
+        # call has a key of its own, so its audit entry is not taken for the other's.
+        invoke = partial(invoke_registered, key_suffix=capability)
+        _binding, reply = await invoke_capability(
+            context, capability, arguments, invoke
+        )
+        value = _answer(tool_payload(reply))
         if not isinstance(value, Mapping) or set(value) == {"error"}:
             raise OperationRefused(
                 "UNAVAILABLE", {"reason": "the venue did not answer the read"}

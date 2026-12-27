@@ -366,13 +366,11 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "identity:read",
     "observe:read",
     # Operations that the service identity executes for a verified caller
-    # (ARBORA-OPS-R918.17): committing a decision, the paper shortfall run, the
-    # positions of an account, and a paper order. A staged order needs a person and
-    # ``finance:approve-live-order``, which this list never holds.
+    # (ARBORA-OPS-R918.17): committing a decision. An order on paper runs with the
+    # person's own rights, and a staged order needs a person and
+    # ``finance:approve-live-order``. This list never holds a right to order.
     "decide:commit",
     "agent:decision-write",
-    "finance:read",
-    "finance:propose-order",
     # Work of the process itself: the usage of a run.
     "usage:write",
     # The backup of the whole store. The engine makes it for a service only, so arbora asks

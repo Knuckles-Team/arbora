@@ -71,6 +71,18 @@ def declarations(*, paper_mode: bool = True) -> Declarations:
     return held
 
 
+def account_context(account: str, **extra: Any) -> Any:
+    """The same for a signed-in person whose venue has verified ``account``."""
+    from types import SimpleNamespace
+
+    async def verified(_context: Any, _tenant: str) -> str:
+        return account
+
+    port = SimpleNamespace(account_binding=verified)
+    caller = SimpleNamespace(tenant="t1", principal="alice")
+    return context(caller, **{"finance_read_port": port, **extra})
+
+
 def context(caller: Any = None, **extra: Any) -> Any:
     """A request context whose fleet holds the admitted venue declaration."""
     from types import SimpleNamespace

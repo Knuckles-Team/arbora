@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
-from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.pipeline_services import EXTERNAL_EFFECT_OPERATIONS
 from arbora.api.ops import finance
-from arbora.api.registry import Effect, Executor, PrincipalRule, SubjectSource
+from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from tests.finance import _venue_declared as venue
 
 OPS = {
@@ -22,60 +21,51 @@ OPS = {
 PAPER = {"account_id": "acct-1", "symbol": "AAPL", "side": "buy", "qty": 2.0}
 
 
-def _runtime(owned: set[str]) -> Any:
-    seen: list[str] = []
-
-    async def check(_caller: Any, subject: str) -> bool:
-        seen.append(subject)
-        return subject in owned
-
-    return SimpleNamespace(
-        service_scopes=frozenset({"finance:propose-order", "finance:read"}),
-        check_subject_access=check,
-        seen=seen,
-    )
+def _own(account: str = "acct-1") -> Any:
+    """What a person sends whose venue has verified ``account`` as theirs."""
+    return venue.account_context(account)
 
 
-def _caller(tenant: str) -> Any:
-    return SimpleNamespace(tenant=tenant, principal="alice", effective_scopes=set())
+def _answered(payload: Any) -> dict[str, Any]:
+    """The answer of ``fleet.call``: the whole result of the tool, not only its value."""
+    structured = payload if isinstance(payload, dict) else {"result": payload}
+    text = [{"type": "text", "text": json.dumps(payload)}]
+    return {
+        "value": {"content": text, "structuredContent": structured, "isError": False}
+    }
 
 
-def test_operations_declare_the_service_executor_and_the_subject() -> None:
+def test_the_operations_run_with_the_rights_of_the_person_who_calls() -> None:
     for op in OPS.values():
-        assert op.executor is Executor.SERVICE
+        assert op.executor is Executor.CALLER
         assert op.principals is PrincipalRule.HUMAN_UNDELEGATED
-        assert op.subject is not None
-        assert op.subject.source is SubjectSource.PARAM
-        assert op.subject.path == "params.account_id"
+        assert not op.executor_scopes
     paper = OPS["orders.paper_submit"]
     assert paper.effect is Effect.WRITE and paper.idempotency.name == "KEY_REQUIRED"
+    assert paper.confirm is Confirm.PLAN
     assert paper.scopes == {"finance:read", "finance:propose-order"}
-    assert paper.executor_scopes == {"finance:propose-order"}
     assert "orders.paper_submit" in EXTERNAL_EFFECT_OPERATIONS
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R003.7")
 @pytest.mark.spec("ARBORA-OPS-R017.2")
 @pytest.mark.asyncio
-async def test_paper_action_requires_account_ownership(
+async def test_a_paper_order_goes_out_for_the_own_account_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+
     calls: list[tuple[str, dict[str, Any]]] = []
 
     async def fleet(_context: Any, op_id: str, arguments: Any, **_k: Any) -> Any:
         assert op_id == "fleet.call"
         calls.append((arguments["tool"], arguments["arguments"]))
-        return {
-            "value": json.dumps({"status": "FILLED", "order_id": "o1", "mode": "paper"})
-        }
+        return _answered({"status": "FILLED", "order_id": "o1", "mode": "paper"})
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
-    runtime = _runtime({"acct-1"})
     paper = OPS["orders.paper_submit"]
-    # The owner passes the check, then the handler reaches the venue once.
-    assert await prepare_executor(paper, PAPER, _caller("t1"), runtime) is None
-    answer = await finance.handle_orders_paper_submit(venue.context(), PAPER, paper)
-    assert answer["value"]["order_id"] == "o1" and runtime.seen == ["acct-1"]
+    answer = await finance.handle_orders_paper_submit(_own(), PAPER, paper)
+    assert answer["value"]["order_id"] == "o1"
     assert calls == [
         (
             "emerald_orders_submit",
@@ -89,52 +79,50 @@ async def test_paper_action_requires_account_ownership(
             },
         )
     ]
-    # Another tenant does not own the account: refused, and no provider call.
-    stranger = _runtime(set())
-    denied = await prepare_executor(
-        paper, {**PAPER, "account_id": "acct-9"}, _caller("t2"), stranger
-    )
-    assert denied is not None and denied.code == "SUBJECT_ACCESS_DENIED"
-    assert len(calls) == 1
-    # A request that names an owner is refused before any ownership lookup.
-    named = await prepare_executor(
-        paper, {**PAPER, "owner": "bob"}, _caller("t1"), _runtime({"acct-1"})
-    )
-    assert named is not None and named.code == "INVALID_ARGUMENT"
+    # Another account, or one the venue has not verified: refused, and nothing is sent.
+    for account, code in (("acct-9", "SUBJECT_ACCESS_DENIED"), ("", "UNAVAILABLE")):
+        with pytest.raises(OperationRefused) as refused:
+            await finance.handle_orders_paper_submit(_own(account), PAPER, paper)
+        assert refused.value.code == code
     # A live mode is refused by the handler; it never reaches the venue.
-    from arbora.api.invoke.pipeline import OperationRefused
-
     with pytest.raises(OperationRefused) as refused:
         await finance.handle_orders_paper_submit(
-            venue.context(), {**PAPER, "mode": "live"}, paper
+            _own(), {**PAPER, "mode": "live"}, paper
         )
     assert refused.value.code == "POLICY_DENIED" and len(calls) == 1
 
 
+@pytest.mark.parametrize("op_id", sorted(OPS))
+def test_a_request_that_names_an_owner_is_refused(op_id: str) -> None:
+    op = OPS[op_id]
+    held = PAPER if op_id == "orders.paper_submit" else {"account_id": "acct-1"}
+    op.params.model_validate(held)
+    with pytest.raises(ValidationError):
+        op.params.model_validate({**held, "owner": "bob"})
+
+
 @pytest.mark.spec("ARBORA-OPS-R017.2")
 @pytest.mark.asyncio
-async def test_positions_list_checks_ownership_and_reads_the_portfolio(
+async def test_positions_are_read_for_the_own_account_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    asked: list[str] = []
+
     async def fleet(_context: Any, _op: str, arguments: Any, **_k: Any) -> Any:
         venue.check_call(arguments["tool"], arguments["arguments"])
-        assert arguments["tool"] == "emerald_exchange_get_positions"
-        return {"value": [{"symbol": "AAPL", "qty": 2}]}
+        asked.append(arguments["tool"])
+        return _answered([{"symbol": "AAPL", "qty": 2}])
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
     op = OPS["positions.list"]
-    assert (
-        await prepare_executor(op, {"account_id": "a"}, _caller("t"), _runtime({"a"}))
-        is None
-    )
-    answer = await finance.handle_positions_list(
-        venue.context(), {"account_id": "a"}, op
-    )
+    answer = await finance.handle_positions_list(_own("a"), {"account_id": "a"}, op)
     assert answer["value"]["items"] == [{"symbol": "AAPL", "qty": 2}]
-    stranger = await prepare_executor(
-        op, {"account_id": "b"}, _caller("t"), _runtime(set())
-    )
-    assert stranger is not None and stranger.code == "SUBJECT_ACCESS_DENIED"
+    with pytest.raises(OperationRefused) as refused:
+        await finance.handle_positions_list(_own("a"), {"account_id": "b"}, op)
+    assert refused.value.code == "SUBJECT_ACCESS_DENIED"
+    assert asked == ["emerald_exchange_get_positions"]
 
 
 @pytest.mark.spec("ARBORA-OPS-R017.2")
@@ -150,7 +138,7 @@ async def test_an_unanswered_venue_refuses_unavailable(
     monkeypatch.setattr(finance, "invoke_registered", fleet)
     with pytest.raises(OperationRefused) as refused:
         await finance.handle_positions_list(
-            venue.context(), {"account_id": "a"}, OPS["positions.list"]
+            _own("a"), {"account_id": "a"}, OPS["positions.list"]
         )
     assert refused.value.code == "UNAVAILABLE"
 
@@ -178,7 +166,7 @@ async def test_a_venue_answer_that_does_not_prove_paper_is_refused(
         monkeypatch.setattr(finance, "invoke_registered", reply)
         with pytest.raises(OperationRefused) as refused:
             await finance.handle_orders_paper_submit(
-                venue.context(), PAPER, OPS["orders.paper_submit"]
+                _own(), PAPER, OPS["orders.paper_submit"]
             )
         assert refused.value.code == "UNAVAILABLE"
         assert "connector_change" in refused.value.details
@@ -240,7 +228,7 @@ async def test_no_order_goes_to_a_tool_that_does_not_declare_paper_mode(
     held = venue.declarations(paper_mode=False)
     submit = {"id": "venue.orders.submit", "tool": "emerald_orders_submit", **entry}
     held.remember(venue.VENUE, {"capabilities": [submit]})
-    context = SimpleNamespace(services={"fleet_declarations": held}, caller=None)
+    context = venue.account_context("acct-1", fleet_declarations=held)
     with pytest.raises(OperationRefused) as refused:
         await finance.handle_orders_paper_submit(
             context, PAPER, OPS["orders.paper_submit"]

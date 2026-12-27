@@ -35,6 +35,7 @@ from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.gateway_ops import annotation_effect
 from tests.api._knowledge_support import NO_OP
+from tests.finance._venue_declared import account_context
 from tests.finance.test_dca_served import Evaluator, Host, ReceiptMachine, plan
 
 ROOT = Path(__file__).resolve().parents[2] / "arbora"
@@ -482,12 +483,13 @@ async def test_the_paper_door_is_paper_only_and_the_only_submit(
 
     monkeypatch.setattr(finance, "invoke_registered", fleet_call)
     params = {"account_id": "a1", "symbol": "X", "side": "buy", "qty": 1}
+    context = account_context("a1", fleet_declarations=_venue())
     with pytest.raises(OperationRefused) as live:
         await finance.handle_orders_paper_submit(
-            _context(), {**params, "mode": "live"}, NO_OP
+            context, {**params, "mode": "live"}, NO_OP
         )
     assert live.value.code == "POLICY_DENIED" and venue == []
-    done = await finance.handle_orders_paper_submit(_context(), params, NO_OP)
+    done = await finance.handle_orders_paper_submit(context, params, NO_OP)
     assert done["value"]["order_id"] == "paper-1"
     assert [a["symbol"] for a in venue] == ["X"]
     # Outside the paper door the same venue call is refused.

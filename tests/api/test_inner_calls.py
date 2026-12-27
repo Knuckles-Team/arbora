@@ -554,8 +554,9 @@ def test_the_paper_order_keeps_the_venue_its_approver_read() -> None:
     from tests.finance import _venue_declared as venue
 
     held = venue.declarations()
+    port = venue.account_context("acct-1").services["finance_read_port"]
     bound: dict[str, Any] = {"fleet_declarations": held, "tool_declarations": held}
-    host = _Host({"orders.paper_submit": RULE}, **bound)
+    host = _Host({"orders.paper_submit": RULE}, **bound, finance_read_port=port)
     order = {"account_id": "acct-1", "symbol": "AAPL", "side": "buy", "qty": 2.0}
     ref = host.planned("orders.paper_submit", order)
     shown = _shown(host, ref)

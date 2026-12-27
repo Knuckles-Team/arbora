@@ -51,14 +51,11 @@ def test_paper_submit_is_planned_keyed_and_tenant_bound(
     assert op.confirm is not None and op.confirm.name == "PLAN"
     assert op.idempotency.name == "KEY_REQUIRED"
     assert op.scopes == {"finance:read", "finance:propose-order"}
-    # The served runtime binds no service executor, so the account binding is
-    # unverified: every attempt refuses UNAVAILABLE before any venue call.
-    for headers, body in (
-        ({}, PAPER),
-        ({KEY: "k1"}, PAPER),
-        ({KEY: "k2"}, {**PAPER, "mode": "live"}),
+    # No connector offers a venue here, so nothing is sent to a venue.
+    for key, body, code in (
+        ("k1", PAPER, "CAPABILITY_UNAVAILABLE"),
+        ("k2", {**PAPER, "mode": "live"}, "POLICY_DENIED"),
     ):
-        refused = _call(app, "orders.paper_submit", body, **headers)
-        assert refused.status_code == 503, refused.text
-        assert refused.json()["error"]["code"] == "UNAVAILABLE"
+        refused = _call(app, "orders.paper_submit", body, **{KEY: key})
+        assert refused.json()["error"]["code"] == code, refused.text
     assert stack == []
