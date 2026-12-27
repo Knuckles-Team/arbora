@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import json
 import time
 from dataclasses import replace
 from functools import partial
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 
 from arbora import agent_runs, run_records
+from arbora.api.ops import run_replay
 from arbora.mcp_server import served_engine
 from arbora.security.session import current_session, use_session
 from tests.a2a.test_operation_bridge import session
@@ -137,6 +139,34 @@ def test_every_event_of_a_run_of_the_harness_is_kept() -> None:
     kinds = {one.value for one in named if isinstance(one, ast.Constant)}
     assert {"run_started", "run_parked", "graph_complete"} <= kinds
     assert kinds <= run_records.RUN_RECORD_KINDS
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+def test_what_a_run_went_without_is_kept_and_its_history_stays_readable() -> None:
+    """A dropped event leaves a gap, and an unknown one ends the whole page."""
+    from meristem.core import alternatives
+
+    source = ast.parse(inspect.getsource(alternatives))
+    kinds = {
+        str(node.args[0].value)
+        for node in ast.walk(source)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "attr", "") == "_note"
+        and isinstance(node.args[0], ast.Constant)
+    }
+    assert {"alternative_taken", "part_refused"} <= kinds
+    order = ["run_started", "run_opened", *sorted(kinds), "graph_complete"]
+    events = [
+        {"type": kind, "run_id": "r", "event_id": kind, "sequence": number}
+        for number, kind in enumerate(order, start=1)
+    ]
+    history = [{**one, "event_type": one["type"]} for one in events]
+    assert kinds <= run_records.RUN_RECORD_KINDS
+    assert run_replay.validate_history(history) == history
+    rows = [{"payload": json.dumps(one)} for one in events]
+    page = run_replay.project_page(rows, run_replay.RunEventsParams(run_id="r"))
+    assert [one["type"] for one in page["events"]] == order
+    assert page["terminal"] is True
 
 
 def _engine(process: list[Any], own: list[Any]) -> Any:

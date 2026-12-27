@@ -8,26 +8,13 @@ from typing import Any, Literal
 from pydantic import Field, field_validator
 
 from arbora.api.ops._common import Params
+from arbora.run_records import RUN_EVENT_KINDS
 
 SCHEMA: Literal["arbora-run-events-v1"] = "arbora-run-events-v1"
 MAX_PAGE_BYTES = 1_048_576
 MAX_HISTORY_EVENTS = 10_000
-EVENT_KINDS = frozenset(
-    {
-        "run_started",
-        "node_transition",
-        "graph_complete",
-        "error",
-        "run_cancelled",
-        "task_started",
-        "task_completed",
-        "task_failed",
-        "task_cancelled",
-        "task_blocked",
-        "spawned_child",
-        "public_summary",
-    }
-)
+#: A history that holds one kind which its reader does not know would show nothing at all.
+EVENT_KINDS = RUN_EVENT_KINDS
 TERMINAL_KINDS = frozenset({"graph_complete", "error", "run_cancelled"})
 
 

@@ -16,6 +16,7 @@ from arbora.core.in_order import InOrder
 
 __all__ = [
     "RUN_RECORDS",
+    "RUN_EVENT_KINDS",
     "RUN_RECORD_KINDS",
     "Query",
     "read_run_records",
@@ -26,10 +27,9 @@ __all__ = [
 #: The records under way, in the order of their run. A run asks its model again, and ends,
 #: only after what it did is written (ARBORA-A2A-R001.10).
 RUN_RECORDS = InOrder()
-#: Every kind of event of a run that is kept. The process writes no other.
-RUN_RECORD_KINDS = frozenset(
+#: What the harness reports of a run and of its tasks. It gives each one a number.
+RUN_EVENT_KINDS = frozenset(
     {
-        # What the harness reports of the run and of its tasks.
         "run_started",
         "node_transition",
         "graph_complete",
@@ -55,9 +55,16 @@ RUN_RECORD_KINDS = frozenset(
         "run_remembered",
         "alternative_taken",
         "shortcut_taken",
+        "part_refused",
+        "record_not_kept",
         # A run or a step of it is put aside until its person decided.
         "run_parked",
         "task_parked",
+    }
+)
+#: Every kind of event of a run that is kept. The process writes no other.
+RUN_RECORD_KINDS = RUN_EVENT_KINDS | frozenset(
+    {
         # What arbora reports: an intent tool that the run called, and that a person's
         # pause holds the run or holds it no more (ARBORA-CAPACITY-R756.3).
         "tool_call",
