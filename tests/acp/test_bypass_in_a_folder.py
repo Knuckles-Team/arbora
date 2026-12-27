@@ -155,7 +155,9 @@ async def test_the_mode_of_the_person_is_asked_with_the_rights_of_now():
 @pytest.fixture
 def strange(monkeypatch: pytest.MonkeyPatch) -> None:
     """No connector is an own one."""
-    unknown = whose_system.Whose("unknown", "it does not say it", False)
+    unknown = whose_system.Whose(
+        whose_system.System.UNKNOWN, "it does not say it", False
+    )
     monkeypatch.setattr(folder_calls, "whose_system", lambda _server: unknown)
     monkeypatch.setattr(folder_calls, "own_hosts", frozenset)
 

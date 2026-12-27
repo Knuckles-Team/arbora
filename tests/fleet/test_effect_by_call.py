@@ -555,7 +555,9 @@ async def test_a_hold_of_another_process_counts_here_at_once(
     served = _gateway()
     _other_process(registry).set_by_call_hold(SERVER, f"{TOOL}: destructive", actor="b")
     view = registry_view()
-    assert view is not None and view.get(SERVER).by_call_hold == ""
+    assert view is not None
+    held = view.get(SERVER)
+    assert held is not None and held.by_call_hold == ""
     assert not await served.judged()
 
 
@@ -568,7 +570,9 @@ async def test_a_hold_that_already_exists_is_taken_over_and_stays(
         UnapprovedCall(SERVER, TOOL), SimpleNamespace(tenant="acme")
     )
     view = registry_view()
-    assert view is not None and view.get(SERVER).by_call_hold == "first"
+    assert view is not None
+    held = view.get(SERVER)
+    assert held is not None and held.by_call_hold == "first"
     assert not await served.judged()
 
 
@@ -739,7 +743,7 @@ async def test_the_connector_gate_and_arbora_agree_on_the_contract(
         with unapproved_call(SERVER, TOOL) as sent:
             try:
                 await send_tool_call(
-                    client.session.call_tool, SERVER, TOOL, arguments, "", live
+                    client.session.call_tool, SERVER, TOOL, arguments, {}, live
                 )
             except MCPError:
                 assert needs_approval

@@ -14,9 +14,6 @@ if TYPE_CHECKING:
 
 __all__ = ["ConfirmingTools"]
 
-#: Most (server, tool) pairs remembered as asking for a confirmation.
-_MAX_CONFIRMING_TOOLS = 4_096
-
 
 def _says_cancelled(value: Any) -> bool:
     return isinstance(value, Mapping) and value.get("cancelled") is True
@@ -46,8 +43,8 @@ class ConfirmingTools:
     """Tools whose child cancelled an unconfirmed call (ARBORA-FLEET-R077).
 
     Their next call is classified destructive, so it is planned and confirmed.
-    One instance per fleet (ARBORA-HOST-R039.2); bounded at
-    ``_MAX_CONFIRMING_TOOLS`` pairs.
+    One instance per fleet (ARBORA-HOST-R039.2). Only an admitted tool gets here, so
+    the pairs are at most the tools of the fleet.
     """
 
     __slots__ = ("_tools",)
@@ -83,8 +80,7 @@ class ConfirmingTools:
         """Never report a cancelled child call as ok (ARBORA-FLEET-R077)."""
         if not _child_cancelled(result):
             return result
-        if len(self._tools) < _MAX_CONFIRMING_TOOLS:
-            self._tools.add((server, tool))
+        self._tools.add((server, tool))
         raise FleetRefusal(
             "CONFIRMATION_REQUIRED",
             server,

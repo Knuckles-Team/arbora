@@ -14,6 +14,7 @@ from typing import Any
 
 import mcp.types
 import pytest
+from mcp.client.session import ClientSession
 
 from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
 from arbora.core.settings import RuntimeConfig
@@ -236,7 +237,7 @@ async def test_multiplexer_opens_pool_size_connections_for_http_child(
             pass
 
         async def __aenter__(self):
-            inner = MagicMock()
+            inner = MagicMock(spec=ClientSession)
 
             async def initialize():
                 return None
@@ -289,7 +290,7 @@ async def test_stdio_child_ignores_pool_size_and_keeps_one_pipe(tmp_path, monkey
             pass
 
         async def __aenter__(self):
-            inner = MagicMock()
+            inner = MagicMock(spec=ClientSession)
 
             async def initialize():
                 return None

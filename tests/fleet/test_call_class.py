@@ -200,9 +200,12 @@ def test_a_connector_with_thousands_of_tools_is_read_against_the_table_once() ->
     held.remember_tool_effects("notes", {tool: "irreversible" for _, tool in tools})
     calls = AskedCalls(lambda _server: "", held)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(
-            money_tools, "asks_or_refuses", lambda name: bool(read.append(name))
-        )
+
+        def noted(name: str) -> bool:
+            read.append(name)
+            return False
+
+        patch.setattr(money_tools, "asks_or_refuses", noted)
         for server, tool in tools[:50]:
             calls.call_class(server, tool, Effect.WRITE, {})
         assert len(read) == len(tools)

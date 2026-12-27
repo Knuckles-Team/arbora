@@ -107,16 +107,12 @@ def _decode_credential_mode(
 
 def _decode_fleet_effects(nested: Mapping[str, Any]) -> Mapping[str, str]:
     effects = nested.get("fleet_effects", {})
-    if (
-        not isinstance(effects, dict)
-        or len(effects) > 2_048
-        or any(
-            not isinstance(name, str)
-            or not 1 <= len(name) <= 256
-            or not isinstance(value, str)
-            or value not in {"read", "write", "destructive", "admin"}
-            for name, value in effects.items()
-        )
+    if not isinstance(effects, dict) or any(
+        not isinstance(name, str)
+        or not 1 <= len(name) <= 256
+        or not isinstance(value, str)
+        or value not in {"read", "write", "destructive", "admin"}
+        for name, value in effects.items()
     ):
         raise ValueError("fleet_effects are invalid")
     return cast(Mapping[str, str], effects)

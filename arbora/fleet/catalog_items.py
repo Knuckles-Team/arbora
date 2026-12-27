@@ -289,6 +289,13 @@ class FleetCatalog:
         index = {item.id: item for item in by_id}
         return [index[i] for i in order]
 
+    async def every(
+        self, caller: Any, kinds: Iterable[ItemKind], servers: Iterable[str] = ()
+    ) -> tuple[CatalogItem, ...]:
+        """All items of ``kinds`` that the caller may use, by id: for a whole list."""
+        found = await self._matching_items(caller, "", kinds, servers)
+        return tuple(found[item_id] for item_id in sorted(found))
+
     async def with_capability(
         self, caller: Any, capability: str
     ) -> tuple[CatalogItem, ...]:
