@@ -16,6 +16,7 @@ from arbora.a2a.authority import TaskOutputs, WorkItemA2AAuthority
 from arbora.a2a.run_usage import project_run_usage
 from arbora.a2a.task_projection import TaskProjection
 from arbora.api.contracts.agent_control_contracts import AgentExecutionResult
+from tests.a2a._admitted import admitted_in
 from tests.test_native_run_admission import request
 from tests.test_native_run_scope import CLAIM, SESSION
 
@@ -150,6 +151,7 @@ async def test_snapshot_is_committed_once(monkeypatch, failed, counts):
         task_plan_config=object(),
         origins=RunOriginRegistry(),
         config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant"),
     )
     result = AgentExecutionResult(run_id="run", output="answer", usage=counts)
     execute = AsyncMock(return_value=result)
@@ -288,6 +290,7 @@ async def test_cancelled_native_run_is_not_wrapped_or_committed(monkeypatch):
         task_plan_config=object(),
         origins=RunOriginRegistry(),
         config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant"),
     )
     monkeypatch.setattr(
         authority.runs,

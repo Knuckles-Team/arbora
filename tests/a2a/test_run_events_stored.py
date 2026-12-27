@@ -27,6 +27,7 @@ from arbora.api.ops.agents import task_record
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
+from tests.a2a._admitted import admitted_in
 from tests.a2a.test_agent_steps import LEAD, Agents, _message
 from tests.test_agents_run_end_to_end import FakeEngine, run_events, session
 
@@ -55,6 +56,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         executor=agent_runs.AgentRunPort(origins=origins, ports=slot, config=config),
         config=config,
         events=log,
+        standing_reader=admitted_in("tenant:one"),
     )
     authority.agents = authority.runs._agents = Agents()
 

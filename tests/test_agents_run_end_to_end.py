@@ -39,6 +39,7 @@ from arbora.run_origin import RunOriginRegistry
 from arbora.security.actor_context import SessionUse
 from tests._model_door import bare_model
 from tests._support import FixedEngineHandles, run_events
+from tests.a2a._admitted import admitted_in
 from tests.a2a._route_support import bind_route_decision, bind_route_to_host
 from tests.a2a._support import streaming_model
 from tests.a2a.test_operation_bridge import session
@@ -267,6 +268,7 @@ def served_operations(
                 origins=origins, ports=PORTS, config=RuntimeConfig()
             ),
             config=RuntimeConfig(),
+            standing_reader=admitted_in("tenant:one"),
         ),
         router=OrchestratorA2ARouter(lambda: engine),
         config=RuntimeConfig(),
@@ -532,6 +534,7 @@ async def test_turn_usage_is_correlated_and_not_reconstructed_on_replay(
             origins=origins, ports=PORTS, config=RuntimeConfig()
         ),
         config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant:one"),
     )
     service = A2AService(
         authority=authority,
@@ -593,6 +596,7 @@ async def test_foreign_run_result_never_projects_usage(
         executor=ForeignExecutor(),
         origins=RunOriginRegistry(),
         config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant:one"),
     )
     usage = await authority.runs._run(
         object(),

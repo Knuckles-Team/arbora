@@ -19,6 +19,7 @@ from arbora.api.registry import Registry
 from arbora.core.settings import RuntimeConfig
 from arbora.security.key_cache import JwksCache
 from arbora.security.operation_result import OpError
+from tests.a2a._admitted import admitted_in
 from tests.api._support import make_verified_caller
 from tests.api.test_invoke_contract import FixtureRuntime, setup_services
 
@@ -113,6 +114,9 @@ def host_door(host: Any = None) -> FastAPI:
     from arbora.mcp_server import host_context
 
     service = (host or host_context.build_host_context()).runs.a2a
+    # The test host has no process identity that could read the record at the engine.
+    authority: Any = service.authority
+    authority.standing_reader = admitted_in("tenant:one")
     return door(service, BearerSignedIn())
 
 

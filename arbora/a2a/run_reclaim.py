@@ -26,7 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -39,6 +39,7 @@ from .event_log import FAILURE_KEY
 from .run_delegation import (
     DELEGATION_INVALID,
     RunDelegationRefused,
+    claim_refused,
     delegation_refused,
 )
 from .run_take_up import end_of_left
@@ -145,6 +146,20 @@ def _free_from(item: Mapping[str, Any], hold_s: float) -> Any:
     return since + int(hold_s * 1000)
 
 
+@contextlib.contextmanager
+def _refusals_of(worker: Any) -> Iterator[None]:
+    """Name why the person may not go on, when the engine refuses the delegation.
+
+    The worker asked for the person before the claim and knows more than the engine says.
+    """
+    try:
+        yield
+    except Exception as exc:  # only the delegation refusal is an answer
+        if not delegation_refused(exc):
+            raise
+        raise claim_refused(getattr(worker, "refused", None)) from exc
+
+
 class A2ARunReclaimConsumer:
     """Claim and end the A2A runs that a dead host left behind."""
 
@@ -187,10 +202,8 @@ class A2ARunReclaimConsumer:
                 return ReclaimOutcome(item_id, "left")
             try:
                 claim = await self._claim(engine, item_id, candidate)
-            except Exception as exc:  # only the delegation refusal is an answer
-                if not delegation_refused(exc):
-                    raise
-                await self._fail(engine, item)
+            except RunDelegationRefused as refused:
+                await self._fail(engine, item, refused.why)
                 self._emit("a2a_run_delegation_refused", {"work_item_id": item_id})
                 return ReclaimOutcome(item_id, "failed")
             if claim is None:
@@ -258,7 +271,7 @@ class A2ARunReclaimConsumer:
             )
         except RunDelegationRefused as refused:
             # The claim names no delegation of the run's owner: no step runs.
-            await self._fail(engine, item)
+            await self._fail(engine, item, DELEGATION_INVALID)
             self._emit(
                 "a2a_run_delegation_refused",
                 {"work_item_id": item_id, "reason": refused.reason},
@@ -273,17 +286,18 @@ class A2ARunReclaimConsumer:
         worker = await self._authority.runs.worker_of_item(
             engine, candidate.item, session=candidate.session
         )
-        claim = await asyncio.to_thread(
-            work_items.claim_specific,
-            worker or engine,
-            item_id,
-            token=f"arbora-a2a-reclaim:{item_id}",
-            lease_ttl_s=self._lease_ttl_s,
-            now=self._clock(),
-        )
+        with _refusals_of(worker):
+            claim = await asyncio.to_thread(
+                work_items.claim_specific,
+                worker or engine,
+                item_id,
+                token=f"arbora-a2a-reclaim:{item_id}",
+                lease_ttl_s=self._lease_ttl_s,
+                now=self._clock(),
+            )
         return held_claim(claim, worker)
 
-    async def _fail(self, engine: Any, item: Mapping[str, Any]) -> None:
+    async def _fail(self, engine: Any, item: Mapping[str, Any], reason: str) -> None:
         """Final ``failed`` event first, then ``CancelWorkItem`` (the commit)."""
         item_id = str(item["work_item_id"])
         metadata = item.get("metadata") or {}
@@ -299,13 +313,13 @@ class A2ARunReclaimConsumer:
                     "final": True,
                 },
                 claim=None,
-                metadata={FAILURE_KEY: DELEGATION_INVALID},
+                metadata={FAILURE_KEY: reason},
             )
         await asyncio.to_thread(
             work_items.cancel_work_item,
             engine,
             item_id,
-            reason=DELEGATION_INVALID,
+            reason=reason,
             now=self._clock(),
         )
         if log is not None:

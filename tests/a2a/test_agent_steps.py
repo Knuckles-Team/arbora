@@ -28,6 +28,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
 from tests._checked_agent import checked_agent
+from tests.a2a._admitted import admitted_in
 from tests.test_agents_run_end_to_end import FakeEngine, run_events, session
 
 pytestmark = [pytest.mark.real_agent_check, pytest.mark.spec("ARBORA-A2A-R043")]
@@ -128,6 +129,7 @@ def host_of(engine: Any, told: Told) -> Any:
         ports=slot,
         executor=agent_runs.AgentRunPort(origins=origins, ports=slot, config=config),
         config=config,
+        standing_reader=admitted_in("tenant:one"),
     )
     authority.agents = authority.runs._agents = Agents()
     slot.bind(

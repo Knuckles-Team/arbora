@@ -327,6 +327,7 @@ def test_the_a2a_run_uses_the_task_id_and_the_fleet_tools(
 ) -> None:
     """The run's RunEvents name the task; the fleet agent gets find/act."""
     from arbora.a2a import authority as authority_mod
+    from tests.a2a._admitted import admitted_in
 
     seen: list[Any] = []
 
@@ -340,19 +341,13 @@ def test_the_a2a_run_uses_the_task_id_and_the_fleet_tools(
     from arbora.run_origin import RunOriginRegistry
 
     task_id = "a2a-" + "a" * 64
-    record = {"tenant": "t", "run_id": task_id, "kind": "agent_run"}
-    record |= {"expires_at_ms": 1_700_000_600_000}
-
-    async def admitted(_delegation_id: str) -> dict[str, Any]:
-        return {"record": record}
-
     auth = authority_mod.WorkItemA2AAuthority(
         lambda: None,
         origins=RunOriginRegistry(),
         executor=_Executor(),
         clock=lambda: 1_700_000_000.0,
         config=RuntimeConfig(),
-        standing_reader=admitted,
+        standing_reader=admitted_in("t"),
     )
 
     import arbora.work_items as work_items

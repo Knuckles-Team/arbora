@@ -43,6 +43,7 @@ __all__ = [
     "engine_run_delegations",
     "engine_identity_sender",
     "carried_scopes",
+    "claim_refused",
     "delegation_of_start",
     "passed_on",
     "resolve_run_delegation",
@@ -120,6 +121,13 @@ class RunDelegationRefused(Exception):
         self.reason = reason
         #: Why the run ends, as its own person reads it.
         self.why = _WHY.get(reason, "DELEGATION_REVOKED")
+
+
+def claim_refused(known: str | None) -> RunDelegationRefused:
+    """The engine's refusal of a claim; ``known`` is why the person may not go on."""
+    refused = RunDelegationRefused("claim")
+    refused.why = known or DELEGATION_INVALID
+    return refused
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,7 +299,9 @@ def run_standing(
         reason = delegation_reason(
             state, tenant=tenant, run_id=run_id, principal=principal
         )
-        return reason or ("SESSIONS_ENDED" if ended else None)
+        # The end of the sessions takes the delegation back, so it is the reason of that.
+        by_end = ended and reason in (None, "DELEGATION_REVOKED")
+        return "SESSIONS_ENDED" if by_end else reason
 
     def ask(principal: str) -> str | None:
         if read is None:

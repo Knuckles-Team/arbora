@@ -12,6 +12,7 @@ from meristem.graph import RunFailed, RunResult, RunStatus
 from arbora import agent_runs, work_items
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
+from tests.a2a._admitted import admitted_in
 from tests.mcp_server.test_task_plan_failure import USAGE, fail_at, scope
 from tests.mcp_server.test_task_plan_runtime import bridge as bridge
 from tests.mcp_server.test_task_plan_runtime import chain as chain
@@ -32,7 +33,10 @@ async def invoke(monkeypatch, execute, *, commit_error=False):
 
     monkeypatch.setattr(work_items, "commit_result", commit)
     authority = WorkItemA2AAuthority(
-        lambda: None, origins=RunOriginRegistry(), config=RuntimeConfig()
+        lambda: None,
+        origins=RunOriginRegistry(),
+        config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant"),
     )
     monkeypatch.setattr(authority.runs, "_execute_claimed_run", execute)
     usage = await authority.runs._run(
@@ -144,7 +148,10 @@ async def test_cancel_does_not_commit(monkeypatch):
         work_items, "commit_result", lambda *a, **k: pytest.fail("commit")
     )
     authority = WorkItemA2AAuthority(
-        lambda: None, origins=RunOriginRegistry(), config=RuntimeConfig()
+        lambda: None,
+        origins=RunOriginRegistry(),
+        config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant"),
     )
     monkeypatch.setattr(
         authority.runs,

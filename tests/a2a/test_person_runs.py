@@ -18,7 +18,9 @@ from arbora.a2a.run_delegation import (
     run_delegation_id,
     run_standing,
 )
+from arbora.a2a.run_reclaim import A2ARunReclaimConsumer, ReclaimCandidate
 from arbora.a2a.run_worker import RunWorker, RunWorkerRefused, held_claim
+from arbora.api.invoke.raised_refusals import OperationRefused
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.people import directory_people
@@ -259,8 +261,6 @@ async def test_a_run_of_nobody_or_of_somebody_else_ends_at_once_with_the_reason(
         ({**ACTIVE, "holds_tool_scope": False}, "RIGHT_LOST"),
         ({**ACTIVE, "standing": "revoked"}, "DELEGATION_REVOKED"),
         ({**ACTIVE, "standing": "expired"}, "DELEGATION_ENDED"),
-        (None, "DELEGATION_REVOKED"),
-        (ConnectionError(), "STANDING_UNAVAILABLE"),
     ],
 )
 async def test_a_person_who_may_not_go_on_gets_no_run(state: Any, reason: str) -> None:
@@ -271,6 +271,16 @@ async def test_a_person_who_may_not_go_on_gets_no_run(state: Any, reason: str) -
     [(last, said, text)] = events.seen
     assert (last, said) == ("failed", reason)
     assert text.endswith("Nothing was done.")
+
+
+@pytest.mark.parametrize("state", [None, ConnectionError()], ids=["none", "no answer"])
+async def test_a_run_without_a_readable_record_does_not_begin(state: Any) -> None:
+    door, agent = Door(), Agent()
+    events, _ = await _run(door, agent, lambda: state)
+    assert (agent.effects, door.log[-1]) == (0, "person cancels")
+    [(last, said, text)] = events.seen
+    assert (last, said) == ("failed", "DELEGATION_INVALID")
+    assert "was not started" in text
 
 
 @pytest.mark.parametrize("catches", [False, True])
@@ -446,3 +456,48 @@ def test_one_lost_answer_about_the_person_is_asked_again(
     ask = run_standing(read, tenant=TENANT, run_id=TASK, sleep=waits.append)
     assert ask("bea") == reason
     assert len(waits) == 1
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({}, "SESSIONS_ENDED"),
+        ({"standing": "revoked"}, "SESSIONS_ENDED"),
+        ({"principal_active": False}, "PERSON_DISABLED"),
+    ],
+)
+def test_the_end_of_the_sessions_is_named_and_not_what_follows_from_it(
+    change: dict[str, Any], reason: str
+) -> None:
+    """The engine takes the delegation back with the sessions."""
+
+    async def read(_delegation_id: str) -> Any:
+        return {**ACTIVE, **change}
+
+    async def ended(_principal: str) -> bool:
+        return True
+
+    ask = run_standing(read, tenant=TENANT, run_id=TASK, sessions_ended=ended)
+    assert ask("bea") == reason
+
+
+@pytest.mark.parametrize("known", ["SESSIONS_ENDED", None])
+async def test_a_refused_claim_after_a_restart_names_what_arbora_knows(
+    monkeypatch: pytest.MonkeyPatch, known: str | None
+) -> None:
+    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+        raise OperationRefused("DELEGATION_INVALID", {})
+
+    async def worker(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(refused=known)
+
+    monkeypatch.setattr("arbora.work_items.claim_specific", refuse)
+    consumer = A2ARunReclaimConsumer(
+        authority=SimpleNamespace(runs=SimpleNamespace(worker_of_item=worker)),
+        candidates=list,
+        clock=lambda: 0.0,
+        work_engine_provider=object,
+    )
+    with pytest.raises(RunDelegationRefused) as refused:
+        await consumer._claim(object(), ITEM, ReclaimCandidate(CALLER, {}))
+    assert refused.value.why == (known or "DELEGATION_INVALID")
