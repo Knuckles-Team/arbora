@@ -454,8 +454,8 @@ async def _taken_over(authority: Any, led: LedRun, start: StepStart) -> A2ATask 
     from .agent_start import DEFINITION_KEY
     from .step_ends import recorded_end
 
-    task_id = led.taken.get(start.step.step_id)
-    if task_id is None:
+    run_id = led.taken.get(start.step.step_id)
+    if run_id is None:
         return None
 
     def require_same_agent(item: Mapping[str, Any]) -> None:
@@ -466,7 +466,19 @@ async def _taken_over(authority: Any, led: LedRun, start: StepStart) -> A2ATask 
             raise OperationRefused("IDEMPOTENCY_CONFLICT", {})
 
     fault = RuntimeError("the finished step of the earlier run is gone")
+    task_id = await _task_id_of(authority, run_id, fault)
     return await recorded_end(authority, task_id, fault, require_same_agent)
+
+
+async def _task_id_of(authority: Any, run_id: str, fault: Exception) -> str:
+    """The name of the task of an own run; the engine gives it for a planned run."""
+    from .step_ends import step_task_id
+
+    session, engine = authority._session(OWN_WORK_SCOPE), authority.work_engine()
+    item = await asyncio.to_thread(authority._admitted_item, engine, session, run_id)
+    if item is None:
+        raise fault
+    return step_task_id(authority, str(item["work_item_id"]), run_id)
 
 
 async def _whole(

@@ -22,7 +22,8 @@ from pydantic_ai import Agent
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from arbora.a2a.agent_start import BUDGET_KEY
+from arbora.a2a import agent_start, agent_steps, step_ends
+from arbora.a2a.agent_start import BUDGET_KEY, PARENT_KEY
 from arbora.a2a.checkpoint import checkpoint_store
 from arbora.a2a.event_log import A2AEventLog
 from arbora.a2a.run_budget import BudgetLimits, budget_part, raise_budget
@@ -601,3 +602,41 @@ def test_the_operator_s_budget_is_checked_at_the_start(
     assert RuntimeConfig().tree_budget == {"tokens": 5}
     assert BudgetShown.model_validate({"text": "no limit set"}).limit is None
     assert PLACES < PARTS
+
+
+@pytest.mark.parametrize("planned", [True, False])
+async def test_a_finished_step_is_read_by_the_name_of_its_task(
+    monkeypatch: pytest.MonkeyPatch, planned: bool
+) -> None:
+    """The engine names the item of a planned run; the account of steps holds run ids."""
+    item = {
+        "work_item_id": "work-item:7",
+        "metadata": {agent_start.DEFINITION_KEY: "d", PARENT_KEY: {"task_id": "one"}},
+    }
+    asked: list[str] = []
+
+    async def end(_authority: Any, task_id: str, _fault: Any, require_own: Any) -> str:
+        require_own(item)
+        asked.append(task_id)
+        return "the finished task"
+
+    monkeypatch.setattr(step_ends, "recorded_end", end)
+    authority: Any = SimpleNamespace(
+        native_runs=planned,
+        _session=lambda _scope: WHO,
+        work_engine=lambda: "engine",
+        _admitted_item=lambda _engine, _session, run_id: {"a2a-1": item}.get(run_id),
+    )
+    start: Any = SimpleNamespace(
+        step=SimpleNamespace(step_id="one"),
+        agent=SimpleNamespace(definition_digest="d"),
+    )
+
+    def led(run_id: str) -> Any:
+        return SimpleNamespace(taken={"one": run_id})
+
+    found: Any = await agent_steps._taken_over(authority, led("a2a-1"), start)
+    assert found == "the finished task"
+    assert asked == ["work-item:7" if planned else "a2a-1"]
+    with pytest.raises(RuntimeError, match="is gone"):
+        await agent_steps._taken_over(authority, led("a2a-2"), start)
