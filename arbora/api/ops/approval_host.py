@@ -449,10 +449,12 @@ class Approvals:
             "decided_at_ms": done.decided_at_ms,
         }
 
-    async def missing_step(self, tenant: str) -> dict[str, str] | None:
+    async def missing_step(
+        self, tenant: str, role: str = OPERATOR_ROLE
+    ) -> dict[str, str] | None:
         """Why nobody of ``tenant`` could approve now, and the next step; else ``None``."""
         try:
-            await self._authority.require_approver(tenant, (OPERATOR_ROLE,))
+            await self._authority.require_approver(tenant, (role,))
         except ApprovalRefusal as refusal:
             return refusal.details()
         return None

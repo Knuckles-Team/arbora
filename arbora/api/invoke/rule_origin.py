@@ -11,11 +11,18 @@ from collections.abc import Awaitable, Callable, Mapping
 from enum import StrEnum
 from typing import Any
 
-__all__ = ["RuleOrigin", "origin_of", "origin_properties", "rule_node_id"]
+__all__ = [
+    "RuleOrigin",
+    "origin_of",
+    "origin_properties",
+    "rule_node_id",
+    "shown_origin",
+]
 
 _PREFIX = "approval-rule:default:"
 _ORIGIN = "approvalRuleOrigin"
 _SET_BY = "approvalRuleSetBy"
+_SET_AT = "approvalRuleSetAtMs"
 
 
 class RuleOrigin(StrEnum):
@@ -29,11 +36,30 @@ def rule_node_id(tenant: str, op_id: str) -> str:
     return f"{_PREFIX}{tenant}:{op_id}"
 
 
-def origin_properties(origin: RuleOrigin, person: str = "") -> dict[str, str]:
+def origin_properties(
+    origin: RuleOrigin, person: str = "", at_ms: int = 0
+) -> dict[str, Any]:
     """What a rule node says about who wrote it; ``person`` is the operator."""
     if origin is RuleOrigin.DEFAULT:
         return {_ORIGIN: origin.value}
-    return {_ORIGIN: origin.value, _SET_BY: person}
+    return {_ORIGIN: origin.value, _SET_BY: person, _SET_AT: at_ms}
+
+
+def shown_origin(rule: Mapping[str, Any]) -> dict[str, Any]:
+    """The origin of a rule node, who set it and when, as a person reads it."""
+    origin = _said(rule)
+    if origin is RuleOrigin.DEFAULT:
+        return {"origin": origin.value, "set_by": "", "set_at_ms": None}
+    return {
+        "origin": origin.value,
+        "set_by": str(rule.get(_SET_BY) or ""),
+        "set_at_ms": rule.get(_SET_AT),
+    }
+
+
+def _said(rule: Any) -> RuleOrigin:
+    said = rule.get(_ORIGIN) if isinstance(rule, Mapping) else None
+    return RuleOrigin.DEFAULT if said == "default" else RuleOrigin.OPERATOR
 
 
 async def origin_of(
@@ -44,6 +70,4 @@ async def origin_of(
 
     node = rule_node_id(tenant, op_id)
     answer = await send("GetNodePropertiesBatch", {"node_ids": [node]}, tenant)
-    held = dict(node_rows(answer)).get(node)
-    said = held.get(_ORIGIN) if isinstance(held, Mapping) else None
-    return RuleOrigin.DEFAULT if said == "default" else RuleOrigin.OPERATOR
+    return _said(dict(node_rows(answer)).get(node))

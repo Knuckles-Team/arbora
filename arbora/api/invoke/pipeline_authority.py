@@ -34,6 +34,7 @@ from arbora.api.invoke.plan import (
     PlanBinding,
     bound_plan,
 )
+from arbora.api.invoke.rule_kinds import RULE_OPERATIONS
 from arbora.api.invoke.run_requests import (
     answers_own_run,
     asking_a_person,
@@ -82,7 +83,7 @@ async def _policy(
     return OpError("POLICY_DENIED", {"reason": "not_allowed_by_policy"})
 
 
-async def _base_authority(
+async def base_authority(
     op: Any, caller: RequestCaller, services: InvokeServices
 ) -> OpError | None:
     for check in (principal_rule, require_scopes):
@@ -221,12 +222,14 @@ async def _gate_subject(
     is gated as the tool it calls (ARBORA-OPS-R867.4). A plan that covers an inner call is
     gated by the rules of both (ARBORA-OPS-R918.20).
     """
-    from arbora.api.ops.approval_rule_admin import RULE_OPERATIONS, gate_subject
+    from arbora.api.ops.approval_rule_admin import gate_subject
 
     if op.id not in RULE_OPERATIONS:
         own = action_class(str(op.id), params)
         return gate_key(op, own, binding.inner)
-    return await gate_subject(op.id, params, services.gate_reader, binding.tenant)
+    return await gate_subject(
+        op.id, params, services.gate_reader, binding.tenant, services.registry
+    )
 
 
 async def _plan_gate(
@@ -250,8 +253,6 @@ async def _subject_changed(
     The rule a change replaces can itself change between the plan and the confirmation;
     a plan issued as an ungated edit must not run as a weakening of the new rule.
     """
-    from arbora.api.ops.approval_rule_admin import RULE_OPERATIONS
-
     if op.id not in RULE_OPERATIONS:
         return None
     try:
@@ -648,7 +649,7 @@ async def authorize(
     refreshed = await _refresh(caller, services)
     if isinstance(refreshed, OpError):
         return refreshed
-    refused = await _base_authority(op, caller, services)
+    refused = await base_authority(op, caller, services)
     if refused is not None:
         return refused
     refused = _run_limits(op, params, fleet_call=decision is not None)

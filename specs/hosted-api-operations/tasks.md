@@ -542,6 +542,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9711 [US1] ARBORA-OPS-R918.1.1 A list is whole, or it says that it is not. Bound to tests/core/test_all_pages.py::test_an_empty_page_with_a_place_to_go_on_is_not_the_end. Size: S, 1 PR, 3 hours.
 - [ ] T431 [US1] ARBORA-OPS-R918.2 Gate class and approver roles come from the engine. Size: M, 1 PR, 4 hours.
 - [x] T9763 [US1] ARBORA-OPS-R918.2.1 An operator's approval rule stands above every bypass. Size: S, 1 PR, 3 hours.
+- [x] T9764 [US1] ARBORA-OPS-R918.43 An operator sets an approval rule, everybody reads the rules that concern them, and an operator takes a rule back. Size: M, 1 PR, 5 hours.
 - [ ] T432 [US1] ARBORA-OPS-R918.3 The approvals.decide write records provenance. Size: M, 1 PR, 4 hours.
 - [ ] T433 [US1] ARBORA-OPS-R918.4 An expired plan item refuses execution. Size: S, 1 PR, 2 hours.
 - [ ] T434 [US1] ARBORA-OPS-R918.5 The approvals.digest read. Size: S, 1 PR, 2 hours.

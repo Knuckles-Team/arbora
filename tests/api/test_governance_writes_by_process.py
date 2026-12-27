@@ -10,6 +10,8 @@ own role check, and a person changes a rule only through ``approvals.rules.set``
 from __future__ import annotations
 
 import contextlib
+import json
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,10 +19,12 @@ import msgpack
 import pytest
 
 from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
+from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.bootstrap import deny_subject_access
 from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.rule_kinds import replaced_rule
 from arbora.api.invoke.rule_origin import rule_node_id
 from arbora.api.ops import approval_rule_admin as admin
 from arbora.api.ops import engine_calls
@@ -45,6 +49,15 @@ class Runtime:
         yield self.client
 
 
+def _operators_rule_of(
+    stored: dict[str, Any], current: list[str]
+) -> dict[str, Any] | None:
+    if not current:
+        return None
+    by = {"approvalRuleOrigin": "operator", "approvalRuleSetBy": "human:bob"}
+    return stored | by
+
+
 def stack(
     monkeypatch: pytest.MonkeyPatch, roles: tuple[str, ...], current: list[str]
 ) -> tuple[Any, EngineDouble, EngineDouble]:
@@ -54,22 +67,44 @@ def stack(
     }
     read = lambda p: [[i, stored if current else None] for i in p["node_ids"]]  # noqa: E731
     caller_client = EngineDouble(GetNodePropertiesBatch=read)
+    held = _operators_rule_of(stored, current)
     process_client = EngineDouble(
-        AddNode=True,
-        RemoveNode=True,
-        CreateNodeIfAbsent=True,
+        BatchUpdate=True,
+        GetNodePropertiesBatch=lambda p: [[i, held] for i in p["node_ids"]],
     )
     ctx = context(caller_client, monkeypatch, tenant="t1")
     ctx.caller = SimpleNamespace(
         tenant="t1", principal="human:ann", roles=roles, engine_claims={}
     )
     ctx.service_identity = False
-    ctx.operation_services = SimpleNamespace(runtime=Runtime(process_client))
+    approvals = SimpleNamespace(missing_step=_approvers_of(ctx))
+    ctx.operation_services = SimpleNamespace(
+        runtime=Runtime(process_client), registry=get_registry(), approvals=approvals
+    )
     return ctx, caller_client, process_client
 
 
+def _approvers_of(ctx: Any) -> Any:
+    """The directory of a tenant in which nobody holds the role ``nobody``."""
+
+    async def missing_step(tenant: str, role: str) -> dict[str, str] | None:
+        assert tenant == ctx.caller.tenant
+        return {"reason": "approver_absent"} if role == "nobody" else None
+
+    return missing_step
+
+
+def batched(client: EngineDouble) -> list[dict[str, Any]]:
+    """What the process wrote, all of it in one engine batch."""
+    ((_, sent),) = [(s[0], s[1]) for s in client.sent if s[0] == "BatchUpdate"]
+    return list(msgpack.unpackb(sent["operations_msgpack"], raw=False))
+
+
+#: An ordinary write, for which arbora has no rule of its own, and one that has its default.
+KIND = "preferences.set"
+GRAVE = "policy.action_rules.remove"
 SET = {
-    "action_kind": "restart.service",
+    "action_kind": KIND,
     "required_role": "ops",
     "quorum": 1,
     "gate_class": "production_qa",
@@ -92,22 +127,16 @@ async def test_an_operator_sets_a_rule_and_the_write_is_the_process_identitys(
     ctx, caller_client, process_client = stack(monkeypatch, ("operator",), [])
     out = await admin.handle_rule_set(ctx, SET, None)  # type: ignore[arg-type]
     assert out["value"]["rule"]["approvalRequiredRole"] == "ops"
-    methods = sorted(sent[0] for sent in process_client.sent)
-    assert methods == ["AddNode", "CreateNodeIfAbsent"]
-    written = {
-        s[1]["node_id"]: msgpack.unpackb(s[1]["properties_msgpack"], raw=False)
-        for s in process_client.sent
-        if s[0] in {"AddNode", "CreateNodeIfAbsent"}
-    }
-    rule = written[rule_node_id("t1", "restart.service")]
+    assert [sent[0] for sent in process_client.sent] == ["BatchUpdate"]
+    written = {op["id"]: op["properties"] for op in batched(process_client)}
+    rule = written[rule_node_id("t1", KIND)]
     assert rule["type"] == "ApprovalRule"
     # The rule names who wrote it.
     said = (rule["approvalRuleOrigin"], rule["approvalRuleSetBy"])
     assert said == ("operator", ctx.caller.principal)
+    assert abs(rule["approvalRuleSetAtMs"] - time.time() * 1000) < 60_000
     # Nothing was written on the person's own client.
-    assert not [
-        s for s in caller_client.sent if s[0] in {"AddNode", "CreateNodeIfAbsent"}
-    ]
+    assert not [s for s in caller_client.sent if s[0] == "BatchUpdate"]
 
 
 @pytest.mark.asyncio
@@ -118,12 +147,12 @@ async def test_a_person_without_the_role_cannot_change_a_rule(
     ctx, _caller, process_client = stack(monkeypatch, ("viewer",), ["ops"])
     for handler, params in (
         (admin.handle_rule_set, SET),
-        (admin.handle_rule_remove, {"action_kind": "restart.service"}),
+        (admin.handle_rule_remove, {"action_kind": KIND}),
     ):
         with pytest.raises(OperationRefused) as refused:
             await handler(ctx, params, None)  # type: ignore[arg-type]
         assert refused.value.code == "POLICY_DENIED"
-    assert not [s for s in process_client.sent if s[0] in {"AddNode", "RemoveNode"}]
+    assert not [s for s in process_client.sent if s[0] == "BatchUpdate"]
 
 
 @pytest.mark.asyncio
@@ -134,22 +163,108 @@ async def test_an_approver_of_the_rule_without_the_operator_role_cannot_change_i
     ctx, _caller, process_client = stack(monkeypatch, ("ops",), ["ops"])
     for handler, params in (
         (admin.handle_rule_set, {**SET, "quorum": 1}),
-        (admin.handle_rule_remove, {"action_kind": "restart.service"}),
+        (admin.handle_rule_remove, {"action_kind": KIND}),
     ):
         with pytest.raises(OperationRefused) as refused:
             await handler(ctx, params, None)  # type: ignore[arg-type]
         assert refused.value.code == "POLICY_DENIED"
         assert refused.value.details["approver_roles"] == ["operator"]
-    assert not [s for s in process_client.sent if s[0] in {"AddNode", "RemoveNode"}]
+    assert not [s for s in process_client.sent if s[0] == "BatchUpdate"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.10")
-async def test_an_operator_removes_a_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("kind", [KIND, GRAVE])
+async def test_a_rule_that_is_taken_back_leaves_arboras_default(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
     ctx, _caller, process_client = stack(monkeypatch, ("operator",), ["ops"])
-    await admin.handle_rule_remove(ctx, {"action_kind": "restart.service"}, None)  # type: ignore[arg-type]
-    removed = [s[1]["node_id"] for s in process_client.sent if s[0] == "RemoveNode"]
-    assert removed == [rule_node_id("t1", "restart.service")]
+    out = await admin.handle_rule_remove(ctx, {"action_kind": kind}, None)  # type: ignore[arg-type]
+    rule, marker = batched(process_client)
+    assert rule["id"] == rule_node_id("t1", kind)
+    if kind == GRAVE:
+        written = rule["properties"]
+        assert (rule["op"], written["approvalRequiredRole"]) == ("add_node", "operator")
+        assert written["approvalRuleOrigin"] == "default"
+        assert "approvalRuleSetBy" not in written
+    else:
+        assert rule == {"op": "remove_node", "id": rule["id"]}
+    assert out["value"]["above_every_bypass"] is False
+    # The marker of the seed keeps the rule that went, the person and the time.
+    kept = marker["properties"]
+    assert json.loads(kept["approvalRuleTakenBack"])["approvalRuleSetBy"] == "human:bob"
+    assert kept["approvalRuleTakenBackBy"] == "human:ann"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.43")
+@pytest.mark.parametrize("stored", [None, "default"])
+async def test_only_a_rule_of_an_operator_can_be_taken_back(
+    monkeypatch: pytest.MonkeyPatch, stored: str | None
+) -> None:
+    ctx, _caller, process_client = stack(monkeypatch, ("operator",), [])
+    own = stored and {"type": "ApprovalRule", "approvalRuleOrigin": stored}
+    process_client.answers["GetNodePropertiesBatch"] = lambda p: [
+        [i, own] for i in p["node_ids"]
+    ]
+    with pytest.raises(OperationRefused) as refused:
+        await admin.handle_rule_remove(ctx, {"action_kind": GRAVE}, None)  # type: ignore[arg-type]
+    assert refused.value.code == "NOT_FOUND"
+    assert not [s for s in process_client.sent if s[0] == "BatchUpdate"]
+
+
+#: A rule that would lock everybody out or would have no effect, and what the refusal says.
+NO_RULE = {
+    "deciding": ("approvals.decide", "operator", "rule_would_close_the_way_back"),
+    "ending the bypass": (
+        "approvals.bypass.off",
+        "operator",
+        "rule_would_close_the_way_back",
+    ),
+    "setting under another role": (
+        "approvals.rules.set",
+        "ops",
+        "only_operators_decide_about_rules",
+    ),
+    "taking back under another role": (
+        "approvals.rules.remove",
+        "ops",
+        "only_operators_decide_about_rules",
+    ),
+    "a role that nobody holds": (
+        KIND,
+        "nobody",
+        "nobody_could_approve_under_this_rule",
+    ),
+    "a read": ("approvals.list", "operator", "no_rule_applies_to_this"),
+    "an unknown operation": ("preferences.sett", "operator", "no_rule_applies_to_this"),
+    "a server without a tool": (
+        "fleet.call:shop",
+        "operator",
+        "no_rule_applies_to_this",
+    ),
+}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.43")
+@pytest.mark.parametrize("case", NO_RULE)
+async def test_no_rule_locks_everybody_out_or_has_no_effect(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    kind, role, reason = NO_RULE[case]
+    ctx, _caller, process_client = stack(monkeypatch, ("operator",), [])
+    params = {**SET, "action_kind": kind, "required_role": role}
+    with pytest.raises(OperationRefused) as refused:
+        await admin.handle_rule_set(ctx, params, None)  # type: ignore[arg-type]
+    said = (refused.value.code, refused.value.details["reason"])
+    assert said == ("POLICY_DENIED", reason)
+    assert not [s for s in process_client.sent if s[0] == "BatchUpdate"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.43")
+def test_a_rule_for_two_people_can_not_be_set() -> None:
+    """No decision holds two people, so nobody could approve under it or take it back."""
+    with pytest.raises(ValueError, match="quorum"):
+        admin.RuleSetParams.model_validate({**SET, "quorum": 2})
 
 
 def _gate(
@@ -167,7 +282,6 @@ def _gate(
     ("existing", "change", "weaker"),
     [
         (_gate(two_person=True), {"role": "ops", "quorum": 1}, True),
-        (_gate(two_person=True), {"role": None, "quorum": 1}, True),
         (_gate(two_person=False), {"role": "other", "quorum": 1}, True),
         (
             _gate(two_person=False, cls="legal_filing"),
@@ -179,7 +293,6 @@ def _gate(
             {"role": "ops", "quorum": 1, "expiry_ms": 120_000},
             True,
         ),
-        (_gate(two_person=False), {"role": None, "quorum": 1}, False),
         (_gate(two_person=False), {"role": "ops", "quorum": 2}, False),
         (
             _gate(two_person=True),
@@ -189,11 +302,6 @@ def _gate(
         (
             _gate(two_person=False),
             {"role": "ops", "quorum": 1, "gate_class": "legal_filing"},
-            False,
-        ),
-        (
-            GateResolution("legal_filing", ("action-approvers",), 600_000, "default"),
-            {"role": "ops", "quorum": 1},
             False,
         ),
     ],
@@ -223,7 +331,7 @@ class _Plans:
 
 
 def _services(two_person: bool) -> Any:
-    gates = {"restart.service": _gate(two_person=two_person)}
+    gates = {KIND: _gate(two_person=two_person)}
 
     async def reader(op_id: str, tenant: str) -> Any:
         found = gates.get(op_id)
@@ -239,7 +347,7 @@ def _services(two_person: bool) -> Any:
     return SimpleNamespace(
         gate_reader=reader,
         plans=_Plans(),
-        registry=SimpleNamespace(digest="d"),
+        registry=get_registry(),
     )
 
 
@@ -265,13 +373,11 @@ async def test_a_two_person_rule_lowered_to_one_is_gated_by_the_rule_it_replaces
 ):
     services = _services(two_person=True)
     gate = await _plan("approvals.rules.set", {**SET, "quorum": 1}, services)
-    assert gate.subject == "restart.service" and gate.two_person is True
+    assert shown_class(gate.subject) == KIND and gate.two_person is True
     assert gate.source == "engine" and gate.approver_roles == ("ops",)
-    assert gate.as_grant()["gate_subject"] == "restart.service"
-    removal = await _plan(
-        "approvals.rules.remove", {"action_kind": "restart.service"}, services
-    )
-    assert removal.subject == "restart.service" and removal.two_person is True
+    assert gate.as_grant()["gate_subject"] == replaced_rule(KIND)
+    removal = await _plan("approvals.rules.remove", {"action_kind": KIND}, services)
+    assert shown_class(removal.subject) == KIND and removal.two_person is True
 
 
 @pytest.mark.asyncio
@@ -283,7 +389,7 @@ async def test_a_single_person_installation_changes_its_one_person_rule_alone() 
     assert gate.subject == "" and gate.source != "engine"
     # A new rule on an operation with none is a first choice, not a weakening.
     fresh = await _plan(
-        "approvals.rules.set", {**SET, "action_kind": "new.op"}, services
+        "approvals.rules.set", {**SET, "action_kind": "memory.write"}, services
     )
     assert fresh.subject == ""
     # A quorum-1 rule still weakens by another role, and its own approver (the operator
@@ -291,7 +397,7 @@ async def test_a_single_person_installation_changes_its_one_person_rule_alone() 
     weaker = await _plan(
         "approvals.rules.set", {**SET, "required_role": "anyone"}, services
     )
-    assert weaker.subject == "restart.service" and weaker.two_person is False
+    assert shown_class(weaker.subject) == KIND and weaker.two_person is False
 
 
 @pytest.mark.asyncio
@@ -334,14 +440,29 @@ def test_the_rule_operations_are_registered_human_undelegated() -> None:
         assert op.principals.name == "HUMAN_UNDELEGATED"
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.43")
+@pytest.mark.parametrize("kind", [GRAVE, "fleet.call:shop:erase"])
+@pytest.mark.parametrize("loose", [True, False])
+async def test_a_first_rule_that_asks_less_than_the_default_waits_for_an_operator(
+    kind: str, loose: bool
+) -> None:
+    """Without a stored rule the default stands there, and that is what is loosened."""
+    role = {True: "ops", False: "operator"}[loose]
+    asked = {**SET, "action_kind": kind, "required_role": role}
+    gate = await _plan("approvals.rules.set", asked, _services(two_person=False))
+    if loose:
+        assert (gate.source, gate.approver_roles) == ("builtin", ("operator",))
+        assert shown_class(gate.subject) == kind
+    else:
+        assert gate.subject == ""
+
+
 @pytest.mark.spec("ARBORA-OPS-R918.16")
 def test_a_deployment_covers_each_operation_that_writes_a_record() -> None:
     """The service identity holds the scope that each of these operations runs with."""
     writers = {
         "approvals.receipt.issue",
         "approvals.receipt.spend",
-        "approvals.rules.set",
-        "approvals.rules.remove",
         "approvals.step.admit",
         "approvals.step.report",
         "order.proposal.confirm",
@@ -380,8 +501,6 @@ def test_the_role_list_never_lets_the_process_act_for_a_person() -> None:
 ON_THE_OWN_TENANT = {
     "approvals.receipt.issue",
     "approvals.receipt.spend",
-    "approvals.rules.remove",
-    "approvals.rules.set",
     "approvals.step.admit",
     "approvals.step.report",
     "decide.commit",

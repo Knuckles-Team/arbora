@@ -13,7 +13,7 @@ import pytest
 from test_invoke_contract import engine_gate, operation, run, setup_services
 from test_invoke_governance import fleet_decision
 
-from arbora.api.invoke.action_class import action_class, parent_class
+from arbora.api.invoke.action_class import action_class, parent_class, shown_class
 from arbora.api.invoke.autonomy import Verdict
 from arbora.api.invoke.eg_audit import EgAuditAdapter
 from arbora.api.invoke.gate_class import (
@@ -310,16 +310,16 @@ def test_only_an_unresolved_engine_answer_falls_back(gate: str, expected: Any) -
             ("approvals.rules.remove", None),
             TRUSTED,
         ),
-        # The general rule is as strict, or the strict default takes over.
+        # Also when the general rule is as strict: the bypass counts again afterwards.
         (
             {TRUSTED: _rule("editors"), "fleet.call": _rule("editors")},
             ("approvals.rules.remove", None),
-            "approvals.rules.remove",
+            TRUSTED,
         ),
         (
             {TRUSTED: _rule("editors")},
             ("approvals.rules.remove", None),
-            "approvals.rules.remove",
+            TRUSTED,
         ),
     ],
 )
@@ -330,8 +330,8 @@ def test_a_rule_change_that_loosens_a_tool_is_gated_by_the_rule_it_replaces(
     params: dict[str, Any] = {"action_kind": TRUSTED}
     if role is not None:
         params |= {"required_role": role, "expiry_ms": 60_000}
-    subject = gate_subject(op_id, params, _reader(rules), "tenant-a")
-    assert asyncio.run(subject) == gated_as
+    subject = gate_subject(op_id, params, _reader(rules), "tenant-a", ())
+    assert shown_class(asyncio.run(subject)) == gated_as
 
 
 def test_the_class_is_unambiguous_and_fits_the_engine_bound() -> None:

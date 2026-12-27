@@ -33,6 +33,7 @@ from arbora.api.invoke.attempts import key_of_attempt
 from arbora.api.invoke.attended import own_factor
 from arbora.api.invoke.gate_class import GATE_CLASSES, GateClass
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.rule_kinds import RULE_OPERATIONS
 from arbora.api.invoke.steps import LOCAL_PAGE
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.approval_content import (
@@ -262,10 +263,6 @@ async def _read(context: Any, approval_id: str) -> Mapping[str, Any]:
     return lease
 
 
-#: The operations that change an approval rule; the approver reads the old one beside it.
-_RULE_CHANGES = frozenset({"approvals.rules.set", "approvals.rules.remove"})
-
-
 async def _rule_beside(
     approvals: Approvals,
     tenant: str,
@@ -273,7 +270,7 @@ async def _rule_beside(
     request: Mapping[str, Any],
 ) -> dict[str, Any]:
     """For an open change of an approval rule: the rule that it replaces."""
-    if item["op"] not in _RULE_CHANGES or item["state"] != "pending":
+    if item["op"] not in RULE_OPERATIONS or item["state"] != "pending":
         return {}
     try:
         changed = json.loads(request["arguments"])["action_kind"]

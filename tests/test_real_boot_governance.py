@@ -109,8 +109,6 @@ def doors() -> Iterator[dict[str, Any]]:
 
 
 REFUSED: dict[str, tuple[str, dict[str, Any]]] = {
-    "approvals.rules.set": ("ann", RULE),
-    "approvals.rules.remove": ("ann", {"action_kind": RULE["action_kind"]}),
     "approvals.receipt.issue": (
         "ann",
         {"approval_id": "a1", "operation": "o1", "proposal_digest": "b" * 64},

@@ -1372,9 +1372,8 @@ def _with_page(refused: OpError, person: ConfirmingPerson | None) -> OpError:
 
 #: What a person can do about a call without a rule, and about an order or a transfer.
 _WHERE = (
-    "arbora has a default approval rule for each such operation and could not store the one "
-    "for {}; the operator of the host looks at approval_seed in the health report, and "
-    "arbora stores the rule at a later call",
+    "a signed-in person with the role operator stores the missing approval rule for {} "
+    "with approvals.rules.set",
     "arbora carries out no order and no transfer in this version, also with an approval "
     "rule for {}; carry it out at the exchange or the bank",
 )

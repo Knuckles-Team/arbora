@@ -384,6 +384,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R053.8 | `tests/api/test_approvals_one_list.py` (L2). | One question for each rule and run in one list; the next list asks again; a decision always asks. |
 | ARBORA-HOST-R053.9 | `tests/a2a/test_team_coordination_served.py` (L2). | A run whose channel is down writes its whole team in one change; a run with its channel asks no team question and leaves no team node. |
 | ARBORA-HOST-R055 | `tests/architecture/test_service_calls_exist.py::test_each_call_on_a_port_of_the_services_has_a_target` (L2), and `test_the_reader_sees_a_call_without_a_target` in the same file. | No call on a port lacks its target, and the reader reports a name that the class does not have. |
+| ARBORA-HOST-R056 | `tests/observability/test_loop_rounds.py::test_a_loop_that_stopped_is_named` (L2, planned). | A loop that ends its rounds is named. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
 

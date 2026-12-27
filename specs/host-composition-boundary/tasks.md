@@ -307,4 +307,5 @@
 - [x] T9737 [US1] ARBORA-HOST-R053.8 Ask each equal question of one approval list once.
 - [x] T9745 [US1] ARBORA-HOST-R053.9 Write a team only for a run whose channel is down, in one change.
 - [x] T9761 [US1] ARBORA-HOST-R055 Check that each call on a port of the invoke services has a target. Evidence: `tests/architecture/test_service_calls_exist.py::test_each_call_on_a_port_of_the_services_has_a_target`.
+- [ ] T9766 [US1] ARBORA-HOST-R056 The scrape shows what is served and which loops still work. Bound to tests/observability/test_loop_rounds.py::test_a_loop_that_stopped_is_named. Size: S, 1 PR, 3 hours.
   - Files: `arbora/api/ops/approval_host.py`, `arbora/api/ops/approvals.py`.

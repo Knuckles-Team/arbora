@@ -1,66 +1,77 @@
-"""A person changes an approval rule through this operation (ARBORA-OPS-R918.10).
+"""An operator sets an approval rule and takes it back (ARBORA-OPS-R918.10, R918.43).
 
 Approval rules are ``ApprovalRule`` nodes the engine reads to decide who approves an
 operation, and the engine lets only its System identity write one (MEDULLA-IDENTITY-R760.8):
 a person or an agent cannot create, change or remove one through a generic graph write. So
 a rule changes here. The caller is an undelegated human who holds the ``operator`` role,
 and only that role: a role the rule names approves the operation, it never edits the rule.
-A change that weakens an existing rule (a lower quorum, a removal of a two-person rule,
-another required role, a less strict gate class, a longer expiry) is gated by the rule it
-replaces, through the ordinary plan approval gate: the plan files an approval item for that
-rule's approver roles, and a two-person rule needs a second person. The write is made
-with the process identity after those checks. ``approvals.rules.set`` replaces the operation's rule and
-``approvals.rules.remove`` removes it, so the operation falls back to the strict default
-gate. Both mark the operation as handled by the seed, so the seed never writes its default
-beside an operator's choice or back over a removal.
+
+A change that asks less than what stands now is gated by what it replaces, through the
+ordinary plan approval gate. What stands is the stored rule and, without one, arbora's own
+default. So a first rule can loosen too. Taking back an operator's rule always does, because
+the bypass counts again: it is gated by that rule. Arbora's default is stored in its place
+at once, and the marker of the seed keeps who took which rule back, and when. The write is
+made with the process identity after those checks.
+
+A rule for two people can not be set: a decision holds one person, so nobody could ever
+approve under it, or take it back (ARBORA-OPS-R918.24).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+import time
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import Any, Literal
 
 import msgpack
 from pydantic import Field
 
-from arbora.api.invoke.action_class import parent_class
 from arbora.api.invoke.approval_rules import (
     OPERATOR_ROLE,
     rule_properties,
     seed_marker,
 )
 from arbora.api.invoke.gate_class import (
+    BUILT_IN,
     GATE_CLASSES,
     GateClass,
     GateReader,
     GateResolution,
+    NoPlan,
     current_gate,
 )
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.rule_kinds import (
+    RULE_OPERATIONS,
+    default_rule,
+    is_guarded,
+    replaced_rule,
+    rule_refusal,
+)
 from arbora.api.invoke.rule_origin import (
     RuleOrigin,
     origin_properties,
     rule_node_id,
+    shown_origin,
 )
 from arbora.api.ops import _common
+from arbora.api.ops.approval_host import approvals_of
 from arbora.api.ops.approvals import caller_roles
-from arbora.api.ops.engine_calls import PROCESS_SCOPE, engine_send_as_process
+from arbora.api.ops.engine_calls import engine_send_as_process, governance_record
 from arbora.api.registry import (
     AuditClass,
     Composite,
     Confirm,
     Effect,
-    Executor,
     Idempotency,
     OpSpec,
     PrincipalRule,
-    SubjectRef,
-    SubjectSource,
     Verb,
 )
 
 SCOPE = "approvals:decide"
-RULE_OPERATIONS = frozenset({"approvals.rules.set", "approvals.rules.remove"})
 _MIN_EXPIRY_MS = 60_000
 _MAX_EXPIRY_MS = 24 * 60 * 60 * 1000
 
@@ -72,7 +83,8 @@ _ACTION_KIND = Field(min_length=1, max_length=256, pattern=r"^[^\[]")
 class RuleSetParams(_common.Params):
     action_kind: str = _ACTION_KIND
     required_role: str = Field(min_length=1, max_length=128)
-    quorum: Literal[1, 2] = 1
+    #: How many people approve; a decision holds one person, so no other number has a way.
+    quorum: Literal[1] = 1
     gate_class: GateClass = "production_qa"
     expiry_ms: int = Field(default=_MAX_EXPIRY_MS, ge=_MIN_EXPIRY_MS, le=_MAX_EXPIRY_MS)
 
@@ -83,10 +95,6 @@ class RuleRemoveParams(_common.Params):
 
 class RuleResult(_common.Params):
     value: dict[str, Any]
-
-
-def _pack(value: Mapping[str, Any]) -> bytes:
-    return msgpack.packb(dict(value), use_bin_type=True)
 
 
 async def _require_rule_authority(context: Any, action_kind: str) -> None:
@@ -104,24 +112,14 @@ async def _require_rule_authority(context: Any, action_kind: str) -> None:
 def weakens(
     existing: GateResolution,
     *,
-    role: str | None,
+    role: str,
     quorum: int,
     gate_class: str | None,
     expiry_ms: int | None,
 ) -> bool:
-    """Whether a replacement is less strict than the engine rule it replaces.
-
-    ``role`` None with ``gate_class`` None is a removal. Only a rule the engine
-    named is compared: without one the operation sits on the strict default and
-    any rule an operator writes is a first choice, not a weakening.
-    """
-    if existing.source != "engine":
-        return False
-    held = 2 if existing.two_person else 1
-    if quorum < held:
+    """Whether a rule asks less than ``existing``, which stands there now."""
+    if quorum < (2 if existing.two_person else 1):
         return True
-    if role is None:
-        return existing.two_person
     if set(existing.approver_roles) != {role}:
         return True
     if _looser_class(gate_class, existing.gate_class):
@@ -135,111 +133,173 @@ def _looser_class(new: str | None, held: str) -> bool:
     return new in order and held in order and order.index(new) > order.index(held)
 
 
-async def _removal_weakens(
-    kind: str, existing: GateResolution, reader: GateReader, tenant: str
-) -> bool:
-    """Whether the operation is gated less strictly once its rule is gone.
+def _standing(
+    stored: GateResolution, kind: str, operations: Iterable[Any]
+) -> GateResolution | None:
+    """What asks a person for ``kind`` now: the stored rule, else arbora's default."""
+    if stored.asks:
+        return stored
+    if not is_guarded(kind, operations):
+        return None
+    own = default_rule("", kind, operations)
+    return BUILT_IN if own is None else replace(BUILT_IN, gate_class=_class_of(own))
 
-    A called tool then falls back to the rule of ``fleet.call`` (ARBORA-OPS-R867.4), so its
-    rule is compared with that one; any other operation falls back to the strict default.
-    """
-    parent = parent_class(kind)
-    next_gate = None if parent is None else await current_gate(reader, parent, tenant)
-    if next_gate is None or next_gate.source == "default":
-        return weakens(existing, role=None, quorum=1, gate_class=None, expiry_ms=None)
-    if next_gate.source == "none":
-        return existing.source == "engine"
-    return weakens(
-        existing,
-        role=",".join(next_gate.approver_roles),
-        quorum=2 if next_gate.two_person else 1,
-        gate_class=next_gate.gate_class,
-        expiry_ms=next_gate.expires_in_ms,
-    )
+
+def _class_of(rule: tuple[str, Mapping[str, Any]]) -> str:
+    return str(rule[1]["approvalGateClass"])
+
+
+def _subject_of_set(
+    params: Mapping[str, Any], stored: Any, known: tuple[Any, ...]
+) -> str:
+    """The rule that gates a new rule: a loosening asks the one that stands now."""
+    kind = str(params["action_kind"])
+    new = RuleSetParams.model_validate(dict(params))
+    refusal = rule_refusal(kind, new.required_role, known)
+    if refusal:
+        raise NoPlan(refusal)
+    standing = _standing(stored, kind, known)
+    if standing and _loosens(standing, new):
+        return replaced_rule(kind)
+    return "approvals.rules.set"
 
 
 async def gate_subject(
-    op_id: str, params: Mapping[str, Any], reader: GateReader, tenant: str
+    op_id: str,
+    params: Mapping[str, Any],
+    reader: GateReader,
+    tenant: str,
+    operations: Iterable[Any],
 ) -> str:
-    """The operation whose rule gates this plan: the replaced rule's, for a weakening."""
-    if op_id not in RULE_OPERATIONS:
-        return op_id
+    """The rule that gates this plan: for a loosening the one that stands now.
+
+    Raises:
+        NoPlan: no rule can stand for this action, or not with this role.
+    """
     kind = str(params.get("action_kind", ""))
-    if not kind:
+    if op_id not in RULE_OPERATIONS or not kind:
         return op_id
     # A rule that cannot be read is not "no rule": the change then waits.
-    existing = await current_gate(reader, kind, tenant)
+    stored = await current_gate(reader, kind, tenant)
     if op_id == "approvals.rules.remove":
-        changed = await _removal_weakens(kind, existing, reader, tenant)
-    else:
-        new = RuleSetParams.model_validate(dict(params))
-        changed = weakens(
-            existing,
-            role=new.required_role,
-            quorum=int(new.quorum),
-            gate_class=new.gate_class,
-            expiry_ms=new.expiry_ms,
-        )
-    return kind if changed else op_id
+        return replaced_rule(kind)
+    return _subject_of_set(params, stored, tuple(operations))
 
 
-async def _mark_handled(context: Any, tenant: str, action_kind: str) -> None:
-    marker_id, marker = seed_marker(tenant, action_kind)
-    await engine_send_as_process(
-        context,
-        "CreateNodeIfAbsent",
-        {"node_id": marker_id, "properties_msgpack": _pack(marker)},
+def _loosens(standing: GateResolution, new: RuleSetParams) -> bool:
+    return weakens(
+        standing,
+        role=new.required_role,
+        quorum=int(new.quorum),
+        gate_class=new.gate_class,
+        expiry_ms=new.expiry_ms,
     )
+
+
+async def _require_can_stand(context: Any, params: Mapping[str, Any]) -> None:
+    """The rule covers something, and somebody can approve under it now."""
+    kind, role = params["action_kind"], params["required_role"]
+    reason = rule_refusal(kind, role, context.operation_services.registry)
+    if reason:
+        raise OperationRefused("POLICY_DENIED", {"reason": reason})
+    missing = await approvals_of(context).missing_step(str(context.caller.tenant), role)
+    if missing is not None:
+        raise OperationRefused(
+            "POLICY_DENIED",
+            {
+                "reason": "nobody_could_approve_under_this_rule",
+                "next_step": "give the role to a person first, then set the rule",
+            },
+        )
 
 
 async def handle_rule_set(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Replace one operation's approval rule with the operator's choice."""
-    tenant = str(context.caller.tenant)
-    await _require_rule_authority(context, params["action_kind"])
+    tenant, kind = str(context.caller.tenant), params["action_kind"]
+    await _require_rule_authority(context, kind)
+    await _require_can_stand(context, params)
+    person = str(context.caller.principal)
     properties = rule_properties(
         tenant,
-        params["action_kind"],
+        kind,
         role=params["required_role"],
         quorum=int(params["quorum"]),
         gate_class=params["gate_class"],
         expiry_ms=int(params["expiry_ms"]),
-    ) | origin_properties(RuleOrigin.OPERATOR, str(context.caller.principal))
-    await engine_send_as_process(
+    ) | origin_properties(RuleOrigin.OPERATOR, person, _now_ms())
+    await _written(
         context,
-        "AddNode",
-        {
-            "node_id": rule_node_id(tenant, params["action_kind"]),
-            "properties_msgpack": _pack(properties),
-        },
+        _node(rule_node_id(tenant, kind), properties),
+        _node(*seed_marker(tenant, kind)),
     )
-    await _mark_handled(context, tenant, params["action_kind"])
     return {
         "value": {
             "rule": properties,
-            "changed_by": str(context.caller.principal),
+            "changed_by": person,
             "above_every_bypass": True,
         }
     }
 
 
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _node(node_id: str, properties: Mapping[str, Any]) -> dict[str, Any]:
+    return {"op": "add_node", "id": node_id, "properties": dict(properties)}
+
+
+async def _written(context: Any, *operations: dict[str, Any]) -> None:
+    """The rule and the marker of the seed in one engine batch: both land or none."""
+    packed = msgpack.packb(list(operations), use_bin_type=True)
+    await engine_send_as_process(context, "BatchUpdate", {"operations_msgpack": packed})
+
+
+async def _operators_rule(context: Any, node_id: str) -> dict[str, Any]:
+    """The rule of an operator under ``node_id``; arbora's own can not be taken back."""
+    held = await governance_record(context, node_id) or {}
+    own = shown_origin(held)["origin"] == RuleOrigin.DEFAULT.value
+    if held.get("type") != "ApprovalRule" or own:
+        reason = "there is no rule of an operator for this action"
+        raise OperationRefused("NOT_FOUND", {"reason": reason})
+    return held
+
+
+def _default_again(
+    default: tuple[str, dict[str, Any]] | None, node_id: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The write that ends an operator's rule, and the rule that then stands."""
+    if default is None:
+        return {"op": "remove_node", "id": node_id}, {}
+    return _node(*default), default[1]
+
+
 async def handle_rule_remove(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Remove one operation's approval rule; the operation then needs the strict default."""
-    tenant = str(context.caller.tenant)
-    await _require_rule_authority(context, params["action_kind"])
-    await _mark_handled(context, tenant, params["action_kind"])
-    await engine_send_as_process(
-        context,
-        "RemoveNode",
-        {"node_id": rule_node_id(tenant, params["action_kind"])},
-    )
+    """Take one operator's rule back; arbora's default stands there from then on."""
+    tenant, kind = str(context.caller.tenant), params["action_kind"]
+    await _require_rule_authority(context, kind)
+    node_id = rule_node_id(tenant, kind)
+    held = await _operators_rule(context, node_id)
+    person = str(context.caller.principal)
+    marker_id, marker = seed_marker(tenant, kind)
+    kept = {
+        "approvalRuleTakenBack": json.dumps(held, sort_keys=True),
+        "approvalRuleTakenBackBy": person,
+        "approvalRuleTakenBackAtMs": _now_ms(),
+    }
+    default = default_rule(tenant, kind, context.operation_services.registry)
+    after, rule = _default_again(default, node_id)
+    await _written(context, after, _node(marker_id, {**marker, **kept}))
     return {
         "value": {
-            "removed": params["action_kind"],
-            "changed_by": str(context.caller.principal),
+            "removed": kind,
+            "changed_by": person,
+            "rule": rule,
+            "above_every_bypass": False,
         }
     }
 
@@ -260,12 +320,9 @@ def _op(
         result=RuleResult,
         binding=Composite(handler=f"arbora.api.ops.approval_rule_admin.{handler}"),
         effect=effect,
-        executor=Executor.SERVICE,
-        subject=SubjectRef(source=SubjectSource.CALLER_TENANT),
         idempotency=Idempotency.KEY_REQUIRED,
         audit=AuditClass.IDENTITY_CHAIN,
         scopes=frozenset({SCOPE}),
-        executor_scopes=frozenset({PROCESS_SCOPE}),
         principals=PrincipalRule.HUMAN_UNDELEGATED,
         confirm=Confirm.PLAN,
     )
@@ -281,7 +338,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         _op(
             "approvals.rules.remove",
-            "Remove the approval rule of one operation",
+            "Take an operator's approval rule of one operation back",
             RuleRemoveParams,
             "handle_rule_remove",
             Effect.DESTRUCTIVE,

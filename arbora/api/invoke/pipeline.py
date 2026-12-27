@@ -66,7 +66,6 @@ from arbora.api.invoke.milder_effect import as_approved, changed_meanwhile
 from arbora.api.invoke.open_calls import Called
 from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
-    _base_authority,
     _effect,
     _effect_authority_valid,
     _plan_gated,
@@ -74,6 +73,7 @@ from arbora.api.invoke.pipeline_authority import (
     _valid_fleet_decision,
     approval_wait,
     authorize,
+    base_authority,
     console_gate,
     shows_held_plan,
     split_envelope,
@@ -577,7 +577,7 @@ async def _resolve(
     if isinstance(refreshed, OpError):
         return refreshed
     # Base scopes/principals apply even to fleet metadata resolution.
-    refused = await _base_authority(op, refreshed, services)
+    refused = await base_authority(op, refreshed, services)
     if refused is not None:
         return refused
     effective = await _effective_op(op, arguments, refreshed, services)

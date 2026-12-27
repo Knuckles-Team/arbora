@@ -709,6 +709,9 @@ passwords, send data and extend this mode. Use it for a limited time.
   a person may do on the approval page, a rule for two people, every approval rule that an
   operator stored (a request says `above_every_bypass`), a rule that can not be read,
   and a server set to `all` in `FLEET_ALWAYS_ASK` stay as they are.
+- An operator sets such a rule on their own page with `approvals.rules.set`, and takes it back
+  with `approvals.rules.remove`, which waits for the approver of that rule. Arbora's own rule
+  counts again at once. `approvals.rules.list` shows each rule with who set it and when.
 - `approvals.bypass.get` says whether it is on, for which session, until when and what it
   covers. Other people see only that somebody has it on.
 - Arbora records each execution before it happens. You see them in `approvals.list`, and you

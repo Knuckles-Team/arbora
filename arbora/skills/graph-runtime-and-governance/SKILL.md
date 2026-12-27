@@ -37,7 +37,7 @@ exist: search with `find(intent="...")`.
 | May this caller do this | `access.check`, `access.explain_policy` |
 | Temporary rights | `access.elevation.request`, `access.elevation.list`, `access.elevation.revoke` |
 | Policies | `policy.read`, `policy.bundle.validate`, `policy.bundle.bind` |
-| Approvals and their rules | `approvals.list`, `approvals.decide`, `approvals.rules.set` |
+| Approvals and their rules | `approvals.list`, `approvals.decide`, `approvals.rules.list`, `approvals.rules.set`, `approvals.rules.remove` |
 | Connected servers and tools | `fleet.servers`, `fleet.tools`, `fleet.catalog.search`, `fleet.servers.register` |
 | Seed missing secrets of a service | `secrets.sync` |
 | Maintenance | `ops.maintenance.status`, `ops.maintenance.run` |

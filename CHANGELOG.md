@@ -153,6 +153,11 @@
 
 ### Changed
 
+- An operator sets an approval rule with `approvals.rules.set` and takes it back with
+  `approvals.rules.remove`; a served Arbora refused both before. Arbora's own rule counts again at
+  once. A first rule that asks less than Arbora's own now waits for an operator too, and no rule
+  can lock everybody out. `approvals.rules.list` shows the rules that concern you, who set them
+  and when. A rule for two people is refused, because nobody could approve under it.
 - An approval rule that an operator stored stands above every bypass, also when it says the same as the rule that Arbora brings. Each rule names who wrote it, and a request says `above_every_bypass`.
 - **A server that Arbora calls with one login for everybody now has readers and writers.** Until
   you choose them, only the administrators use it, or the person whose login it is. Before, every

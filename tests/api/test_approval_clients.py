@@ -33,6 +33,7 @@ from arbora.api.invoke.personal_acts import (
     is_personal,
 )
 from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.rule_kinds import RULE_OPERATIONS
 from arbora.api.invoke.steps import AnonymousCaller
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
@@ -202,6 +203,59 @@ def test_a_change_of_what_is_trusted_is_a_persons_own_act(
     assert isinstance(answer, OpError) and answer.code == "POLICY_DENIED"
     assert answer.details["reason"] == "approval_client_unknown"
     assert not runtime.calls
+
+
+#: Who else could ask, beside the operator on their own page.
+NOT_THE_OPERATOR: dict[str, dict[str, Any]] = {
+    "a program": {"client": ""},
+    "the client of an agent": {"client": "agent-app"},
+    "a delegated agent": {"client": "page", "delegated": True},
+    "a service": {"client": "page", "principal_kind": "service"},
+    "an agent": {"client": "page", "principal_kind": "agent"},
+}
+
+
+REFUSED_TO_OTHERS = {"POLICY_DENIED", "PRINCIPAL_NOT_ALLOWED", "UNAUTHENTICATED"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.43")
+@pytest.mark.parametrize("op_id", sorted(RULE_OPERATIONS))
+@pytest.mark.parametrize("way", [*NOT_THE_OPERATOR, "a run", "a schedule"])
+def test_only_the_operator_in_person_changes_an_approval_rule(
+    monkeypatch: pytest.MonkeyPatch, op_id: str, way: str
+) -> None:
+    served = get_registry().get(op_id)
+    assert served is not None
+    asked = operation(id=op_id, principals=served.principals, confirm=served.confirm)
+    services, runtime, *_ = setup_services(asked)
+    monkeypatch.setattr(services.config, "auth_approval_clients", ["page"])
+
+    def answer(**facts: Any) -> Any:
+        """The call, and when it is only previewed, the call with that plan."""
+        who = caller(**{"client": "page", **facts})
+        first = run(services, supplied=who, op_id=op_id)
+        if isinstance(first, OpError):
+            return first
+        ref = first.details["plan_ref"]
+        return run(services, supplied=who, op_id=op_id, plan_ref=ref)
+
+    in_person = answer()
+    assert getattr(in_person, "code", "OK") not in REFUSED_TO_OTHERS, in_person
+    carried_out = len(runtime.calls)
+    if way in NOT_THE_OPERATOR:
+        refused = answer(**NOT_THE_OPERATOR[way])
+    else:
+        # A schedule starts an agent run in the session of the person who made it.
+        origin = {"a run": "web", "a schedule": "schedule"}[way]
+        page = session("page")
+        with (
+            use_session(page),
+            RunOriginRegistry().agent_run_origin_scope(page, origin, "run"),
+        ):
+            refused = answer()
+    assert isinstance(refused, OpError), refused
+    assert refused.code in REFUSED_TO_OTHERS, refused
+    assert len(runtime.calls) == carried_out
 
 
 #: What an operation changes trust, rights, admission or an approval by its name or scope.

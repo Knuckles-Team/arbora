@@ -81,6 +81,10 @@ ORDINARY = "OrdinaryTask"
 WRITE = ("kg:read", "kg:write", "node:write")
 
 
+async def _nothing_missing(_tenant: str, _role: str) -> None:
+    """Somebody holds each role."""
+
+
 class Host:
     """The process, one signed-in person and the engine they share."""
 
@@ -140,7 +144,11 @@ class Host:
                 "tool_declarations": _Playbooks(),
             },
         )
-        services = SimpleNamespace(runtime=runtime)
+        services = SimpleNamespace(
+            runtime=runtime,
+            registry=get_registry(),
+            approvals=SimpleNamespace(missing_step=_nothing_missing),
+        )
         with use_session(self.person):
             async with execution_context(op, caller, runtime) as context:
                 context = replace(context, operation_services=services)
@@ -204,14 +212,14 @@ async def _receipt(host: Host) -> None:
 
 async def _rules(host: Host) -> None:
     params = {
-        "action_kind": "files.remove",
+        "action_kind": "preferences.set",
         "required_role": "operator",
         "quorum": 1,
-        "gate_class": "destructive",
+        "gate_class": "production_qa",
         "expiry_ms": 60_000,
     }
     await host.handled("approvals.rules.set", params)
-    await host.handled("approvals.rules.remove", {"action_kind": "files.remove"})
+    await host.handled("approvals.rules.remove", {"action_kind": "preferences.set"})
     await host.handled("approvals.rules.set", params)
 
 

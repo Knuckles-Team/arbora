@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from arbora.api.invoke.pipeline_authority import _base_authority
+from arbora.api.invoke.pipeline_authority import base_authority
 from arbora.api.invoke.steps import AnonymousCaller, authenticate
 from arbora.api.mcp.caller import caller_from_session
 from arbora.api.registry import Effect, PrincipalRule
@@ -65,7 +65,7 @@ async def test_anonymous_reads_and_writes_retain_canonical_policy(local_mode, ef
         effect=effect,
     )
     policy = SimpleNamespace(check_op=AsyncMock(return_value=False))
-    result = await _base_authority(
+    result = await base_authority(
         operation, caller, SimpleNamespace(policy_gate=policy)
     )
     assert result is not None and result.code == "POLICY_DENIED"

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.approval_seeding import (
     INITIAL,
     SEED_EDGES,
@@ -184,13 +185,13 @@ def test_a_rule_change_waits_for_the_rule_it_replaces() -> None:
     }
 
     def subject(op: str) -> str:
-        return asyncio.run(gate_subject(op, change, read, "t1"))
+        return asyncio.run(gate_subject(op, change, read, "t1", OPERATIONS))
 
     for op in ("approvals.rules.set", "approvals.rules.remove"):
         with pytest.raises(GateUnreadable):
             subject(op)
     engine.fault, now[0] = None, 61.0
-    assert subject("approvals.rules.set") == GATED
+    assert shown_class(subject("approvals.rules.set")) == GATED
 
 
 @pytest.mark.spec("ARBORA-OPS-R992.2")

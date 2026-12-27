@@ -761,6 +761,7 @@ Each test below is named by its requirement row, has no running implementation y
 - `ARBORA-FLEET-R099.10`: L4 `tests/test_usecase_workflows.py::test_a_plan_that_works_three_times_is_offered_once` (planned).
 - `ARBORA-FLEET-R099.6`: L2 `tests/test_usecase_workflows.py::test_each_case_is_registered_once_and_changes_with_its_catalogue` (planned).
 - `ARBORA-FLEET-R099.12`: L2 `tests/test_usecase_workflows.py::test_find_shows_a_workflow_with_its_prompt_and_its_timetable` (planned).
+- `ARBORA-FLEET-R171`: L4 `tests/identity/test_connect_real_boot.py::test_a_person_adds_a_server_for_themselves` (planned).
 - `ARBORA-FLEET-R099.7`: L4 `tests/scenarios/test_use_case_prompt_real_boot.py::test_a_prompt_and_a_name_start_the_same_agents_and_both_end`.
 - `ARBORA-FLEET-R099.8`: L4 `tests/test_usecase_workflows.py::test_a_changed_agent_gives_new_versions_and_a_person_confirms_their_own` (planned).
 - `ARBORA-FLEET-R099.9`: L1 `tests/test_usecase_workflows.py::test_a_case_with_many_tools_is_served`.
