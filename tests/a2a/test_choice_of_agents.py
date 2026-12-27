@@ -268,3 +268,13 @@ async def test_the_plan_is_shown_and_nothing_starts(
     assert [step.agent_id for step in shown.graph.steps] == [MAILER]
     with pytest.raises(OperationRefused, match="UNAVAILABLE"):
         await plan_shown(SimpleNamespace(choice=None), "x")
+
+
+@pytest.mark.spec("ARBORA-A2A-R045")
+async def test_an_agent_of_a_folder_is_never_chosen_without_one(
+    engine: ChoosingEngine, authority: Authority
+) -> None:
+    engine.agents = {"folder-coder": 0.5, MAILER: 0.1}
+    start = await _start(authority, "Find the tool that reads a note")
+    assert (start.route, start.choice["id"]) == (ASSISTANT, "arbora")
+    assert "works only in an opened folder" in start.choice["reason"]

@@ -17,7 +17,7 @@ from typing import Any
 
 from arbora.api.domain.a2a.models import A2ARouteDecision
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.builtin_agents.content import DEFAULT_AGENT_IDS
+from arbora.builtin_agents.content import DEFAULT_AGENT_IDS, works_only_in_a_folder
 from arbora.core.a2a_errors import A2AIdempotencyConflict
 from arbora.core.agent_names import FLEET_AGENT_NAME
 from arbora.core.budget_scope import used_before_a_run
@@ -93,6 +93,9 @@ _NO_AGENT = MappingProxyType(
 _ASSISTANT = A2ARouteDecision(
     agent_name=FLEET_AGENT_NAME, selection_mode="default-agent"
 )
+
+#: No request that comes here has a folder; a session in one names its agent itself.
+_NEEDS_A_FOLDER = "the agent that speaks of it works only in an opened folder"
 
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
 
@@ -269,18 +272,13 @@ class AgentChoice:
             try:
                 record = await self._answered(asked, tenant, _NO_AGENT)
             except _NotIt as none:
-                # The engine names the first of many and counts the others, so it is asked
-                # again. Each round names at least one more part, so this ends.
-                more = {
-                    step.step_id: _why_left(none.parts[step.step_id])
-                    for step in graph.steps
-                    if step.step_id in none.parts.keys() - left.keys()
-                }
-                if not more:
-                    raise PartsUnusable(none.reason) from none
-                left |= more
+                left |= _named_now(graph, none, left)
                 continue
-            return list(record["answer"]["value"].get("agent_choices") or ()), left
+            chosen = list(record["answer"]["value"].get("agent_choices") or ())
+            astray = _without_their_folder(chosen)
+            if not astray:
+                return chosen, left
+            left |= astray
 
     async def _workflow(self, text: str, tenant: str) -> Chosen:
         from medulla.decision_client import workflow_question_request
@@ -311,12 +309,8 @@ class AgentChoice:
         asked = agent_plan_request(tenant, _QUESTION, query, dict(self._schema(tenant)))
         record = await self._answered(asked, tenant, _NO_AGENT)
         [choice] = record["answer"]["value"]["agent_choices"]
-        speakers = _speakers(choice)
         reason = f"it speaks of: {', '.join(choice['words'])}"
-        if speakers[0].id in DEFAULT_AGENT_IDS:
-            # Each of them is the assistant of the person, under the name of its door.
-            return Chosen("assistant", reason, candidates=speakers)
-        return Chosen("agent", reason, speakers[0].id, speakers)
+        return _doer(_speakers(choice), reason)
 
     async def _answered(
         self, asked: dict[str, Any], tenant: str, reasons: Mapping[str, str]
@@ -362,6 +356,44 @@ def _parts_without(code: str, detail: str) -> dict[str, tuple[str, ...]]:
         return {}
     rows = (row.partition(": ") for row in detail.split("; ") if row)
     return {part: tuple(filter(None, tied.split(", "))) for part, _, tied in rows}
+
+
+def _named_now(
+    graph: RunGraph, none: _NotIt, left: Mapping[str, str]
+) -> dict[str, str]:
+    """The parts that the engine names now as without an agent.
+
+    It names the first of many and counts the others, so it is asked again. Each round
+    names at least one more part, so this ends.
+    """
+    more = {
+        step.step_id: _why_left(none.parts[step.step_id])
+        for step in graph.steps
+        if step.step_id in none.parts.keys() - left.keys()
+    }
+    if not more:
+        raise PartsUnusable(none.reason) from none
+    return more
+
+
+def _doer(speakers: Any, reason: str) -> Chosen:
+    """Who does the request: the agent that speaks of it, or the assistant."""
+    first = speakers[0].id
+    if works_only_in_a_folder(first):
+        return Chosen("assistant", _NEEDS_A_FOLDER, candidates=speakers)
+    if first in DEFAULT_AGENT_IDS:
+        # Each of them is the assistant of the person, under the name of its door.
+        return Chosen("assistant", reason, candidates=speakers)
+    return Chosen("agent", reason, first, speakers)
+
+
+def _without_their_folder(chosen: list[Mapping[str, Any]]) -> dict[str, str]:
+    """The parts that went to an agent which can do nothing without a folder."""
+    return {
+        row["task_id"]: _NEEDS_A_FOLDER
+        for row in chosen
+        if works_only_in_a_folder(row["agent_id"])
+    }
 
 
 def _why_left(tied: tuple[str, ...]) -> str:

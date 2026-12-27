@@ -236,3 +236,13 @@ async def test_the_plan_shows_the_parts_and_starts_nothing(
         None,
     ]
     assert all(step.run_id is None for step in shown.graph.steps)
+
+
+@pytest.mark.spec("ARBORA-A2A-R045")
+async def test_a_part_never_goes_to_an_agent_of_a_folder(
+    engine: ChoosingEngine, authority: Authority
+) -> None:
+    engine.takes["read the logs"] = "folder-coder"
+    start = await _start(authority, ASKED)
+    assert _agents(start.graph)["part-2"] == "arbora"
+    assert "works only in an opened folder" in start.choice["reason"]

@@ -18,7 +18,12 @@ from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
 
-from arbora.builtin_agents.catalog import BUILTIN_AGENTS, CatalogError, prompt_directive
+from arbora.builtin_agents.catalog import (
+    BUILTIN_AGENTS,
+    FOLDER_TOOLS,
+    CatalogError,
+    prompt_directive,
+)
 
 #: The default agent, and the name the web chat asks for; both run the same content.
 DEFAULT_AGENT_IDS = ("arbora", "webui-assistant")
@@ -207,6 +212,12 @@ def shipped_agents() -> Mapping[str, ShippedAgent]:
     return MappingProxyType({**default, **builtin})
 
 
+def works_only_in_a_folder(agent_id: str) -> bool:
+    """Whether a shipped agent has tools that only an opened folder of a person gives."""
+    agent = shipped_agents().get(agent_id)
+    return agent is not None and not set(FOLDER_TOOLS).isdisjoint(agent.tool_names)
+
+
 @cache
 def shipped_parts() -> Mapping[str, Part]:
     """Every part of every shipped agent, by its component id."""
@@ -224,6 +235,7 @@ __all__ = [
     "sha256",
     "shipped_agents",
     "shipped_parts",
+    "works_only_in_a_folder",
     "shipped_skill",
     "skill_part",
     "tool_part",
