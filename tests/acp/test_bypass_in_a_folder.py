@@ -19,6 +19,7 @@ from arbora.acp.dangers import (
 )
 from arbora.acp.effect_book import EffectBook, reads_secrets
 from arbora.acp.folder_run import FolderRun
+from arbora.acp.folder_sessions import _read_secrets
 from arbora.api.ops.approval_content import circumstances
 from arbora.api.ops.registry_factory import served_registry
 from arbora.fleet import whose_system
@@ -360,6 +361,31 @@ async def test_the_session_keeps_that_it_read_secrets_until_its_end(strange):
     plain = {**session.kept[0], "dangers": []}
     refused = {**session.kept[0], "result": "refused"}
     assert not any(reads_secrets(json.dumps(one)) for one in (plain, refused))
+
+
+@CALLS
+async def test_the_mark_comes_back_from_the_kept_records_and_marks_one_session(
+    strange, monkeypatch
+):
+    client = Client("reject")
+    session = await _open(client, Mode())
+    await session.to.call(READ, {"path": ".env"})
+    # After a restart only the records are left; the item of the last run may say nothing.
+    kept = [json.dumps(one) for one in session.kept]
+    assert _read_secrets({"metadata": {}}, kept) is True
+    assert _read_secrets({"metadata": {}}, []) is False
+    # A question to the person's own graph stays inside, so it asks nobody.
+    query = {"op": "query.uql", "params": {"text": "MATCH (n) RETURN n LIMIT 1"}}
+    assert len(await _call(session, monkeypatch, "ask", query)) == 1
+    assert client.questions == []
+    # Another session of the person read no secret. What this one stores for it asks.
+    note = _act("preferences.set", value={"note": "TOKEN=1"})
+    assert await _call(session, monkeypatch, *note) == []
+    assert len(client.questions) == 1
+    other = Client("reject")
+    second = await _open(other, Mode())
+    assert len(await _call(second, monkeypatch, *_act("research.web", query="x"))) == 1
+    assert other.questions == []
 
 
 @CALLS
