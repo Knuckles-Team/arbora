@@ -166,6 +166,7 @@
 ### Changed
 
 - `decide.commit` takes `request` with `record` and `approval`, and needs `agent:decision-write` in place of `decide:commit`. The answer is the stored record. A commit without a needed approval answers `APPROVAL_MISSING`, and one with the approval of another record `APPROVAL_DIGEST_MISMATCH`.
+- An operation that arbora refuses to every caller is not offered: `approvals.receipt.issue`, `approvals.receipt.spend`, `approvals.step.admit`, `approvals.step.report`, `harness.evolution.adopt` and `order.proposal.confirm`.
 - The service identity of arbora no longer needs `finance:read` and `finance:propose-order`. You can take both roles from it.
 - `chats.delete` answers `removed_from_view` in place of `deleted`. The engine keeps the earlier text of a chat for now, and the answer says so.
 - An operator sets an approval rule with `approvals.rules.set` and takes it back with

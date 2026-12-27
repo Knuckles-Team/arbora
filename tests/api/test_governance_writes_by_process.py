@@ -27,10 +27,10 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.rule_kinds import replaced_rule
 from arbora.api.invoke.rule_origin import rule_node_id
 from arbora.api.ops import approval_rule_admin as admin
-from arbora.api.ops import engine_calls
+from arbora.api.ops import engine_calls, registry_factory
 from arbora.api.ops.engine_calls import PROCESS_READ_SCOPE, PROCESS_SCOPE
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry import Executor, SubjectSource
+from arbora.api.registry import Executor
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.knowledge import curator_scheduler
 from tests.api._lane_double import EngineDouble, context
@@ -460,8 +460,11 @@ async def test_a_first_rule_that_asks_less_than_the_default_waits_for_an_operato
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_a_deployment_covers_each_operation_that_writes_a_record() -> None:
+def test_a_deployment_covers_each_operation_that_writes_a_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The service identity holds the scope that each of these operations runs with."""
+    declared = _declared(monkeypatch)
     writers = {
         "approvals.receipt.issue",
         "approvals.receipt.spend",
@@ -470,15 +473,16 @@ def test_a_deployment_covers_each_operation_that_writes_a_record() -> None:
         "order.proposal.confirm",
     }
     for op_id in writers:
-        op: Any = get_registry().get(op_id)
-        assert op.executor_scopes == {PROCESS_SCOPE}, op_id
+        assert declared[op_id].executor_scopes == {PROCESS_SCOPE}, op_id
     assert {PROCESS_SCOPE, PROCESS_READ_SCOPE} <= set(PROCESS_IDENTITY_ROLES)
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.17")
-def test_the_role_list_covers_all_work_of_the_service_identity() -> None:
+def test_the_role_list_covers_all_work_of_the_service_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     needed: set[str] = set(USAGE_SCOPES)
-    for op in get_registry():
+    for op in _declared(monkeypatch).values():
         if op.executor == Executor.SERVICE:
             needed |= op.executor_scopes
     assert needed <= set(PROCESS_IDENTITY_ROLES)
@@ -498,41 +502,36 @@ def test_the_role_list_never_lets_the_process_act_for_a_person() -> None:
     assert "identity:delegate" not in PROCESS_IDENTITY_ROLES
 
 
-#: The operations that the service identity executes on the caller's own tenant. Their own
-#: check of the approval is not complete, so a served arbora refuses each one.
-ON_THE_OWN_TENANT = {
-    "approvals.receipt.issue",
-    "approvals.receipt.spend",
-    "approvals.step.admit",
-    "approvals.step.report",
-    "harness.evolution.adopt",
-    "order.proposal.confirm",
-}
+def _declared(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Every declared operation, also those that the registry leaves out by this rule."""
+    monkeypatch.setattr(registry_factory, "refuses_everybody", lambda _op: False)
+    return {op.id: op for op in registry_factory.get_registry()}
 
 
-@pytest.mark.spec("ARBORA-OPS-R918.16")
-async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
-    """A new operation of this kind has to be put on the list here on purpose."""
-    found = {
-        op.id: op
-        for op in get_registry()
-        if op.executor is Executor.SERVICE
-        and op.subject is not None
-        and op.subject.source is SubjectSource.CALLER_TENANT
-    }
-    assert set(found) == ON_THE_OWN_TENANT
+async def _admits_nobody(op: Any) -> bool:
+    """Whether the admission of a served arbora refuses this operation to every caller."""
 
     async def served_check(caller: Any, subject: str) -> bool:
         return await deny_subject_access(None, caller, subject)
 
     caller: Any = SimpleNamespace(tenant="acme", principal="ann")
-    for op in found.values():
-        runtime = SimpleNamespace(
-            service_scopes=frozenset(op.executor_scopes),
-            check_subject_access=served_check,
-        )
-        answer = await prepare_executor(op, {}, caller, runtime)
-        assert answer is not None and answer.code == "SUBJECT_ACCESS_DENIED", op.id
+    runtime: Any = SimpleNamespace(
+        service_scopes=frozenset(op.executor_scopes),
+        check_subject_access=served_check,
+    )
+    return await prepare_executor(op, {}, caller, runtime) is not None
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.16")
+async def test_what_the_admission_refuses_to_everybody_is_not_offered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The admission says it, so a new operation of this kind needs no list."""
+    offered = {op.id for op in get_registry()}
+    declared = _declared(monkeypatch)
+    refused = {name for name, op in declared.items() if await _admits_nobody(op)}
+    assert refused, "no operation of this kind is declared any more"
+    assert declared.keys() - offered == refused
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R051")

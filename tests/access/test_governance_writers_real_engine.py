@@ -85,6 +85,19 @@ async def _nothing_missing(_tenant: str, _role: str) -> None:
     """Somebody holds each role."""
 
 
+#: What the registry leaves out, because its admission refuses every caller
+#: (ARBORA-OPS-R918.16). The host itself uses the handlers.
+HOST_USES = {
+    op.id: op
+    for module in (approval_receipts, finance_orders, step_admission)
+    for op in module.operations()
+}
+
+
+def _operation(op_id: str) -> Any:
+    return HOST_USES.get(op_id) or get_registry().get(op_id)
+
+
 class Host:
     """The process, one signed-in person and the engine they share."""
 
@@ -121,7 +134,7 @@ class Host:
 
     async def handled(self, op_id: str, params: dict[str, Any], run: Any = None) -> Any:
         """Run one operation's handler as the served door does for the person."""
-        op = get_registry().get(op_id)
+        op = _operation(op_id)
         caller = caller_from_session(
             self.person,
             credential_kind="session",

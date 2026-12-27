@@ -1,13 +1,14 @@
 """Which operations this release offers (ARBORA-OPS-R931).
 
 An operation that would refuse every call is not offered: no transport lists it
-and none can call it. Three facts decide it, and all come from the program:
+and none can call it. Four facts decide it, and all come from the program:
 
 * its handler carries the :func:`not_offered` mark, or
 * it needs an engine permission that the pinned engine catalog does not have yet
   (:mod:`arbora.api.registry.pending_scopes`), or
 * it is an engine method that no person can use yet
-  (:data:`NOT_SERVED_METHODS`).
+  (:data:`NOT_SERVED_METHODS`), or
+* its admission check lets no caller through (:func:`refuses_everybody`).
 
 An operation that only signed-in people cannot use is offered to the callers who can
 (:data:`HOST_ONLY`, ARBORA-OPS-R931.3).
@@ -21,6 +22,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import TypeVar
+
+from arbora.api.registry.spec import Executor, OpSpec
 
 Handler = TypeVar("Handler", bound=Callable[..., object])
 
@@ -78,6 +81,16 @@ HOST_ONLY: frozenset[str] = frozenset(
 )
 
 
+def refuses_everybody(op: OpSpec) -> bool:
+    """Whether the admission check refuses ``op`` to people and services alike.
+
+    The service identity would carry it out for the caller. A served arbora has no
+    authority yet that says for whom it may, so its check answers no to each caller
+    (ARBORA-OPS-R918.16). Arbora itself still uses the handler.
+    """
+    return op.executor is Executor.SERVICE
+
+
 def not_offered(row: str) -> Callable[[Handler], Handler]:
     """Mark a handler that cannot succeed yet with the row that will change that."""
 
@@ -94,4 +107,10 @@ def not_offered_row(handler: object) -> str | None:
     return row if isinstance(row, str) else None
 
 
-__all__ = ["HOST_ONLY", "NOT_SERVED_METHODS", "not_offered", "not_offered_row"]
+__all__ = [
+    "HOST_ONLY",
+    "NOT_SERVED_METHODS",
+    "not_offered",
+    "not_offered_row",
+    "refuses_everybody",
+]

@@ -44,7 +44,6 @@ PERSONAL_OPERATIONS = frozenset(
         "access.elevation.approve",
         "access_request.decide",
         "apps.admit",
-        "approvals.receipt.issue",
         "approvals.rules.remove",
         "approvals.rules.set",
         "curation.proposals.review",

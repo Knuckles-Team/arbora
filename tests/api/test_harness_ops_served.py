@@ -128,4 +128,5 @@ async def test_adopt_refuses_human_token(monkeypatch: pytest.MonkeyPatch) -> Non
 @pytest.mark.spec("ARBORA-OPS-R068")
 def test_harness_operations_are_registered_with_the_registry() -> None:
     served = {op.id for op in get_registry() if op.id.startswith("harness.")}
-    assert served == set(OPS)
+    # Only the host writes the adoption, so nobody is offered it (ARBORA-OPS-R918.16).
+    assert served == set(OPS) - {"harness.evolution.adopt"}

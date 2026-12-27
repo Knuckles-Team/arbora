@@ -14,7 +14,12 @@ from arbora.api.registry.eg_binding import (
     load_eg_bindings,
     load_generated_scopes,
 )
-from arbora.api.registry.offer import HOST_ONLY, NOT_SERVED_METHODS, not_offered_row
+from arbora.api.registry.offer import (
+    HOST_ONLY,
+    NOT_SERVED_METHODS,
+    not_offered_row,
+    refuses_everybody,
+)
 from arbora.api.registry.pending_scopes import apply_pending_scopes
 
 
@@ -47,6 +52,15 @@ def _offered_methods(methods: Iterable[OpSpec]) -> list[OpSpec]:
     return [
         op for op in methods if op.effect is not Effect.ADMIN and _served_method(op)
     ]
+
+
+def _admitted(curated: Iterable[OpSpec]) -> list[OpSpec]:
+    """The operations that the admission lets anybody use.
+
+    This comes after the check of the scopes: a wrong scope is an error also where only
+    the host uses the operation.
+    """
+    return [op for op in curated if not refuses_everybody(op)]
 
 
 def _with_host_rule(ops: Iterable[OpSpec]) -> list[OpSpec]:
@@ -382,6 +396,7 @@ def get_registry() -> Registry:
     if errors:
         raise EgContractError("; ".join(errors))
     generated = _offered_methods(
-        load_eg_bindings(catalog=engine_catalog, curated_ops=curated)
+        load_eg_bindings(catalog=engine_catalog, curated_ops=_admitted(curated))
     )
-    return Registry(_with_host_rule((*curated, *generated)), catalog=engine_catalog)
+    offered = _with_host_rule((*_admitted(curated), *generated))
+    return Registry(offered, catalog=engine_catalog)

@@ -21,6 +21,7 @@ from arbora.api.invoke.pipeline_services import (
     uncovered_write_operations,
 )
 from arbora.api.invoke.plan import EgPlanStore
+from arbora.api.ops import approval_receipts, step_admission
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Registry, Surface
 from tests.api._support import make_verified_caller
@@ -74,10 +75,16 @@ class _Spending(FixtureRuntime):
         return {"value": {"state": "spent"}}
 
 
+def _operation(op_id: str) -> Any:
+    """An operation of the registry, or one that only the host uses."""
+    declared = (*approval_receipts.operations(), *step_admission.operations())
+    held = {op.id: op for op in declared}
+    return held[op_id] if op_id in held else get_registry()[op_id]
+
+
 def _sender(op_id: str, params: dict[str, Any], runtime: Any) -> Any:
     """Call one operation through ``invoke`` with one key and one effect journal."""
-    op = get_registry().get(op_id)
-    assert op is not None
+    op = _operation(op_id)
     audit = FixtureAudit()
     runtime.service_scopes = frozenset(op.executor_scopes)
     services = InvokeServices(

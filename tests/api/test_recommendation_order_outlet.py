@@ -57,7 +57,6 @@ ENGINE_ORDER_METHODS = {
 ORDER_OPERATIONS = {
     "market.order.stage": "the stage door (engine proposal)",
     "market.order.confirm": "the human confirmation that promotes a staged proposal",
-    "order.proposal.confirm": "the confirmation receipt of R070",
     "orders.paper_submit": "paper only; a live mode is refused before any call",
     "orders.change": "cancel only; amend and position changes have no venue tool",
     "positions.change": "no venue tool; refuses UNAVAILABLE",
