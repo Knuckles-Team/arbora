@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -15,11 +16,14 @@ from arbora.api.domain.finance.dca import (
     DCAPlan,
     evaluate_dca,
     minor_units,
+    quantity_for_notional,
     run_dca_due,
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import dca as ops
 from arbora.api.ops.registry_factory import get_registry
+from arbora.run_origin import agent_run
+from tests.api._served_support import person
 from tests.finance._receipt_engine import ReceiptMachine
 from tests.mcp_server._read_port_double import FakeReadPort
 
@@ -73,7 +77,6 @@ class Evaluator:
         }
 
 
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
 def test_minor_units_convert_by_currency_and_refuse_fractions() -> None:
     assert minor_units(Decimal("25.50"), "USD") == 2550
     assert minor_units(Decimal("500"), "JPY") == 500
@@ -82,8 +85,18 @@ def test_minor_units_convert_by_currency_and_refuse_fractions() -> None:
         minor_units(Decimal("1.005"), "USD")
 
 
+def test_quantity_is_exact_decimal_rounded_down_and_never_the_notional() -> None:
+    assert quantity_for_notional(Decimal("100"), Decimal("3")) == Decimal("33.33333333")
+    assert quantity_for_notional(Decimal("25.50"), Decimal("250")) == Decimal("0.102")
+    for notional, price in (
+        (Decimal("1"), Decimal("0")),
+        (Decimal("1E-9"), Decimal("1")),
+    ):
+        with pytest.raises(DCAEvaluationError):
+            quantity_for_notional(notional, price)
+
+
 @pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
 async def test_the_evaluator_is_the_engines() -> None:
     evaluator = Evaluator()
     answer = await evaluate_dca(evaluator.send, plan())
@@ -104,7 +117,6 @@ async def test_the_evaluator_is_the_engines() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
 async def test_replay_and_clock_drift_yield_one_proposal_and_missed_is_reported() -> (
     None
 ):
@@ -138,7 +150,6 @@ async def test_replay_and_clock_drift_yield_one_proposal_and_missed_is_reported(
 
 
 @pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
 async def test_a_revised_plan_never_collides_with_earlier_proposals() -> None:
     machine = ReceiptMachine()
     evaluator, host = Evaluator(), Host()
@@ -177,11 +188,14 @@ class PlanEngine:
         return True
 
 
-def ctx(tenant: str = "tenant:one") -> Any:
+def ctx(name: str = "ann", tenant: str = "t1", *more: str) -> Any:
+    """A signed-in person's own request."""
+    actor = person(name, tenant, more)
+    session = SimpleNamespace(actor=actor, scopes=frozenset(more))
+    caller = SimpleNamespace(tenant=tenant, principal=actor.actor_id, session=session)
+    port = FakeReadPort({tenant: "acct-1"})
     return SimpleNamespace(
-        caller=SimpleNamespace(tenant=tenant, principal="p"),
-        services={"finance_read_port": FakeReadPort({tenant: "acct-1"})},
-        idempotency_key="k",
+        caller=caller, services={"finance_read_port": port}, idempotency_key="k"
     )
 
 
@@ -197,61 +211,80 @@ SET: dict[str, Any] = {
     "mode": "paper",
     "expected_revision": 0,
 }
+STOP: dict[str, Any] = {"plan_id": "p1", "paused": True, "expected_revision": 3}
 
 
 @pytest.fixture
 def engine(monkeypatch: pytest.MonkeyPatch) -> PlanEngine:
+    """The engine with a plan of ann, from before plans were closed."""
     fake = PlanEngine()
+    fake.nodes[ops.plan_node_id("t1", "p1")] = plan(owner="person:ann").model_dump(
+        mode="json"
+    )
     monkeypatch.setattr(ops, "engine_send", fake.send)
     return fake
 
 
 @pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
-async def test_plans_set_and_pause_swap_by_revision(engine: PlanEngine) -> None:
-    first = await ops.handle_dca_plans_set(ctx(), SET, NO_OP)
-    assert first["value"] == {"plan_id": "p1", "revision": 1, "paused": False}
-    with pytest.raises(OperationRefused) as stale:
-        await ops.handle_dca_plans_set(ctx(), SET, NO_OP)  # expected 0, stored 1
-    assert stale.value.code == "CONFLICT"
-    paused = await ops.handle_dca_plans_pause(
-        ctx(), {"plan_id": "p1", "paused": True, "expected_revision": 1}, NO_OP
-    )
-    assert paused["value"]["revision"] == 2 and paused["value"]["paused"] is True
-    stored = engine.nodes[ops.plan_node_id("tenant:one", "p1")]
-    assert stored["paused"] is True and stored["revision"] == 2
-    with pytest.raises(OperationRefused) as foreign:
-        await ops.handle_dca_plans_pause(
-            ctx("tenant:two"),
-            {"plan_id": "p1", "paused": False, "expected_revision": 2},
-            NO_OP,
-        )
-    assert foreign.value.code == "NOT_FOUND"
+@pytest.mark.spec("ARBORA-DATA-MARKET-R006.1")
+@pytest.mark.parametrize(
+    ("handler", "params"),
+    [
+        ("set", SET),
+        ("set", {**SET, "plan_id": "p2"}),
+        ("set", {**SET, "expected_revision": 3}),
+        ("pause", {**STOP, "paused": False}),
+    ],
+)
+async def test_no_plan_is_started_replaced_or_resumed(
+    engine: PlanEngine, handler: str, params: dict[str, Any]
+) -> None:
+    """Nobody waits for an order that never comes."""
+    before = copy.deepcopy(engine.nodes)
+    act = getattr(ops, f"handle_dca_plans_{handler}")
+    with pytest.raises(OperationRefused) as closed:
+        await act(ctx("ann", "t1", "ops:admin"), params, NO_OP)
+    assert closed.value.code == "UNAVAILABLE"
+    assert "do not run in this release" in closed.value.details["reason"]
+    assert engine.nodes == before
 
 
 @pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
-async def test_plans_set_refuses_a_bad_plan_or_another_account(
+@pytest.mark.spec("ARBORA-DATA-MARKET-R006.1")
+async def test_the_owner_pauses_a_plan_by_its_revision(engine: PlanEngine) -> None:
+    paused = await ops.handle_dca_plans_pause(ctx(), STOP, NO_OP)
+    assert paused["value"] == {"plan_id": "p1", "revision": 4, "paused": True}
+    stored = engine.nodes[ops.plan_node_id("t1", "p1")]
+    assert stored["paused"] is True and stored["revision"] == 4
+    with pytest.raises(OperationRefused) as stale:
+        await ops.handle_dca_plans_pause(ctx(), STOP, NO_OP)
+    assert stale.value.code == "CONFLICT"
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-DATA-MARKET-R006.1")
+async def test_only_its_owner_or_an_administrator_pauses_a_plan(
     engine: PlanEngine,
 ) -> None:
-    for bad in (
-        {"recurrence": "hourly"},
-        {"timezone": "Nowhere/Zone"},
-        {"amount": "1.005"},
-    ):
-        with pytest.raises(OperationRefused) as refused:
-            await ops.handle_dca_plans_set(ctx(), {**SET, **bad}, NO_OP)
-        assert refused.value.code == "INVALID_ARGUMENT"
-    with pytest.raises(OperationRefused) as other:
-        await ops.handle_dca_plans_set(ctx(), {**SET, "account": "acct-2"}, NO_OP)
-    assert other.value.code == "POLICY_DENIED"
-    assert engine.nodes == {}
+    before = copy.deepcopy(engine.nodes)
+    for stranger in (ctx("bob"), ctx("ann", "t2", "ops:admin")):
+        with pytest.raises(OperationRefused) as absent:
+            await ops.handle_dca_plans_pause(stranger, STOP, NO_OP)
+        # A plan of somebody else answers like one that is not there.
+        assert absent.value.code == "NOT_FOUND"
+    assert engine.nodes == before
+    root = ctx("root", "t1", "ops:admin")
+    # An agent of an administrator is no administrator.
+    with agent_run(), pytest.raises(OperationRefused):
+        await ops.handle_dca_plans_pause(root, STOP, NO_OP)
+    done = await ops.handle_dca_plans_pause(root, STOP, NO_OP)
+    assert done["value"]["paused"] is True
 
 
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
-def test_the_plan_operations_are_served_as_finance_track_writes() -> None:
-    for op_id in ("dca.plans.set", "dca.plans.pause"):
-        spec = get_registry().get(op_id)
-        assert spec is not None
-        assert spec.scopes == frozenset({"finance:track"})
-        assert op_id in ops.NATIVE_IDEMPOTENCY
+@pytest.mark.spec("ARBORA-DATA-MARKET-R006.1")
+def test_only_the_pause_of_a_plan_is_offered() -> None:
+    spec = get_registry().get("dca.plans.pause")
+    assert spec is not None and spec.scopes == frozenset({"finance:track"})
+    assert get_registry().get("dca.plans.set") is None
+    declared = {op.id for op in ops.operations()}
+    assert declared == set(ops.NATIVE_IDEMPOTENCY)

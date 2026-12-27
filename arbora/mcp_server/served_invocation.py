@@ -49,7 +49,6 @@ from arbora.mcp_server.served_background import (
 )
 from arbora.mcp_server.served_engine import no_process_session
 from arbora.mcp_server.served_finance import (
-    _delegated_subject_check,
     _with_city_ports,
     _with_finance_change_ports,
     _with_finance_import_ports,
@@ -1171,7 +1170,6 @@ def compose_served_invocation(
         service_scopes=frozenset(minted.scopes),
         service_principal=str(minted.actor.actor_id),
         service_claims=service_claims,
-        check_access=_delegated_subject_check(pool, graph, connect_context, session),
         bindings=bindings,
     )
 
@@ -1305,7 +1303,6 @@ def compose_served_invocation(
     _bind_late_doors(
         services,
         step_invoke,
-        (bindings or {}).get("finance_paper_door"),
         late_approvals,
     )
     from arbora.mcp_server.process_identity import process_identity_startup

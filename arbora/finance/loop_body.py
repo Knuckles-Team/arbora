@@ -13,10 +13,12 @@ for the entry ``action`` and records ``last_run``. A lost owner grant refuses
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Protocol
 
+from arbora.api.domain.finance.dca import DCA_CLOSED
 from arbora.api.domain.finance.receipts import FinanceReceiptEngine
 from arbora.api.domain.finance.schedule import (
     FinanceScheduleEntry,
@@ -30,6 +32,8 @@ __all__ = ["FinanceLoopBody", "FinanceScheduleHost", "ScheduleRecord"]
 
 #: The grant each action runs under (the entry names one of the three).
 GRANTS = frozenset({"finance:backfill", "finance:track", "finance:read"})
+#: The jobs that this release refuses, each with its reason (ARBORA-DATA-MARKET-R006.1).
+_CLOSED_JOBS: Mapping[str, str] = MappingProxyType({"dca_due": DCA_CLOSED})
 
 
 class ScheduleRecord(Protocol):
@@ -66,14 +70,21 @@ class FinanceLoopBody:
         self._host = host
         self._clock = clock or (lambda: datetime.now(UTC))
 
+    async def _refused(self, record: ScheduleRecord) -> str:
+        """Why nothing of this entry runs; asked before an occurrence is claimed."""
+        if record.entry.action in _CLOSED_JOBS:
+            return f"UNAVAILABLE: {_CLOSED_JOBS[record.entry.action]}"
+        holds = record.grant in GRANTS and await self._host.owner_holds(record)
+        return "" if holds else "SCOPE_REQUIRED"
+
     async def run(
         self, run: LoopRun, heartbeat: Callable[[], Awaitable[None]]
     ) -> LoopBodyResult:
         record = await self._host.record(run.loop_id)
         if record is None:
             return LoopBodyResult("Failed", "SCHEDULE_NOT_FOUND")
-        if record.grant not in GRANTS or not await self._host.owner_holds(record):
-            return LoopBodyResult("Failed", "SCOPE_REQUIRED")
+        if refused := await self._refused(record):
+            return LoopBodyResult("Failed", refused)
         entry = record.entry
         now = self._clock()
         try:

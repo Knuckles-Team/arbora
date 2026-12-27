@@ -47,33 +47,6 @@ def _with_finance_import_ports(bindings: Mapping[str, Any]) -> Mapping[str, Any]
     }
 
 
-def _delegated_subject_check(
-    pool: Any,
-    graph: str,
-    connect_context: Callable[[str], Any],
-    session: Callable[[], Any],
-) -> Any:
-    """The service executor's subject check, with the finance delegation path.
-
-    ARBORA-DATA-MARKET-R006: a scheduled paper fill passes the same ownership check as any
-    service operation, admitted by the owner's delegated grant that the engine confirms.
-    Everything else falls to the default refusal until a subject authority is composed.
-    """
-    from arbora.api.domain.finance.delegation import DelegatedSubjectAccess
-    from arbora.api.invoke.bootstrap import deny_subject_access
-
-    async def wire(method: str, params: dict[str, Any]) -> Any:
-        from medulla.generated import send_by_id
-
-        from arbora.api.ops.engine_calls import decode
-
-        process = connect_context(str(session().tenant))
-        async with pool.bind(process, graph) as client:
-            return decode(await send_by_id(client, method, params, graph))
-
-    return DelegatedSubjectAccess(wire, deny_subject_access)
-
-
 def _with_finance_change_ports(
     bindings: Mapping[str, Any],
     pool: Any,
@@ -130,8 +103,6 @@ def _with_finance_schedule_host(
     """
     if bindings.get("finance_schedule_host") is not None:
         return bindings
-    from arbora.api.mcp.caller import caller_from_session
-    from arbora.finance.paper_door import LatePaperDoor
     from arbora.finance.schedule_host import EngineFinanceScheduleHost
 
     tenant = str(session().tenant)
@@ -143,17 +114,11 @@ def _with_finance_schedule_host(
             return await send_by_id(client, method, params, graph)
 
     scheduler = str(session().actor.actor_id)
-    # ARBORA-DATA-MARKET-R006: a paper fill is the one served paper order handler, run as
-    # the host service caller; the invoke services bind it once they exist.
-    paper = LatePaperDoor(
-        lambda: caller_from_session(session(), credential_kind="service")
-    )
     return {
         **bindings,
         "finance_scheduler_principal": scheduler,
-        "finance_paper_door": paper,
         "finance_schedule_host": EngineFinanceScheduleHost(
-            send, tenant, scheduler=scheduler, paper_order=paper
+            send, tenant, scheduler=scheduler
         ),
     }
 

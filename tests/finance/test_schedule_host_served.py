@@ -166,94 +166,32 @@ async def _beat() -> None:
     return None
 
 
-async def _sized() -> dict[str, Any]:
-    return {"amount_minor_units": 2550, "side": "Buy", "strategy_version": 1}
-
-
 @pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
-async def test_dca_due_fills_a_paper_plan_through_the_bound_paper_door() -> None:
-    from tests.finance._receipt_engine import ReceiptMachine
-
-    engine = Engine()
-    schedule(engine)
-    node = schedule_node_id("t1", "sched-1")
-    engine.nodes[node].update(action="dca_due", dca_plan_id="p1")
-    engine.put(
-        "dca-plan:t1:p1",
-        plan_id="p1",
-        revision=1,
-        owner="o1",
-        tenant_id="t1",
-        symbol="VTI",
-        account_id="acct-1",
-        amount="25.50",
-        currency="USD",
-        timezone="America/Chicago",
-        recurrence_rule="weekly:mon@09:00",
-        mode="paper",
-    )
-    filled: list[tuple[Any, dict[str, Any], str]] = []
-
-    async def paper(plan: Any, arguments: Any, key: str) -> None:
-        filled.append((plan, dict(arguments), key))
-
-    base_send = engine.send
-    machine = ReceiptMachine()
-
-    async def send(method: str, params: dict[str, Any]) -> Any:
-        routes = {
-            "FinanceMarket": lambda *_a: _sized(),
-            "CreateNodeIfAbsent": machine.send,
-            "FinanceReceiptTransition": machine.send,
-        }
-        return await routes.get(method, base_send)(method, params)
-
-    host = EngineFinanceScheduleHost(send, "t1", scheduler="svc", paper_order=paper)
-    record = await host.record("sched-1")
-    await host.run_job(record, "occ-1")
-    assert len(filled) == 1
-    _plan, arguments, key = filled[0]
-    assert arguments == {
-        "account_id": "acct-1",
-        "symbol": "VTI",
-        "side": "buy",
-        "notional": "25.50",
-        "order_type": "market",
-        "mode": "paper",
-    }
-    assert key == "dca:p1:1:occ-1"
-    # A replay of the same occurrence fills nothing more.
-    await host.run_job(record, "occ-1")
-    assert len(filled) == 1
-    # An unbound door is a missed occurrence, never a silent skip.
-    unbound = EngineFinanceScheduleHost(send, "t1", scheduler="svc")
-    await unbound.run_job(record, "occ-2")
-    assert len(filled) == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R006")
-async def test_the_paper_door_is_the_one_paper_handler_and_refuses_before_binding() -> (
+@pytest.mark.spec("ARBORA-DATA-MARKET-R006.1")
+async def test_a_due_plan_is_refused_with_the_reason_before_anything_is_claimed() -> (
     None
 ):
-    from arbora.finance.paper_door import LatePaperDoor
-
-    door = LatePaperDoor(lambda: SimpleNamespace())
+    engine = Engine()
+    schedule(engine)
+    engine.grants.add("finance-delegation:o1")
+    node = schedule_node_id("t1", "sched-1")
+    engine.nodes[node].update(action="dca_due", dca_plan_id="p1")
+    host = EngineFinanceScheduleHost(engine.send, "t1", scheduler="svc")
+    result = await FinanceLoopBody(host).run(LoopRun("sched-1", "task", 1, "d"), _beat)
+    assert result.outcome == "Failed"
+    assert result.detail.startswith("UNAVAILABLE: ")
+    assert "do not run in this release" in result.detail
+    # Neither a receipt nor the time of the last run says that something ran.
+    assert {method for method, _ in engine.sent} == {"GetNodePropertiesBatch"}
+    record = await host.record("sched-1")
     with pytest.raises(OperationRefused) as refused:
-        await door(None, {}, "k")
+        await host.run_job(record, "occ-1")
     assert refused.value.code == "UNAVAILABLE"
-    door.bind(SimpleNamespace(registry=SimpleNamespace(get=lambda _op: None)))
-    with pytest.raises(RuntimeError):
-        door.bind(object())
-    with pytest.raises(OperationRefused):
-        await door(None, {}, "k")
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R002")
-def test_composition_binds_scheduler_principal_paper_door_and_import_ports() -> None:
+def test_composition_binds_the_scheduler_principal_and_the_import_ports() -> None:
     from arbora.finance.import_ports import BlobImportSource, EngineActivitySink
-    from arbora.finance.paper_door import LatePaperDoor
     from arbora.mcp_server.served_finance import _with_finance_import_ports
 
     session = lambda: SimpleNamespace(  # noqa: E731
@@ -261,7 +199,8 @@ def test_composition_binds_scheduler_principal_paper_door_and_import_ports() -> 
     )
     bound = _with_finance_schedule_host({}, object(), "g", lambda t: t, session)
     assert bound["finance_scheduler_principal"] == "svc-1"
-    assert isinstance(bound["finance_paper_door"], LatePaperDoor)
+    # Nothing fills an order as the service for a person.
+    assert set(bound) == {"finance_scheduler_principal", "finance_schedule_host"}
     imports = _with_finance_import_ports(bound)
     assert isinstance(imports["finance_import_source"], BlobImportSource)
     assert isinstance(imports["finance_activity_sink"], EngineActivitySink)

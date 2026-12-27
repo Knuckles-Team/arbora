@@ -28,7 +28,13 @@ from arbora.api.domain.finance.receipts import (
     complete_receipt,
 )
 
+#: Why no plan starts, resumes or comes due in this release (ARBORA-DATA-MARKET-R006.1).
+DCA_CLOSED = (
+    "recurring purchase plans do not run in this release, so none starts or resumes"
+)
+
 __all__ = [
+    "DCA_CLOSED",
     "DCAEvaluationError",
     "DCAHost",
     "DCAPlan",

@@ -23,7 +23,7 @@ Before a pull request, run `uvx pre-commit run --all-files` at both stages. Foll
 - [x] T017 [P] [US3] ARBORA-DATA-MARKET-R003.15 Finance guide projection.
 - [x] T018 [P] [US2] ARBORA-DATA-MARKET-R004 One-at-a-time application admission with rollback.
 - [x] T019 [P] [US1] ARBORA-DATA-MARKET-R005 schema_context query surface for tables and ontology mappings.
-- [x] T020 [P] [US3] ARBORA-DATA-MARKET-R006 Recurring DCA plans with deterministic, non-duplicating proposals.
+- [ ] T020 [P] [US3] ARBORA-DATA-MARKET-R006 Recurring DCA plans with deterministic, non-duplicating proposals.
 - [ ] T021 [P] [US3] ARBORA-DATA-MARKET-R007.1 Model.
 - [ ] T022 [P] [US3] ARBORA-DATA-MARKET-R007.2 Behavior.
 - [ ] T023 [P] [US3] ARBORA-DATA-MARKET-R007.3 Wiring.
@@ -42,6 +42,7 @@ Before a pull request, run `uvx pre-commit run --all-files` at both stages. Foll
 - [ ] T036 [P] [US3] ARBORA-DATA-MARKET-R009.7 Hot-path proof: the Markets reads over MCP and HTTP.
 - [x] T037 [P] [US3] ARBORA-DATA-MARKET-R009.8 Served read `payments.ledger.list`.
 - [x] T038 [P] [US3] ARBORA-DATA-MARKET-R009.9 Market items carry a class key.
+- [x] T040 [P] [US3] ARBORA-DATA-MARKET-R006.1 No recurring plan runs until the whole way of R006 exists.
 - [ ] T039 [US1] ARBORA-DATA-MARKET-R007.8 Deliver the outlet binding: every recommendation source enters the order path only through market.order.stage; prove no direct path exists.
 - [ ] T9110 [US1] ARBORA-DATA-MARKET-R007.9 Close the order mode set and name the outlet machine. Size: M, 1 PR, 4 hours.
 - [ ] T9111 [US3] ARBORA-DATA-MARKET-R003.16 A paper order goes only to a tool that declares paper mode. Size: S, 1 PR, 2 hours.

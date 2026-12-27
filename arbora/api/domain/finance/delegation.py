@@ -7,17 +7,11 @@ An owner's delegation to the scheduler is one engine resource grant on the resou
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 __all__ = [
     "DELEGATION_PROTOCOL",
-    "Delegation",
-    "DelegatedSubjectAccess",
-    "delegated",
     "delegation_grant_id",
     "delegation_holds",
     "delegation_resource",
@@ -56,58 +50,3 @@ async def delegation_holds(wire: Wire, agent: str, owner: str, grant: str) -> bo
         },
     )
     return isinstance(answer, Mapping) and answer.get("allow") is True
-
-
-@dataclass(frozen=True, slots=True)
-class Delegation:
-    """What a scheduled fill asserts: the owner, the grant and the one account."""
-
-    owner: str
-    grant: str
-    account: str
-
-
-_HELD: ContextVar[Delegation | None] = ContextVar("finance_delegation", default=None)
-
-
-@contextmanager
-def delegated(owner: str, grant: str, account: str) -> Iterator[None]:
-    """Assert, for one scheduled fill, that ``owner`` delegated ``grant`` over ``account``.
-
-    The assertion is a claim, not an authority: the ownership check still asks the
-    engine's grant ledger before it admits anything.
-    """
-    token = _HELD.set(Delegation(owner, grant, account))
-    try:
-        yield
-    finally:
-        _HELD.reset(token)
-
-
-class DelegatedSubjectAccess:
-    """The subject-access check of the service executor, with the delegated owner path.
-
-    ``prepare_executor`` asks this one check for every service-executor operation. A human
-    caller and an undelegated service caller fall to ``fallback`` unchanged. A service
-    caller admitted for one account only when a delegation over exactly that account is
-    asserted and the engine's grant ledger confirms it for that caller. There is no
-    bypass: absent assertion, wrong account or a refused ledger answer is a refusal.
-    """
-
-    def __init__(
-        self,
-        wire: Wire,
-        fallback: Callable[[Any, Any, str], Awaitable[bool]],
-    ) -> None:
-        self._wire = wire
-        self._fallback = fallback
-
-    async def __call__(self, client: Any, caller: Any, subject: str) -> bool:
-        held = _HELD.get()
-        if getattr(caller, "credential_kind", None) != "service" or held is None:
-            return await self._fallback(client, caller, subject)
-        if held.account != subject:
-            return False
-        return await delegation_holds(
-            self._wire, str(caller.principal), held.owner, held.grant
-        )
