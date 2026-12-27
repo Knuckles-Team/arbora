@@ -46,12 +46,18 @@ def _sent(door: Door, op_id: str, params: dict[str, Any], plan: str) -> Any:
     return door.post(op_id, {**params, "require_plan": True}, **given)
 
 
-def _approve(door: Door, approval_id: str) -> None:
+def _word(door: Door, approval_id: str) -> Any:
+    """The answer to a yes of this person."""
     wanted = {"approval_id": approval_id}
     item = door.answer("approvals.get", wanted)["item"]
     decision = {"decision": "approved", "reason": "read"}
     decision["plan_digest"] = item["plan_digest"]
-    door.answer("approvals.decide", {**wanted, **decision}, **once())
+    return door.post("approvals.decide", {**wanted, **decision}, **once())
+
+
+def _approve(door: Door, approval_id: str) -> None:
+    done = _word(door, approval_id)
+    assert done.status_code == 200, done.text
 
 
 def _operators_rules(door: Door) -> dict[str, dict[str, Any]]:
@@ -83,7 +89,7 @@ def test_a_rule_stands_above_the_bypass_until_an_operator_takes_it_back(
     assert shown["can_take_back"] and shown["above_every_bypass"], shown
     assert shown["set_by"] and shown["set_at_ms"], shown
     open_plan = host.plan("/held", asks, "wipe")
-    _waits(host.send(open_plan, "/held", asks, "wipe"), host)
+    asked = _waits(host.send(open_plan, "/held", asks, "wipe"), host)
 
     # The rule itself decides who lets it go: another operator, for this one act.
     remove = "approvals.rules.remove"
@@ -93,7 +99,10 @@ def test_a_rule_stands_above_the_bypass_until_an_operator_takes_it_back(
     gone = _sent(asks, remove, BACK, plan)
     assert gone.status_code == 200, f"{gone.text}\n{logs()}"
 
-    # What was open under the rule is judged again, and the default counts at once.
+    # What was open under the rule is judged again: a yes that comes now is refused and
+    # lets nothing through, and a new request has the default at once.
+    late = refusal(_word(other, asked["details"]["approval_id"]))
+    assert late["details"]["reason"] == "approval_content_changed", late
     stale = refusal(host.send(open_plan, "/held", asks, "wipe"))
     assert stale["code"] == "PLAN_STALE", stale
     assert "/held" not in host.done()
@@ -133,6 +142,14 @@ def test_a_default_that_was_replaced_comes_back(host: Host) -> None:
     assert stands() == before
 
 
+def _service(host: Host) -> Door:
+    """A service with every right that an operator has."""
+    roles = (*ROLES, "approvals:decide", "operator")
+    held = {"email": False, "roles": roles, "client": PROCESS_SUBJECT}
+    issuer = host.held["issuer"]
+    return Door(host.held, lambda: str(issuer.token(PROCESS_SUBJECT, **held)))
+
+
 #: The operator's own login over the client of an agent, and a service.
 OTHERS = ("agent", "service")
 
@@ -142,20 +159,30 @@ OTHERS = ("agent", "service")
 def test_no_agent_and_no_service_changes_a_rule(
     host: Host, who: str, op_id: str
 ) -> None:
-    def service() -> str:
-        roles = (*ROLES, "approvals:decide", "operator")
-        issuer = host.held["issuer"]
-        return str(
-            issuer.token(
-                PROCESS_SUBJECT, email=False, roles=roles, client=PROCESS_SUBJECT
-            )
-        )
-
     door = {
         "agent": host.person(client="assistant"),
-        "service": Door(host.held, service),
+        "service": _service(host),
     }[who]
     params = {"approvals.rules.set": RULE, "approvals.rules.remove": BACK}[op_id]
     refused = carried_out(door, op_id, params, **once())
     assert refused.status_code == 403, refused.text
     assert KIND not in _operators_rules(host.person(OWNER))
+
+
+@pytest.mark.spec("ARBORA-OPS-R863")
+def test_the_engine_keeps_the_approval_of_a_recommendation_as_its_person(
+    host: Host,
+) -> None:
+    """The engine names who approved; no agent of that person and no service approves."""
+    op_id = "decide.recommendation.approve"
+    params = {"record_id": "recommendation-1", "record_digest": "a" * 64}
+    for refused in (
+        carried_out(host.person(client="assistant"), op_id, params, **once()),
+        carried_out(_service(host), op_id, params, **once()),
+    ):
+        assert refused.status_code == 403, refused.text
+    done = carried_out(host.person(OWNER), op_id, params, **once())
+    assert done.status_code == 200, f"{done.text}\n{host.held['logs']()}"
+    approval = done.json()["result"]["value"]["approval"]
+    assert approval["subject"] == {"approves": "record", **params}
+    assert approval["approval_ref"], approval

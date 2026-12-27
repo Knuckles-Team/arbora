@@ -542,6 +542,30 @@ async def test_the_own_confirmation_counts_before_the_plan_is_called_waiting(
 
 
 @pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.43")
+async def test_a_plan_whose_rule_was_changed_ends_instead_of_waiting_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    door = await _door("ops.backup", "admin", people=TWO)
+    call = _held_call(door, monkeypatch, ())
+    call.surface, call.caller = Surface.MCP, _caller(tenant="t1", session=None)
+    now: list[Any] = [None, replace(door.gate, by_operator=True), door.gate]
+
+    async def rule(*_asked: Any) -> Any:
+        return now[0]
+
+    monkeypatch.setattr(pipeline_authority, "gate_of_plan", rule)
+    told = []
+    while now:
+        refused: Any = await approval_wait(call)
+        told.append((refused.code, refused.details["reason"]))
+        now.pop(0)
+    waits = ("APPROVAL_REQUIRED", "approval_pending")
+    # A rule that can not be read changes nothing.
+    assert told == [waits, ("PLAN_STALE", "the approval gate changed"), waits]
+
+
+@pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.12.2")
 async def test_a_plan_that_somebody_else_must_approve_stays_open(
     monkeypatch: pytest.MonkeyPatch,

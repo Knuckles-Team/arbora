@@ -33,6 +33,7 @@ from arbora.api.invoke.plan import (
     PersonStanding,
     PlanBinding,
     bound_plan,
+    gate_refusal,
 )
 from arbora.api.invoke.rule_kinds import RULE_OPERATIONS
 from arbora.api.invoke.run_requests import (
@@ -486,15 +487,37 @@ async def approval_wait(call: Any) -> OpError | None:
     wait = await _wait_for_an_approver(call)
     if wait is None:
         return None
-    who = call.caller
     try:
-        found = await wait(call.plan_ref, who.tenant, who.principal, who.session)
+        return await _what_it_waits_for(call, wait)
     except Exception:
         logging.getLogger(__name__).debug(
             "an unreadable lease is not a wait", exc_info=True
         )
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
-    return None if found is None else _waiting(found)
+
+
+async def _what_it_waits_for(call: Any, wait: Any) -> OpError | None:
+    who = call.caller
+    found = await wait(call.plan_ref, who.tenant, who.principal, who.session)
+    if not found:
+        return None if found is None else _waiting(found)
+    return await _under_another_rule(call) or _waiting(found)
+
+
+async def _under_another_rule(call: Any) -> OpError | None:
+    """Why no word can let this plan through any more: its approval rule was changed.
+
+    A yes counts for the rule that it was asked under, so the plan would wait for good.
+    While the rule can not be read, the plan waits.
+    """
+    services, params = call.services, call.arguments
+    digest = services.registry.digest
+    binding = await bound_plan(call.op, params, call.caller, digest, call.inner)
+    gate = await gate_of_plan(call.op, params, services, binding)
+    if gate is None:
+        return None
+    grant = await services.plans.grant_of(call.plan_ref, call.caller.tenant)
+    return gate_refusal(grant, binding.as_issued(grant), gate)
 
 
 def _waiting(found: Mapping[str, Any]) -> OpError:

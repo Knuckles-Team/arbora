@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from arbora.api.invoke.gate_class import GateResolution
-from arbora.api.invoke.plan import PlanBinding, _gate_refusal
+from arbora.api.invoke.plan import PlanBinding, gate_refusal
 
 
 def _binding(op_id: str, effect: str) -> PlanBinding:
@@ -31,5 +31,5 @@ def test_no_gate_refuses_irreversible_loss_and_money_only(
     binding = _binding(op_id, effect)
     gate = GateResolution("production_qa", ("operator",), 600_000, "none")
     grant = {**binding.as_grant(), **gate.as_grant()}
-    refusal = _gate_refusal(grant, binding, gate)
+    refusal = gate_refusal(grant, binding, gate)
     assert (refusal.code if refusal else None) == code

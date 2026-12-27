@@ -956,7 +956,7 @@ class EgPlanStore:
         person: ConfirmingPerson | None,
     ) -> OpError | None:
         """Why the gate of now does not let the plan run, or ``None``."""
-        refusal = _gate_refusal(grant, binding, gate)
+        refusal = gate_refusal(grant, binding, gate)
         if refusal is None and gate is not None and gate.asks:
             asked = gate.for_question(grant)
             return await self._approval_refusal(plan_ref, binding, asked, person)
@@ -1176,7 +1176,7 @@ def _another_gate(issued: Mapping[str, Any], now: Mapping[str, Any]) -> bool:
     return {**issued, time_: 0} != {**now, time_: 0}
 
 
-def _gate_refusal(
+def gate_refusal(
     grant: Mapping[str, Any], binding: PlanBinding, gate: GateResolution | None
 ) -> OpError | None:
     """The stored gate must be the gate of now, and nothing else may be on the lease."""
