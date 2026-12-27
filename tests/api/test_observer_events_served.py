@@ -187,7 +187,7 @@ async def _drive_every_producer() -> None:
 
     async def hold() -> None: ...
 
-    await _ObservedIngest(Inner(), {}, "t", ("role:readers",), hold).submit(
+    await _ObservedIngest(Inner(), {}, "t", ("idm:readers",), hold).submit(
         SimpleNamespace(connector="ci", stream="runs"),
         ChangeSet(entities=(run_entity,)),
     )  # ci_gate

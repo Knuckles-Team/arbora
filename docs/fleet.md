@@ -247,12 +247,35 @@ it names, and the health check `action_rules` names it by its id. A person with 
 `policy.action_rules.remove`; `effect` is the text that the list shows for the rule. The
 removed rule stays in the store as a record.
 
-## Who reads what a connector brings in
+## Who uses a connector, and who reads what it brings in
+
+Arbora calls most servers with one login, so the server can not tell your people apart.
+Arbora therefore asks two lists: the **readers** of the server and its **writers**. They hold
+for each call, for what `find` offers, for prompts and resources, and in agent runs. Without a
+list only the administrators may use the server. Where it uses the own login of one person
+(`credential_owner`), only that person may.
+
+A writer may also read. An entry is `usr:<id>` with the unchangeable id of a person and never a
+name, `group:<id>`, `idm:<role>`, or `everybody` alone in its list. If one of the two lists is
+missing, that one stays with the administrators. An empty list and an entry of another form are
+refused, in the fleet file at the start, with the entry that is wrong. `everybody` among the
+writers switches off no approval: a change that asks a person still asks.
+
+After an upgrade nobody has chosen these lists yet. `fleet.status` shows them to an
+administrator under `source_readers`, with `nobody_chose`. Open each server for a group:
+
+- on a running Arbora with `fleet.server.set_readers`: `readers` and `replaces`, and for
+  changes also `writers` and `replaces_writers`;
+- or in the entry of the fleet file with `readers` and `writers`. These are then the last word,
+  and the operation refuses.
+
+A server where each person signs in with their own account has no lists. Neither has an
+installation without sign-in, because only one person uses it.
 
 Records that a connector sends without an access list get the readers of the server: the
-person whose credential it uses or who connected it, otherwise the administrators.
-`fleet.server.set_readers` changes that for the records sent from then on. A server
-that a person connected, or that uses a person's credential, is opened by that person alone,
+person whose own login it uses, otherwise the administrators.
+`fleet.server.set_readers` changes that for each call and for the records sent from then on. A server
+that uses a person's own login is opened by that person alone,
 also when that person is an administrator and another administrator asks; for a server from the fleet file the caller needs `fleet:control`. A reader
 is `idm:<role>`, `group:<id>` or `usr:<id>`; `everybody` alone opens the server to everybody
 who signs in. The answer gives the calls that send the older records again.
@@ -344,6 +367,7 @@ stops this one server; the log and `fleet.status` name the server and the field.
 | `timeout`, `initialization_timeout`, `probe_timeout`, `call_timeout`, `queue_timeout` | Limits in seconds. |
 | `max_concurrency`, `pool_size`, `breaker_threshold` | Limits of the connection. |
 | `holds_secrets` | `true` for a server that holds secrets, such as a secret store: records show its calls without any value. |
+| `readers`, `writers` | Who reads and who changes something at a server that Arbora calls with one login. |
 | `tls_profile`, `tls_profile_ref`, `prefix` | The TLS profile, and the prefix of the tool names. |
 
 ## A server that asks for a person's own account

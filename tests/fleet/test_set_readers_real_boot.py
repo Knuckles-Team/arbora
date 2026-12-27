@@ -33,7 +33,7 @@ from tests.test_real_boot_governance import Door
 pytestmark = [
     pytest.mark.real_boot,
     pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
-    pytest.mark.spec("ARBORA-OPS-R020.6.11"),
+    pytest.mark.spec("ARBORA-OPS-R020.6.11", "ARBORA-IDENTITY-R047"),
 ]
 #: The directory id of ``OWNER``, the one person who is named as a reader.
 _READER = "usr:person-0"
@@ -70,6 +70,30 @@ def _records(door: Door) -> int:
     return json.dumps(rows).count(f"connector:{INGEST_CONNECTOR}#mappings/FixtureItem")
 
 
+def _live(door: Door) -> str:
+    """The same source read live: the items, or why the call was refused."""
+    tool = "boot_ingest_list_items"
+    called = {"server": INGEST_CONNECTOR, "tool": tool, "arguments": {}}
+    answer = door.post("fleet.call", called)
+    if answer.status_code == 200:
+        return "read"
+    return str(answer.json()["error"]["details"]["reason"])
+
+
+def _offered(door: Door) -> bool:
+    asked = {"query": "boot ingest list items", "kinds": ["tool"]}
+    found = door.answer("fleet.catalog.search", asked)
+    return INGEST_CONNECTOR in json.dumps(found)
+
+
+def _live_of(*doors: Door) -> list[str]:
+    return [_live(door) for door in doors]
+
+
+def _offered_to(*doors: Door) -> list[bool]:
+    return [_offered(door) for door in doors]
+
+
 def test_new_readers_see_the_records_and_a_person_outside_sees_none() -> None:
     held: dict[str, Any] = {}
     rights = role_rights(list(get_registry()), scope_classes())
@@ -96,6 +120,14 @@ def test_new_readers_see_the_records_and_a_person_outside_sees_none() -> None:
         assert first["status"] == "completed", stack["logs"]()
         # The records are for the administrators, and neither of these two is one.
         assert [_records(each) for each in (reader, outside)] == [0, 0]
+        # One rule for the records and for a live call with the login of the installation.
+        closed = "not_a_reader_of_this_server"
+        assert _live_of(chief, reader, outside) == [
+            "read",
+            closed,
+            closed,
+        ]
+        assert _offered_to(chief, reader) == [True, False]
         before = _readers(chief)
         assert _READER not in before
 
@@ -117,3 +149,10 @@ def test_new_readers_see_the_records_and_a_person_outside_sees_none() -> None:
         assert _confirmed(chief, again["op"], again["params"])["status"] == "completed"
         assert _records(reader) == 3, stack["logs"]()
         assert _records(outside) == 0
+        # Nobody named the writers: they are the administrators still, and a writer reads.
+        assert _live_of(chief, reader, outside) == [
+            "read",
+            "read",
+            closed,
+        ]
+        assert _offered_to(reader, outside) == [True, False]

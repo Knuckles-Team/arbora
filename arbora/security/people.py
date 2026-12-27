@@ -33,6 +33,7 @@ from .person_reading import (
     PersonReading,
     PresentRights,
     at_one_moment,
+    held_by,
     keep_for_request,
     take_for_request,
 )
@@ -389,11 +390,12 @@ class DirectoryPeople:
         """What the request asks after a wait: the account, its sessions, its rights."""
         started = int(self._clock())
 
-        async def now() -> tuple[str, ...]:
+        async def now() -> frozenset[str]:
             person = await self.standing_since(named.person_id, started)
-            return self._as_person(actor, claims, person).roles
+            present = self._as_person(actor, claims, person)
+            return held_by(present.roles, present.groups)
 
-        return PresentRights(named.roles, now)
+        return PresentRights(held_by(named.roles, named.groups), now)
 
     async def _read(
         self,
@@ -788,9 +790,9 @@ class DirectoryPeople:
         return await self._current(principal)
 
     async def rights(self, principal: str) -> frozenset[str]:
-        """Every role and right that the person holds now, whatever they signed in with."""
+        """Every role, right and group of the person now, whatever they signed in with."""
         person = await self.standing(principal)
-        return frozenset((*person.roles, *person.scopes))
+        return held_by((*person.roles, *person.scopes), person.groups)
 
     async def standing_since(self, principal: str, started: int) -> Any:
         """:meth:`standing` for work that began at ``started``, with one read.

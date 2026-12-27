@@ -675,8 +675,20 @@ def _role_rule(
         "match_kind": "equals",
         "value": value,
         "target": f"role:{target}",
-        "privileged": target == "operator",  # it holds rights of an administrator
+        # Both hold the rights of an administrator.
+        "privileged": target in ("operator", "administrator"),
     }
+
+
+async def _add_administrating_roles(send: Any) -> None:
+    """The setup of an installation names the second one, and a list of readers too."""
+    from arbora.identity.installation import ROLE_GRANTS
+
+    grants = list(map(dict, ROLE_GRANTS["administrator"]))
+    for role in ("operator", "administrator"):
+        given = {"scopes": _rights_of_an_operator(), "graph_grants": grants}
+        request = {"role_id": role, "name": role, **given}
+        await send("access", "upsert_role", request, "done")
 
 
 async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
@@ -697,7 +709,6 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     from arbora.identity.engine_admin import EngineIdentityAdmin
     from arbora.identity.installation import (
         BOOTSTRAP_PRINCIPAL,
-        ROLE_GRANTS,
         tenant_role,
     )
 
@@ -748,17 +759,7 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
             },
             "done",
         )
-        await send(
-            "access",
-            "upsert_role",
-            {
-                "role_id": "operator",
-                "name": "operator",
-                "scopes": _rights_of_an_operator(),
-                "graph_grants": list(map(dict, ROLE_GRANTS["administrator"])),
-            },
-            "done",
-        )
+        await _add_administrating_roles(send)
         # The engine makes the role of a tenant when it binds the first person to it.
         await send(
             "access",
@@ -786,7 +787,7 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
                 "rules": [
                     _role_rule("operators", ROLES[0], "operator"),
                     # The provider's group of administrators; its name is no right.
-                    _role_rule("administrators", ADMINISTRATORS, "operator"),
+                    _role_rule("administrators", ADMINISTRATORS, "administrator"),
                     _role_rule("everybody", TENANT, "caller", "tenant"),
                     # Whoever signs in for the tenant works with its shared graph.
                     _role_rule("tenant", TENANT, tenant_role(TENANT), "tenant"),
@@ -1312,6 +1313,9 @@ def _do_booted_stack(
                         CONNECTOR: {
                             "url": connector_url,
                             "transport": "streamable-http",
+                            # Arbora uses one login there; the tests sign in as many.
+                            "readers": ["everybody"],
+                            "writers": ["everybody"],
                         },
                         INGEST_CONNECTOR: {
                             "url": f"http://127.0.0.1:{ingest_port}/mcp",

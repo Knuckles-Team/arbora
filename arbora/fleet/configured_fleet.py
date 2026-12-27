@@ -681,7 +681,7 @@ def _kept_readers(
     """Who may read its records, as somebody set it for this address (R101.72)."""
     if stored.endpoint_fields() != named.endpoint_fields():
         return {}
-    return {"readers": stored.readers}
+    return {"readers": stored.readers, "writers": stored.writers}
 
 
 def _kept_effects(
@@ -712,6 +712,7 @@ def _confirmation(
             "approved_by",
             "definitions",
             "readers",
+            "writers",
             "system",
             "proof_failed",
             "pack_release",

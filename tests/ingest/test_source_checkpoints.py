@@ -152,7 +152,8 @@ def test_the_entry_of_a_server_says_whose_credential_it_gets(
     readers = SourceReaders()
     assert readers.per_person("fixture")
     child = SimpleNamespace(cfg=config)
-    _bind_source_readers(readers, SimpleNamespace(children={"fixture": child}))
+    fleet = SimpleNamespace(children={"fixture": child}, load_catalog=dict)
+    _bind_source_readers(readers, fleet)
     assert answers_per_person(config) is personal
     assert readers.per_person("fixture") is personal
     assert readers.per_person("another")

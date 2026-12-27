@@ -221,6 +221,9 @@ class ServerRegistration(_Closed):
     #: Who may read the records of this server's sources, as somebody set it. Empty: the
     #: default holds (ARBORA-OPS-R020.6.11).
     readers: tuple[str, ...] = ()
+    #: Who may change something there, where arbora uses one login for everybody. Empty:
+    #: the default holds (ARBORA-IDENTITY-R047).
+    writers: tuple[str, ...] = ()
     #: Whose system it works at, as an administrator set it for this address. Empty: the
     #: declaration of the connector says it (ARBORA-FLEET-R101.58).
     system: Literal["", "own", "outside"] = ""
@@ -237,7 +240,7 @@ class ServerRegistration(_Closed):
     #: can name them.
     _connection: dict[str, Any] | None = PrivateAttr(default=None)
 
-    @field_validator("readers")
+    @field_validator("readers", "writers")
     @classmethod
     def _readers_valid(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         from arbora.api.domain.ingest.source_readers import checked_readers
@@ -459,6 +462,11 @@ def _content(body: Any) -> str:
 
 def _decode(body: str) -> ServerRegistration:
     return ServerRegistration.model_validate(json.loads(body))
+
+
+def _given(**fields: Any) -> dict[str, Any]:
+    """The fields that somebody stated."""
+    return {name: value for name, value in fields.items() if value is not None}
 
 
 class ServerRegistryView:
@@ -790,28 +798,40 @@ class ServerRegistry:
         return self._finish(action, nxt, actor)
 
     def set_readers(
-        self, name: str, readers: tuple[str, ...], *, revision: int, actor: str
+        self,
+        name: str,
+        readers: tuple[str, ...],
+        *,
+        revision: int,
+        actor: str,
+        writers: tuple[str, ...] | None = None,
     ) -> ServerRegistration:
-        """Change only who reads the records that the sources send from now on.
+        """Change only who reads and, when they are given, who changes something there.
 
         ``revision`` is the record whose owner and readers the caller checked.
         """
-        return self._set("readers", readers, self._at(name, revision), actor)
+        lists = _given(readers=readers, writers=writers)
+        return self._set("readers", lists, self._at(name, revision), actor)
 
     def set_system(
         self, name: str, system: str, *, revision: int, actor: str
     ) -> ServerRegistration:
         """Change only whose system the server works at (ARBORA-FLEET-R101.58)."""
-        return self._set("system", system, self._at(name, revision), actor)
+        value = {"system": system}
+        return self._set("system", value, self._at(name, revision), actor)
 
     def _set(
-        self, field: str, value: Any, current: ServerRegistration, actor: str
+        self,
+        action: str,
+        fields: Mapping[str, Any],
+        current: ServerRegistration,
+        actor: str,
     ) -> ServerRegistration:
-        """Write one field of a record. Validated again: ``model_copy`` checks nothing."""
-        changed = {field: value, "revision": current.revision + 1}
+        """Write some fields of a record. Validated again: ``model_copy`` checks nothing."""
+        changed = {**fields, "revision": current.revision + 1}
         nxt = ServerRegistration.model_validate({**current.model_dump(), **changed})
         self._swap(current, nxt, actor)
-        return self._finish(field, nxt, actor)
+        return self._finish(action, nxt, actor)
 
     def approve_endpoint(
         self, name: str, digest: str, *, actor: str

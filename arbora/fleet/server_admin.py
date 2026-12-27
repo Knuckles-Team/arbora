@@ -344,14 +344,21 @@ class ServerAdmin:
         return bool(context.run(self._as_process, runtime.retry))
 
     async def set_readers(
-        self, caller: Any, name: str, readers: tuple[str, ...], *, revision: int
+        self,
+        caller: Any,
+        name: str,
+        readers: tuple[str, ...],
+        *,
+        revision: int,
+        writers: tuple[str, ...] | None = None,
     ) -> tuple[str, ...]:
-        """Record who reads this server's sources; the running server stays as it is."""
+        """Record who reads and who writes there; the running server stays as it is."""
         changed = await self._write(
             self._registry.set_readers,
             name,
             readers,
             revision=revision,
+            writers=writers,
             actor=_actor(caller),
         )
         return changed.readers

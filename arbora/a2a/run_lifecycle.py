@@ -841,6 +841,7 @@ class RunLifecycle:
             await self._people.standing(delegation.principal),
             run_id=kept["run_id"],
             ends_at=delegation.expires_at_ms // 1000,
+            rights_of=self._people.rights,
         )
         with works_in(owner, session):
             return await self._run_claimed(

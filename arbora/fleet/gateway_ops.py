@@ -51,6 +51,7 @@ from arbora.fleet.own_approval import (
 )
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence, states_more
 from arbora.fleet.server_class import policy_for
+from arbora.fleet.source_access import SourceAccess
 from arbora.fleet.unsent import Unsent, unsent
 from arbora.security.anonymous import admitted_actor
 from arbora.security.person_reading import require_present_rights
@@ -1006,8 +1007,7 @@ class FleetGateway:
         """
         with _verified_delegation(caller):
             found = await self._catalog(caller, "mcp:delegate").declarations(caller)
-        secret = self._asked_calls.holds_secrets
-        return {name: None if secret(name) else text for name, text in found.items()}
+        return self._asked_calls.told_openly(found, caller)
 
     def connection_states(self, caller: Any) -> dict[str, str]:
         """The state of arbora's connection to each connector, without a call to any."""
@@ -1099,14 +1099,18 @@ class FleetGateway:
         _refuse_unread(server, descriptor)
         decision = await beside_the_loop(
             params.get("arguments"),
-            partial(self._decision, params, descriptor, target),
+            partial(self._decision, params, descriptor, target, caller),
         )
         call = (decision.effect, params.get("arguments"))
         judges = await self._judged_by_connector(server, tool, descriptor, call)
         return replace(decision, effect_by_call=judges)
 
     def _decision(
-        self, params: Mapping[str, Any], descriptor: AdmittedTool, target: FixedValues
+        self,
+        params: Mapping[str, Any],
+        descriptor: AdmittedTool,
+        target: FixedValues,
+        caller: Any,
     ) -> FleetCallDecision:
         from arbora.api.invoke import FleetCallDecision
 
@@ -1114,6 +1118,7 @@ class FleetGateway:
         effect, confirm, principal = self._judged(
             server, tool, descriptor, params.get("arguments")
         )
+        self._require_named(server, tool, descriptor, params.get("arguments"), caller)
         self._asked_calls.require_pack(server, effect)
         stops = self._asked_calls.free_in_run(server, tool, params.get("arguments"))
         service = descriptor.credential_mode == "service"
@@ -1177,8 +1182,17 @@ class FleetGateway:
         declared = self._declared(server, tool, descriptor, arguments)
         return self._asked_calls.judged(server, tool, declared, arguments)
 
-    def _judged_now(self, server: str, tool: str, *facts: Any) -> tuple[Any, Any]:
+    def _require_named(self, server: str, tool: str, *facts: Any) -> None:
+        """The tool, the arguments and the caller, against the lists of the server."""
+        descriptor, arguments, caller = facts
+        declared = self._declared(server, tool, descriptor, arguments)[0]
+        self._asked_calls.require_named(server, tool, (declared, arguments), caller)
+
+    def _judged_now(
+        self, caller: Any, server: str, tool: str, *facts: Any
+    ) -> tuple[Any, Any]:
         """What the call counts as when it leaves, and why a run may make it."""
+        self._require_named(server, tool, *facts, caller)
         judged = self._judged(server, tool, *facts)
         return judged, self._asked_calls.free_in_run(server, tool, facts[-1])
 
@@ -1228,6 +1242,7 @@ class FleetGateway:
         arguments = claim_values(arguments)
         descriptor = await self._admitted_again(caller, server, tool)
         effect = self._judged(server, tool, descriptor, arguments)[0]
+        self._require_named(server, tool, descriptor, arguments, caller)
         judged = await self._judged_by_connector(
             server, tool, descriptor, (effect, arguments)
         )
@@ -1349,7 +1364,8 @@ class FleetGateway:
         said = self._kept_silent(server, descriptor)
         learn_call(tool, arguments, said)
         judged, stops = await beside_the_loop(
-            arguments, partial(self._judged_now, server, tool, descriptor, arguments)
+            arguments,
+            partial(self._judged_now, caller, server, tool, descriptor, arguments),
         )
         # An approval for a stricter effect holds; a milder one covers nothing stricter.
         if _order(judged[0]) > _order(expected_effect):
@@ -1417,6 +1433,7 @@ def compose_fleet_gateway(
     ops: Any,
     mux: Any,
     policy_check: PolicyCheck,
+    access: SourceAccess,
     service_call: ServiceCall | None = None,
     always_ask: Callable[[str], str] = lambda _server: "",
     payment_server: Callable[[str], bool] = lambda _server: False,
@@ -1437,7 +1454,7 @@ def compose_fleet_gateway(
         delegated_call=oauth_delegated_call_for_mux(mux),
         confirming_tools=mux.fleet.confirming_tools,
         asked_calls=AskedCalls(
-            always_ask, mux.fleet.declarations, payment_server, holds_secrets
+            always_ask, mux.fleet.declarations, payment_server, holds_secrets, access
         ),
         catalog_ops=ops,
         payment_servers=payment_servers,

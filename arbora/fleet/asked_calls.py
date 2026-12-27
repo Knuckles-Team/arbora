@@ -57,6 +57,7 @@ from arbora.fleet.server_class import (
     call_needs_approval,
     policy_for,
 )
+from arbora.fleet.source_access import OPEN, SourceAccess
 from arbora.security.run_limits import run_limits, tool_name
 
 __all__ = ["UNLISTED", "AskedCalls", "shown_target"]
@@ -82,6 +83,7 @@ class AskedCalls:
         declarations: Any,
         marked: Callable[[str], bool] = lambda _server: False,
         secret: Callable[[str], bool] = lambda _server: False,
+        access: SourceAccess = OPEN,
     ) -> None:
         self._level = level
         self._declarations = declarations
@@ -89,6 +91,8 @@ class AskedCalls:
         self._marked = marked
         #: The systems that the fleet file marks as holding secrets.
         self._secret = secret
+        #: Who may read and who may change something at a server with one login.
+        self._access = access
         self._money_tools = MoneyTools()
 
     def _listed_asks(self, server: str, effect: Effect) -> bool:
@@ -106,9 +110,37 @@ class AskedCalls:
         return sorted(name for name in named if not self.holds_secrets(name))
 
     def require_direct(self, server: str, caller: Any) -> None:
-        """Refuse a call that hands the answer of a server with secrets to anything else."""
+        """Refuse whom the server does not name, and an answer with secrets to anything else.
+
+        Each call, prompt and resource comes through here before anything else is told.
+        """
+        self._access.require_open(server, caller)
         direct = caller is not None and caller.direct
         require_direct(server, self._level(server), direct=direct)
+
+    def require_named(
+        self, server: str, tool: str, call: tuple[Effect, Any], caller: Any
+    ) -> None:
+        """Refuse a read of no reader and a change of no writer (ARBORA-IDENTITY-R047).
+
+        ``call`` is the declared effect of the tool and the arguments.
+        """
+        kind = self.call_class(server, tool, *call).kind
+        self._access.require(server, caller, reads=kind is CallKind.READ)
+
+    def may_open(self, server: str, caller: Any) -> bool:
+        """Whether the caller may see what this server shows."""
+        return self._access.may_open(server, caller)
+
+    def told_openly(
+        self, found: Mapping[str, str | None], caller: Any
+    ) -> dict[str, str | None]:
+        """What this caller sees of ``found``: no closed server, and no text with secrets."""
+        return {
+            name: None if self.holds_secrets(name) else text
+            for name, text in found.items()
+            if self.may_open(name, caller)
+        }
 
     def judged(
         self,

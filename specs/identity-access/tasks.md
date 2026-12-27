@@ -321,6 +321,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T1364 ARBORA-IDENTITY-R013.8 The identity broker has its own entry in the engine's directory. Size: S, 1 PR, 4 hours.
 - [ ] T1365 ARBORA-IDENTITY-R012.2.3.3 A SAML sign-in starts at arbora, in the same browser. Size: S, 1 PR, 4 hours.
 - [ ] T1366 ARBORA-IDENTITY-R009.3 A person can work after the first sign-in, under one name at every door. Size: M, 1 PR, 8 hours.
+- [x] T9762 [US1] ARBORA-IDENTITY-R047 Hold a live call to the readers and the writers of its server. Size: M, 1 PR, 5 hours.
 - [ ] T9238 ARBORA-IDENTITY-R049 A fresh sign-in at the provider proves one approval. Size: S, 1 PR, 4 hours.
 - [ ] T9471 [US1] ARBORA-IDENTITY-R050 The rights of each role are derived from the operations' own declarations. Size: S, 1 PR, 3 hours.
 - [ ] T9475 [US1] ARBORA-IDENTITY-R054 Whoever runs the host can lock a person out and let them in again. Size: S, 1 PR, 2 hours.

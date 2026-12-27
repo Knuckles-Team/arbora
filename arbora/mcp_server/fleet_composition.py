@@ -19,8 +19,10 @@ from contextlib import contextmanager
 from typing import Any
 
 from arbora.access.call_words import Declared
+from arbora.api.domain.ingest.source_readers import SourceReaders
 from arbora.api.mcp.discovery import not_ready_detail
 from arbora.fleet.listed_servers import always_ask, is_payment_server
+from arbora.fleet.source_access import SourceAccess, bind_source_readers
 
 __all__ = [
     "LateFleetGateway",
@@ -63,13 +65,11 @@ class LateServerAdmin:
             return await admin.registration(name)
 
     async def set_readers(
-        self, caller: Any, name: str, readers: tuple[str, ...], *, revision: int
+        self, caller: Any, name: str, readers: tuple[str, ...], **more: Any
     ) -> tuple[str, ...]:
-        """Record who reads the sources of one server."""
+        """Record who reads the sources of one server, and who changes something there."""
         with _refusals() as admin:
-            return tuple(
-                await admin.set_readers(caller, name, readers, revision=revision)
-            )
+            return tuple(await admin.set_readers(caller, name, readers, **more))
 
 
 @contextmanager
@@ -395,14 +395,20 @@ def bind_fleet_gateway(
     async def bound_invoke(op: str, params: Any, caller: Any, surface: Any) -> Any:
         return await invoke(op, params, caller, surface, services=services)
 
+    access = SourceAccess(bind_source_readers(SourceReaders(), mux))
+
+    async def admitted(item: Any, caller: Any) -> bool:
+        """The caller holds the scopes, and may see what the server's login shows."""
+        return await _scoped(item, caller) and access.may_open(item.server, caller)
+
     tools = _workstream_tools(services)
     ops = compose_multiplexer_ops(
         reader=reader,
         mux=mux,
         sdk_entries=FEED_INTAKE.entries,
-        visible=_scoped,
-        loadable=_scoped,
-        callable_item=_scoped,
+        visible=admitted,
+        loadable=admitted,
+        callable_item=admitted,
         mount=mount,
         notify=notify,
         native_name=native_name,
@@ -417,12 +423,13 @@ def bind_fleet_gateway(
 
     async def policy_check(server: str, tool: str, caller: Any) -> bool:
         item = await ops.admitted_tool(caller, server, tool)
-        return await _scoped(item, caller)
+        return await admitted(item, caller)
 
     gateway = compose_fleet_gateway(
         ops=ops,
         mux=mux,
         policy_check=policy_check,
+        access=access,
         always_ask=lambda server: always_ask(server, services.config),
         payment_server=lambda server: is_payment_server(server, services.config),
         payment_servers=lambda: services.config.fleet_payment_servers,

@@ -24,6 +24,7 @@ from arbora.security.actor_context import (
     SessionUse,
     use_actor,
 )
+from arbora.security.person_reading import PresentRights, held_by
 from arbora.security.run_authority import RunCredentialLease, run_renewal_policy
 from arbora.security.run_rights import deciding
 from arbora.security.session import use_session
@@ -117,7 +118,13 @@ def working_session(
 
 
 def owner_session(
-    host: Any, delegation: Any, person: Any, *, run_id: str, ends_at: int
+    host: Any,
+    delegation: Any,
+    person: Any,
+    *,
+    run_id: str,
+    ends_at: int,
+    rights_of: RightsOf,
 ) -> Any:
     """The session of a run that arbora takes up again: its owner, bounded by the delegation.
 
@@ -126,13 +133,22 @@ def owner_session(
     """
     held = tuple(sorted(delegation.operations))
     names: tuple[str, ...] = ()
+    groups: tuple[str, ...] = ()
+    present = None
     if person is not None:
         held = tuple(name for name in held if name in person.scopes)
-        names = role_names(person.roles)
+        names, groups = role_names(person.roles), tuple(person.groups)
+
+        async def now() -> Iterable[str]:
+            return await rights_of(delegation.principal)
+
+        present = PresentRights(held_by((*names, *held), groups), now)
     owner = ActorContext(
         actor_id=delegation.principal,
         actor_type=ActorType.AUTOMATED_SERVICE if person is None else ActorType.HUMAN,
         roles=(*names, *held),
+        groups=groups,
+        present_rights=present,
         tenant_id=str(host.tenant),
         authenticated=True,
         person_id="" if person is None else delegation.principal,

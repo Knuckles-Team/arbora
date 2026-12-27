@@ -35,6 +35,7 @@ __all__ = [
     "RightsState",
     "RightsWithdrawn",
     "at_one_moment",
+    "held_by",
     "keep_for_request",
     "require_present_rights",
     "rights_transition",
@@ -197,6 +198,11 @@ def rights_transition(state: RightsState, event: RightsEvent) -> RightsState:
         return RIGHTS_EDGES[(state, event)]
     except KeyError:
         raise RightsWithdrawn(state, event) from None
+
+
+def held_by(rights: Iterable[str], groups: Iterable[str]) -> frozenset[str]:
+    """The roles and scopes of a person with the groups, which can open a server too."""
+    return frozenset((*rights, *(f"group:{name}" for name in groups)))
 
 
 class PresentRights:
