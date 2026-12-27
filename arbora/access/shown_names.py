@@ -61,6 +61,7 @@ _DEFINED = MappingProxyType(
         "fleet.server.admit": "name definitions_digest",  # and the tools by group
         "fleet.server.disable": "name",
         "fleet.server.enable": "name",
+        "fleet.server.release_hold": "name",
         "fleet.server.remove": "name",
         "fleet.server.set_readers": "name readers replaces",
         "fleet.server.set_system": "name system replaces",

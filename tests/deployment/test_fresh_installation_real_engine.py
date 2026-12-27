@@ -73,7 +73,9 @@ def _installed(folder: Path) -> Path:
     install = (uv, "pip", "install", "-q", "--no-deps", "-p", str(python), str(wheel))
     _run(*install, cwd=folder, env=env)
     site = next(venv.glob("lib/python*/site-packages"))
-    (site / "needs.pth").write_text(sysconfig.get_path("purelib") + "\n")
+    # ``addsitedir`` also follows a dependency that is installed from its sources.
+    needs = f"import site; site.addsitedir({sysconfig.get_path('purelib')!r})\n"
+    (site / "needs.pth").write_text(needs)
     return venv / "bin"
 
 

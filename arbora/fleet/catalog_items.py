@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from arbora.access.shown_arguments import declared_secret_arguments
+from arbora.api.domain.fleet.effect_by_call import declares_effect_by_call
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
 from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.surfaces import count_items, surface_report
@@ -74,6 +75,9 @@ class CatalogItem:
     #: What the connector declares at ``connector://resources``, out of the pack that the
     #: engine admitted; ``None`` for every other item and without such a pack.
     declaration: str | None = field(default=None, repr=False)
+    #: The accepted pack says that the arguments decide the tool's effect and names
+    #: its consequences (ARBORA-OPS-R867.6); never read from a live tool list.
+    effect_by_call: bool = field(default=False, repr=False)
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -515,6 +519,15 @@ def _engine_input_schema(body: bytes) -> dict[str, Any]:
     return schema if isinstance(schema, dict) else {}
 
 
+def _pack_effect_by_call(body: bytes, entry: Any) -> bool:
+    """The flag of a tool whose accepted pack entry has its digests on record."""
+    digests = (
+        getattr(entry, "definition_digest", None),
+        getattr(entry, "content_digest", None),
+    )
+    return all(digests) and declares_effect_by_call(_engine_tool_body(body))
+
+
 def _with_engine_tool_contract(
     item: CatalogItem, provided: Any, server: Any
 ) -> CatalogItem:
@@ -538,6 +551,7 @@ def _with_engine_tool_contract(
         ),
         held=(provided.entry.entry_revision, server.component.entry_revision),
         proof=str(getattr(provided.entry, "proof", "")),
+        effect_by_call=_pack_effect_by_call(provided.content.body, provided.entry),
     )
 
 

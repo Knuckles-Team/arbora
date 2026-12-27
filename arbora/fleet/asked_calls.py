@@ -17,17 +17,16 @@ from arbora.access.shown_targets import TargetNotShown, names_its_target, target
 from arbora.api.domain.finance.order_outlet import moves_money, only_cancels
 from arbora.api.domain.finance.released_money_tools import (
     asks_as_money,
-    asks_or_refuses,
     books_a_document,
     is_stop,
     keeps_books,
     moves_nothing,
-    orders_or_transfers,
 )
 from arbora.api.domain.fleet.call_class import CallClass, CallFacts, CallKind, class_of
 from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
 from arbora.core.capability_definitions import MONEY_CAPABILITIES
 from arbora.core.payment_facts import holds_payment_facts
+from arbora.core.request_kinds import is_statement_or_request
 from arbora.core.rights_words import names_rights
 from arbora.core.tool_words import (
     carries_spending,
@@ -46,7 +45,13 @@ from arbora.core.tool_words import (
     statements_of,
 )
 from arbora.fleet.listed_servers import require_direct
+from arbora.fleet.money_tools import MoneyTools
 from arbora.fleet.not_ready import is_stopped, refuse_not_ready
+from arbora.fleet.program_arguments import (
+    brings_a_program,
+    is_fixed_command,
+    without_cmd,
+)
 from arbora.fleet.server_class import (
     ServerClass,
     call_needs_approval,
@@ -56,6 +61,8 @@ from arbora.security.run_limits import run_limits, tool_name
 
 __all__ = ["UNLISTED", "AskedCalls", "shown_target"]
 
+#: The reasons for a question that no connector answers in the place of the person.
+_NEVER_LEFT = frozenset({"money", "word", "foreign", "unproven", "old_pack"})
 _GRAVE = frozenset({Effect.DESTRUCTIVE, Effect.ADMIN})
 #: What an accepted pack calls a tool that is no read (``tool_effects``).
 _WRITING = frozenset({"irreversible"})
@@ -79,6 +86,7 @@ class AskedCalls:
         self._declarations = declarations
         #: The payment systems that the operator names.
         self._marked = marked
+        self._money_tools = MoneyTools()
 
     def _listed_asks(self, server: str, effect: Effect) -> bool:
         level = self._level(server)
@@ -121,7 +129,7 @@ class AskedCalls:
             _asks_by_itself(server, tool, arguments),
             self.pays(server, tool, arguments, effect),
             not is_read(tool, arguments, effect)
-            and self._is_open(server, tool, arguments),
+            and self._is_undecided(server, tool, arguments),
             # An agent's guardrail makes a call ask; a bypass treats it like any question
             # of this tool, because ``only_a_person`` does not look at it.
             _agent_asks(server, tool),
@@ -146,7 +154,7 @@ class AskedCalls:
                 reads=is_read(tool, arguments, effect),
                 harmless=self._is_reviewed(server, tool, effect, arguments),
                 pays=self.pays(server, tool, arguments, effect),
-                general=self._is_open(server, tool, arguments),
+                general=self._is_undecided(server, tool, arguments),
                 destroying_word=chooses_to_destroy(arguments),
                 own=own,
                 proven=own and self._proven(server),
@@ -154,6 +162,24 @@ class AskedCalls:
                 consequences=held.consequences_of(server, tool) if held else None,
             )
         )
+
+    def connector_may_judge(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether arbora leaves the effect of this call to its connector (R867.6).
+
+        Only a statement for a database, a GraphQL request and a raw request of an own
+        proven connector are left to it. A command is not, and neither is a call that
+        pays, that names an act that destroys, or that somebody wants to be asked about.
+        """
+        found = self.call_class(server, tool, Effect.DESTRUCTIVE, arguments)
+        stays = (
+            "general" not in found.why,
+            not _NEVER_LEFT.isdisjoint(found.why),
+            not is_statement_or_request(tool, arguments),
+            self._listed_asks(server, Effect.DESTRUCTIVE),
+            _asks_by_itself(server, tool, arguments),
+            _agent_asks(server, tool),
+        )
+        return not any(stays)
 
     def _is_reviewed(
         self, server: str, tool: str, effect: Effect, arguments: Any
@@ -367,7 +393,7 @@ class AskedCalls:
             (
                 self.is_payment_system(server),
                 held.names_money(server),
-                any(asks_or_refuses(name) for name in held.tools_of(server)),
+                self._money_tools.has_listed(held, server),
             )
         )
 
@@ -400,7 +426,7 @@ class AskedCalls:
         return any(
             (
                 not MONEY_CAPABILITIES.isdisjoint(declared),
-                any(orders_or_transfers(name) for name in held.tools_of(server)),
+                self._money_tools.has_orders(held, server),
             )
         )
 
@@ -450,6 +476,28 @@ class AskedCalls:
         connector = str(self._declaration(server).get("connector") or "")
         batch = named_as_batch(tool) and is_open_batch(tool, connector, arguments)
         return batch or passes_on(tool, arguments)
+
+    def _is_undecided(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether nobody can tell from outside what the call does (R867.24).
+
+        The word ``cmd`` alone does not say so for a tool that our own proven pack states as
+        a plain write, when no argument of it is a text that is carried out.
+        """
+        if not self._is_open(server, tool, arguments):
+            return False
+        held = self._declarations
+        fixed = held is not None and all(
+            (
+                is_fixed_command(tool),
+                _own_connector(server) and self._proven(server),
+                held.stated_effect(server, tool) == "write",
+                held.consequences_of(server, tool) == (),
+                held.takes_no_program(server, tool),
+                not brings_a_program(arguments),
+                not self._is_open(server, without_cmd(tool), arguments),
+            )
+        )
+        return not fixed
 
     def _stays_general(self, server: str, tool: str, arguments: Any) -> bool:
         """A tool whose arguments decide whether it moves money, or one that does.

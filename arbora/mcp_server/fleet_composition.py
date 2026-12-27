@@ -38,7 +38,7 @@ class LateServerAdmin:
 
     async def run(self, caller: Any, action: str, params: Mapping[str, Any]) -> Any:
         with _refusals() as admin:
-            if action in ("register", "update", "admit", "set_system"):
+            if action in ("register", "update", "admit", "set_system", "release_hold"):
                 return await getattr(admin, action)(caller, params)
             desired = {"disable": "disabled", "enable": "enabled", "remove": "removed"}
             return await admin.set_desired(caller, params, desired[action])
@@ -240,6 +240,10 @@ class LateFleetGateway:
     async def call(self, caller: Any, *args: Any, **kwargs: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().call(caller, *args, **kwargs)
+
+    async def call_without_approval(self, caller: Any, *args: Any) -> Any:
+        with _caller_session(caller):
+            return await self._bound().call_without_approval(caller, *args)
 
     @property
     def ready(self) -> bool:

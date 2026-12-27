@@ -37,15 +37,13 @@ from arbora.api.invoke.audit import (
     kept_outcome,
 )
 from arbora.api.invoke.audit_evidence import (
-    client_evidence,
-    confirmation_evidence,
-    release_evidence,
     result_evidence,
 )
 from arbora.api.invoke.autonomy import (
     is_uncalibrated,
     require_autonomy_clearance,
 )
+from arbora.api.invoke.call_evidence import call_evidence
 from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
 from arbora.api.invoke.changed_connector import ask_which_release
 from arbora.api.invoke.executor import (
@@ -61,6 +59,7 @@ from arbora.api.invoke.inner_calls import (
     gate_key,
     nested_key,
 )
+from arbora.api.invoke.left_to_connector import as_unapproved
 from arbora.api.invoke.local_effect import local_effective_op
 from arbora.api.invoke.milder_effect import as_approved, changed_meanwhile
 from arbora.api.invoke.open_calls import Called
@@ -486,7 +485,7 @@ async def _record(
                     call.surface,
                     result.code,
                     audit_ref,
-                    evidence=_evidence(
+                    evidence=call_evidence(
                         call,
                         {
                             **(evidence or {}),
@@ -528,28 +527,6 @@ async def _end_entry(
 def _took_effect(call: _Call, outcome: OpResult | OpError) -> bool:
     """Whether a dispatched operation succeeded and was no read."""
     return isinstance(outcome, OpResult) and call.op.effect != Effect.READ
-
-
-def _class_evidence(call: _Call) -> dict[str, str]:
-    """The called tool of a connector call, for the audit entry (ARBORA-OPS-R867.4)."""
-    judged = call.action_class
-    return {} if judged == call.op.id else {"action_class": judged}
-
-
-def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
-    """Counts and identifiers only: screening fields and the hook decisions."""
-    named = {
-        **_class_evidence(call),
-        **client_evidence(call.caller.client),
-        **release_evidence(call.decision),
-        **confirmation_evidence(call.caller),
-    }
-    merged = {**named, **call.admission_evidence, **(extra or {})}
-    if call.hook_records and "hooks" not in merged:
-        merged["hooks"] = json.dumps(
-            [record.as_json() for record in call.hook_records], separators=(",", ":")
-        )
-    return merged
 
 
 def _arguments(
@@ -837,7 +814,7 @@ async def _audit_preflight(call: _Call) -> str | OpError:
                 call.caller,
                 call.surface,
                 "PENDING",
-                evidence=_evidence(call, None),
+                evidence=call_evidence(call, None),
             ),
             op.audit,
             call.caller,
@@ -1473,9 +1450,28 @@ async def invoke(
     if isinstance(call, OpError):
         return call
     call = await with_run_rule(await as_approved(call), _is_held)
+    answered = await _ask_connector(call)
+    if answered is not None:
+        return answered
     early = await _confirmation_gate(call)
-    if early is not None:
-        return early
+    return early if early is not None else await _run(call)
+
+
+async def _ask_connector(call: _Call) -> OpResult | OpError | None:
+    """Let the connector judge the call; ``None`` when it needs a plan (ARBORA-OPS-R867.6).
+
+    The call passes every gate of a write. A gate that holds it, and the
+    connector's own demand for an approval, lead to the ordinary plan.
+    """
+    asked = as_unapproved(call)
+    if asked is None or await _confirmation_gate(asked) is not None:
+        return None
+    result = await _run(asked)
+    return None if result.code == "APPROVAL_REQUIRED" else result
+
+
+async def _run(call: _Call) -> OpResult | OpError:
+    """Bind, reserve, dispatch and record a call that passed its gates."""
     bound = await _bind_caller(call)
     if isinstance(bound, OpError):
         return bound
@@ -1485,5 +1481,5 @@ async def invoke(
         return reserved
     with connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION):
         answer = await _execute(call, *reserved)
-    await services.answered_calls.note(call, answer)
+    await call.services.answered_calls.note(call, answer)
     return answer

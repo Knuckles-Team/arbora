@@ -108,6 +108,8 @@ def test_a_request_of_the_person_runs_and_is_recorded_as_no_decision(
     assert done.code == "OK" and mode.sent == 1
     [row] = mode.host.records.rows.values()
     assert (row["decision"], row["approver"]) == (AUTO_APPROVED, "person:ed")
+    # The record says whose switch it was, and from when until when it is good.
+    assert row["since_ms"] <= row["at_ms"] < row["until_ms"]
     assert (row["approval_id"], row["op"], row["rule"]) == (
         ref,
         "workflows.create",

@@ -14,12 +14,14 @@ import json
 import logging
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, TypedDict
 
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
 from scion_sdk.mcp.declared_effects import CONSEQUENCE_VALUES, EFFECT_VALUES
+
+from arbora.fleet.program_arguments import carries_program
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +34,9 @@ __all__ = [
     "parse_declaration",
     "tool_consequences",
     "tool_effects",
+    "tool_facts",
     "tool_statements",
+    "tools_without_program",
 ]
 
 
@@ -139,6 +143,19 @@ def _stated(body: Mapping[str, Any]) -> str | None:
     return effect if isinstance(effect, str) and effect in EFFECT_VALUES else None
 
 
+def tools_without_program(archive: Any) -> frozenset[str]:
+    """The tools none of whose arguments is a text that is carried out."""
+    bodies = {
+        str(getattr(entry, "name", "")): _tool_body(archive, entry)
+        for entry in archive.entries
+    }
+    return frozenset(
+        name
+        for name, body in bodies.items()
+        if body and not carries_program(body.get("input_schema"))
+    )
+
+
 def _tool_body(archive: Any, entry: Any) -> Mapping[str, Any]:
     """The body of an own tool; empty for another entry and for one nobody can read."""
     from medulla.generated.connector_pack import PackEntryKind
@@ -175,6 +192,25 @@ def _consequences(archive: Any, entry: Any) -> tuple[str, ...] | None:
     return tuple(map(str, found))
 
 
+class ToolFacts(TypedDict):
+    """What a pack says about its tools, as :meth:`Declarations.take_over` keeps it."""
+
+    effects: dict[str, str]
+    consequences: dict[str, tuple[str, ...]]
+    stated: dict[str, str]
+    plain: frozenset[str]
+
+
+def tool_facts(archive: Any) -> ToolFacts:
+    """Everything that the judgement of a call reads from one admitted pack."""
+    return {
+        "effects": tool_effects(archive.entries),
+        "consequences": tool_consequences(archive),
+        "stated": tool_statements(archive),
+        "plain": tools_without_program(archive),
+    }
+
+
 def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
     """The JSON object a connector served at ``connector://resources``."""
     value = json.loads(body)
@@ -206,6 +242,7 @@ class Declarations:
         "_evidence",
         "_lock",
         "_refused_standing",
+        "_plain",
         "_stated",
         "_tool_effects",
         "being_read",
@@ -216,6 +253,8 @@ class Declarations:
         self._tool_effects: dict[str, dict[str, str]] = {}
         self._consequences: dict[str, Mapping[str, tuple[str, ...]]] = {}
         self._stated: dict[str, Mapping[str, str]] = {}
+        #: The tools that take no text which their program would carry out.
+        self._plain: dict[str, frozenset[str]] = {}
         #: The operator's chosen provider per sensitive capability (ARBORA-FLEET-R126);
         #: composition sets it to read ``capability_providers`` from the live config.
         self.operator_choices: Callable[[], Mapping[str, str]] = dict
@@ -282,6 +321,7 @@ class Declarations:
         effects: Mapping[str, str],
         consequences: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
         stated: Mapping[str, str] = MappingProxyType({}),
+        plain: Collection[str] = (),
         evidence: str = "",
     ) -> None:
         """Keep a pack the engine admitted: what is deployed and what it declares.
@@ -295,6 +335,7 @@ class Declarations:
             self._tool_effects[connector] = dict(effects)
             self._consequences[connector] = dict(consequences)
             self._stated[connector] = dict(stated)
+            self._plain[connector] = frozenset(plain)
             self._forget_refusals(connector)
             self._declarations.pop(connector, None)
             if declaration is not None:
@@ -304,6 +345,11 @@ class Declarations:
         """The effect that the admitted pack states for ``tool`` (ARBORA-OPS-R867.24)."""
         with self._lock:
             return self._stated.get(connector, {}).get(tool)
+
+    def takes_no_program(self, connector: str, tool: str) -> bool:
+        """Whether the admitted pack shows that no argument of ``tool`` is carried out."""
+        with self._lock:
+            return tool in self._plain.get(connector, ())
 
     def consequences_of(self, connector: str, tool: str) -> tuple[str, ...] | None:
         """What the admitted pack says that calls of ``tool`` lead to; else ``None``."""
@@ -340,6 +386,7 @@ class Declarations:
             self._tool_effects.pop(connector, None)
             self._consequences.pop(connector, None)
             self._stated.pop(connector, None)
+            self._plain.pop(connector, None)
             self._forget_refusals(connector)
 
     def evidence_of(self, connector: str) -> str:

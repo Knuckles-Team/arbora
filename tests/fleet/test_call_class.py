@@ -189,3 +189,26 @@ def test_a_word_that_destroys_counts_where_the_operator_lets_a_server_write(
     # Each of its writes still counts alone in a program.
     found = calls.call_class(OWN, "note", Effect.WRITE, {"action": "add"})
     assert (found.kind, found.why) == (CallKind.SINGLE, ("foreign",))
+
+
+def test_a_connector_with_thousands_of_tools_is_read_against_the_table_once() -> None:
+    from arbora.fleet import money_tools
+
+    read: list[str] = []
+    tools = [("notes", f"notes_add_{number}") for number in range(3000)]
+    held = Declarations()
+    held.remember_tool_effects("notes", {tool: "irreversible" for _, tool in tools})
+    calls = AskedCalls(lambda _server: "", held)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            money_tools, "asks_or_refuses", lambda name: bool(read.append(name))
+        )
+        for server, tool in tools[:50]:
+            calls.call_class(server, tool, Effect.WRITE, {})
+        assert len(read) == len(tools)
+        # A new pack of the connector is read again, with what it names.
+        held.remember_tool_effects(
+            "notes", {"emerald_exchange_merge_positions": "irreversible"}
+        )
+        assert calls.is_payment_system("notes")
+    assert read[-1] == "emerald_exchange_merge_positions"

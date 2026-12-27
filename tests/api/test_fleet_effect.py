@@ -331,6 +331,7 @@ def test_fleet_ops_are_distinct_and_loading_is_mcp_only() -> None:
         "fleet.server.enable",
         "fleet.server.remove",
         "fleet.server.admit",
+        "fleet.server.release_hold",
     }
     assert registry["fleet.server.register"].scopes == frozenset({"fleet:control"})
     assert registry["fleet.catalog.search"].scopes == frozenset({"mcp:discover"})
@@ -536,6 +537,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         definition: str = ""
         confirm_argument: bool = False
         asked_because: str = ""
+        effect_by_call: bool = False
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)

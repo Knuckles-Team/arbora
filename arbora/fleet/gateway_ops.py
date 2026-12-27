@@ -15,12 +15,14 @@ from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from arbora.access.fixed_values import FixedValues, fixed_values
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
+from arbora.api.domain.fleet.effect_by_call import unapproved_call
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
@@ -31,6 +33,7 @@ from arbora.core.connector_calls import (
 )
 from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
+from arbora.fleet.by_call_trust import ByCallTrust, trace_effect
 from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.listed_servers import unregistered_payment_servers
 from arbora.fleet.own_approval import (
@@ -349,6 +352,8 @@ class AdmittedTool:
     fixed_values: FixedValues = frozenset()
     #: The digest of what the tool says about itself (:func:`definition_digest`).
     definition: str = ""
+    #: The accepted pack leaves the effect of each call to the connector.
+    effect_by_call: bool = False
 
 
 #: What a changed field of an admitted tool means to the caller.
@@ -365,6 +370,7 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "argument_names": "the input schema",
         "confirm_argument": "the input schema",
         "definition": "the definition of the tool",
+        "effect_by_call": "who judges the effect of a call",
     }
 )
 
@@ -598,6 +604,7 @@ def _described(
         secret_arguments=getattr(item, "secret_arguments", None),
         fixed_values=fixed_values(getattr(item, "schema", None)),
         definition=bound_definition(item),
+        effect_by_call=getattr(item, "effect_by_call", False) is True,
     )
 
 
@@ -717,6 +724,20 @@ class ConfirmingTools:
         declared = getattr(descriptor, "confirm_argument", False) is True
         told = (server, tool) in self._tools
         return any((declared, told, claims_approval(arguments)))
+
+    def judged_by_call(self, server: str, tool: str, descriptor: AdmittedTool) -> bool:
+        """Whether only the flag of the pack stands between the call and a plain plan.
+
+        An effect the operator set, a call that needs a person each time, service
+        authority and a tool that once cancelled an unconfirmed call keep the plan.
+        """
+        return (
+            descriptor.effect_by_call
+            and descriptor.effect_override is None
+            and descriptor.credential_mode == "delegated"
+            and not descriptor.attended_only
+            and (server, tool) not in self._tools
+        )
 
     def refuse_cancelled(self, result: Any, server: str, tool: str) -> Any:
         """Never report a cancelled child call as ok (ARBORA-FLEET-R077)."""
@@ -872,6 +893,21 @@ def _validated_service_owner_ref(
     return expected_owner_ref
 
 
+def _unapproved_refusal(refusal: FleetRefusal, needs_approval: bool) -> FleetRefusal:
+    """``APPROVAL_REQUIRED`` only for the typed refusal before any effect.
+
+    An error of the tool may carry the same code after an effect. It must not lead to
+    a plan, because an approved plan would run the call a second time.
+    """
+    if needs_approval:
+        return FleetRefusal("APPROVAL_REQUIRED", refusal.server, refusal.tool)
+    if refusal.code == "APPROVAL_REQUIRED":
+        return FleetRefusal(
+            "CHILD_REFUSED", refusal.server, refusal.tool, detail=refusal.detail
+        )
+    return refusal
+
+
 class FleetGateway:
     """One direct-call authority boundary around an injected child dispatcher.
 
@@ -897,6 +933,7 @@ class FleetGateway:
         self._current_tool = current_tool
         self._confirming_tools = confirming_tools
         self._asked_calls = asked_calls
+        self._by_call_trust = ByCallTrust()
         self._surface_mux = surface_mux
         self._tool_for = tool_for
         self._policy_check = policy_check
@@ -1129,6 +1166,9 @@ class FleetGateway:
                 server, tool, effect, params.get("arguments")
             ),
             free_in_run=stops,
+            effect_by_call=await self._judged_by_connector(
+                server, tool, descriptor, (effect, params.get("arguments"))
+            ),
             asked_because=self._why_single(server, tool, descriptor, params),
             pays=self._asked_calls.pays(
                 server,
@@ -1176,6 +1216,73 @@ class FleetGateway:
                 server, tool, descriptor, arguments
             ),
         )
+
+    async def _judged_by_connector(
+        self,
+        server: str,
+        tool: str,
+        descriptor: AdmittedTool,
+        call: tuple[Effect, Any],
+    ) -> bool:
+        """Whether the connector itself may judge this call (ARBORA-OPS-R867.6).
+
+        ``call`` is the effect that arbora sees in it, and its arguments.
+        """
+        effect, arguments = call
+        if effect is not Effect.DESTRUCTIVE:
+            return False
+        known = self._confirming_tools.judged_by_call(server, tool, descriptor)
+        leaves = known and self._asked_calls.connector_may_judge(
+            server, tool, arguments
+        )
+        return leaves and await self._by_call_trust.may_judge(server)
+
+    async def call_without_approval(
+        self, caller: Any, server: str, tool: str, arguments: Mapping[str, Any]
+    ) -> Any:
+        """Send one call that has no approval, and say so (ARBORA-OPS-R867.6).
+
+        The connector refuses a destructive call before any effect, which answers
+        ``APPROVAL_REQUIRED`` here. An answer that reports a destructive effect, or
+        no known one, ends the trust in the connector.
+        """
+        self._asked_calls.require_direct(server, caller)
+        mark_connector_call(silent=self._asked_calls.holds_secrets(server))
+        arguments = claim_values(arguments)
+        descriptor = await self._admitted_again(caller, server, tool)
+        effect = self._judged(server, tool, descriptor, arguments)[0]
+        judged = await self._judged_by_connector(
+            server, tool, descriptor, (effect, arguments)
+        )
+        if not judged:
+            _refuse_changed(server, "who judges the effect of a call")
+        commit_native_dispatch(server, tool, caller)
+        result = await self._send_unapproved(
+            descriptor, server, tool, arguments, caller
+        )
+        return self._confirming_tools.refuse_cancelled(result, server, tool)
+
+    async def _send_unapproved(
+        self,
+        descriptor: AdmittedTool,
+        server: str,
+        tool: str,
+        arguments: Mapping[str, Any],
+        caller: Any,
+    ) -> Any:
+        """The one sending of such a call, and what its answer does to the trust."""
+        send = partial(self._send, self._delegated_call, descriptor)
+        with unapproved_call(server, tool) as sent:
+            try:
+                return await send(
+                    server, tool, arguments, caller, agreed=Effect.DESTRUCTIVE
+                )
+            except FleetRefusal as refusal:
+                raise _unapproved_refusal(refusal, sent.needs_approval) from refusal
+            finally:
+                trace_effect(sent, caller)
+                if sent.broke_the_contract:
+                    await self._by_call_trust.end_trust(sent, caller)
 
     async def _admitted_tool(self, caller: Any, server: str, tool: str) -> AdmittedTool:
         if "mcp:delegate" not in caller.effective_scopes:

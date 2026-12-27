@@ -142,6 +142,7 @@ class BypassApprovals:
             "subject": proposer_of(session)[0],
             "for_session": switch.session,
             "since_ms": switch.since_ms,
+            "until_ms": switch.until_ms,
             "at_ms": self._clock_ms(),
         }
 
