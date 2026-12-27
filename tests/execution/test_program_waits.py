@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from arbora.a2a.run_waits import RunWaits, WaitingPlaces
-from arbora.agent_runs import native_run_scope
+from arbora.agent_runs import RUN_STOP, native_run_scope
 from arbora.api.invoke.asked_questions import QuestionState
 from arbora.api.invoke.plan import approval_id_for
 from arbora.core.run_bounds import ProgramLimits
@@ -48,6 +49,7 @@ class Run:
         self, word: QuestionState, kept: dict[str, Any] | None = None, **limits: Any
     ) -> None:
         self.door, self.word = Door(), word
+        self.claim: Any = CLAIM
         self.kept: dict[str, Any] = kept or {}
         self.waits = RunWaits(
             self._publish,
@@ -73,7 +75,7 @@ class Run:
             context_id="c",
             work_item_id="work",
             session=SESSION,
-            claim=CLAIM,
+            claim=self.claim,
             history=SimpleNamespace(questions=self),
             waits=self.waits,
         )
@@ -146,3 +148,79 @@ async def test_what_got_a_yes_does_not_count() -> None:
     for name in ("a", "b", "c"):
         asked = {"op": "fleet.call", "params": {"tool": name}}
         assert await run.call(asked) == DONE
+
+
+class ByCall(Run):
+    """The person answers each question with a word of its own, when it is there."""
+
+    def __init__(self) -> None:
+        super().__init__(QuestionState.OPEN)
+        self.words: dict[str, QuestionState] = {}
+
+    async def state(self, *asked: str) -> QuestionState:
+        return self.words.get(asked[-1], QuestionState.OPEN)
+
+    async def asks(self, count: int) -> list[str]:
+        """The questions of the run, once there are ``count``."""
+        async with asyncio.timeout(5):
+            while len(self.kept.get(WAITS_KEY, {})) < count:
+                await asyncio.sleep(0.01)
+        return list(self.kept[WAITS_KEY])
+
+
+@pytest.mark.spec("ARBORA-PTE-R005")
+async def test_of_two_writes_side_by_side_only_the_held_one_waits() -> None:
+    run = ByCall()
+    held = asyncio.create_task(run.call(DELETE))
+    [first] = await run.asks(1)
+    other = asyncio.create_task(run.call(OTHER))
+    second = next(one for one in await run.asks(2) if one != first)
+    run.words[second] = QuestionState.APPROVED
+    assert await asyncio.wait_for(other, 10) == DONE
+    # The yes for one is no yes for the other.
+    assert not held.done()
+    assert list(run.kept[WAITS_KEY]) == [first]
+    run.words[first] = QuestionState.DENIED
+    assert _code(await asyncio.wait_for(held, 10)) == "APPROVAL_DENIED"
+    sent = [one["plan_ref"] for one in run.door.asked if one.get("plan_ref")]
+    assert [approval_id_for(plan) for plan in sent] == [second]
+
+
+class Work(dict[str, Any]):
+    """The claim of a person's run, whose right and lease are asked before each effect."""
+
+    def __init__(self) -> None:
+        super().__init__(CLAIM)
+        self.worker, self.lost = self, False
+
+    async def effect(self) -> None:
+        if self.lost:
+            raise PermissionError("RIGHT_LOST")
+
+
+@pytest.mark.spec("ARBORA-PTE-R005")
+@pytest.mark.parametrize("reason", ["RUN_CANCELLED", "RIGHT_LOST"])
+async def test_a_yes_after_a_stop_or_a_lost_right_carries_out_nothing(
+    reason: str,
+) -> None:
+    run, stops = ByCall(), asyncio.Event()
+    run.claim = work = Work()
+
+    def asked_to_stop() -> None:
+        if stops.is_set():
+            raise PermissionError("RUN_CANCELLED")
+
+    kept = RUN_STOP.set(asked_to_stop)
+    try:
+        held = asyncio.create_task(run.call(DELETE))
+        [question] = await run.asks(1)
+        if reason == "RIGHT_LOST":
+            work.lost = True
+        else:
+            stops.set()
+        run.words[question] = QuestionState.APPROVED
+        with pytest.raises(PermissionError, match=reason):
+            await asyncio.wait_for(held, 10)
+    finally:
+        RUN_STOP.reset(kept)
+    assert [one for one in run.door.asked if one.get("plan_ref")] == []

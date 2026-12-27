@@ -73,3 +73,10 @@ def test_control_lease_writes_are_not_served() -> None:
     assert "eg.coordination.GetControlLease" in served
     for method in ("IssueControlLease", "TransitionControlLease"):
         assert f"eg.coordination.{method}" not in served
+
+
+def test_the_kept_conversation_of_a_run_is_not_served() -> None:
+    served = {op.id for op in get_registry()}
+    assert "eg.coordination.GetControlLease" in served
+    for method in ("GetRunCheckpoint", "PublishRunCheckpoint"):
+        assert f"eg.coordination.{method}" not in served

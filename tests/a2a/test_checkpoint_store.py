@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
@@ -15,6 +16,7 @@ from arbora.a2a.checkpoint import (
     checkpoint_store,
 )
 from arbora.agent_runs import NativeRunContext
+from arbora.core.call_secrets import MASK, call_secrets, hidden
 from tests.test_native_run_scope import scope
 
 
@@ -65,6 +67,8 @@ class Engine:
         if request["expected_revision"] != current:
             raise RuntimeError("CONFLICT")
         snapshot = request["snapshot"]
+        # The engine keeps one JSON object and nothing else.
+        assert isinstance(json.loads(snapshot["content"]), dict)
         revision = 0 if current is None else current + 1
         self.rows[key] = {
             "content": snapshot["content"],
@@ -100,13 +104,13 @@ def test_checkpoint_saves_restores_and_resumes_after_a_new_port() -> None:
 
     async def run() -> None:
         assert await first.restore() is None
-        await first.save("step-1")
-        await first.save("step-2")
+        await first.save('{"step":1}')
+        await first.save('{"step":2}')
         # A restarted host builds a new port for the same run and resumes.
         second = EngineHostCheckpoint(engine, owner())
-        assert await second.restore() == "step-2"
-        await second.save("step-3")
-        assert await EngineHostCheckpoint(engine, owner()).restore() == "step-3"
+        assert await second.restore() == '{"step":2}'
+        await second.save('{"step":3}')
+        assert await EngineHostCheckpoint(engine, owner()).restore() == '{"step":3}'
         # Another tenant or run reads as absent.
         assert await EngineHostCheckpoint(engine, owner("tenant:two")).restore() is None
         assert (
@@ -133,9 +137,9 @@ def test_a_stale_writer_conflicts_and_a_bad_digest_or_engine_refuses() -> None:
         two = EngineHostCheckpoint(engine, owner())
         await one.restore()
         await two.restore()
-        await one.save("a")
+        await one.save("{}")
         with pytest.raises(CheckpointUnavailable):
-            await two.save("b")  # its expected revision is stale
+            await two.save("{}")  # its expected revision is stale
         engine.rows[("tenant:one", "run:one")]["digest"] = "0" * 64
         with pytest.raises(CheckpointUnavailable):
             await EngineHostCheckpoint(engine, owner()).restore()
@@ -173,3 +177,121 @@ def test_a_run_in_the_folder_of_a_person_keeps_no_checkpoint(
                 return port
 
     assert (asyncio.run(run()) is not None) is kept
+
+
+HIDDEN = ("copper lantern", 'say "blue" \\ now', "Tür über Straße")
+
+
+@pytest.mark.spec("ARBORA-A2A-R022.5.2")
+def test_a_run_that_goes_on_hides_what_it_had_to_hide_before() -> None:
+    engine = Engine()
+    # As the harness keeps it: texts in JSON, and a call of a program in JSON inside it.
+    inner = json.dumps({"code": f"open {HIDDEN[1]}"})
+    said = json.dumps({"said": [*HIDDEN[::2], "again copper lantern"], "call": inner})
+
+    async def before() -> None:
+        with call_secrets() as secrets:
+            secrets.learn([*HIDDEN, "never in the conversation"])
+            await EngineHostCheckpoint(engine, owner()).save(said)
+        [row] = engine.rows.values()
+        # The record holds each text as often as the conversation, and no other text.
+        for text in HIDDEN:
+            assert row["content"].count(text) == said.count(text)
+        assert said in row["content"]
+        assert "never in the conversation" not in row["content"]
+
+    async def after() -> None:
+        with call_secrets() as secrets:
+            secrets.learn(["known before"])
+            # The model needs the text itself; nobody else reads it.
+            assert await EngineHostCheckpoint(engine, owner()).restore() == said
+            for text in (*HIDDEN, "known before"):
+                assert hidden(f"It is {text}.") == f"It is {MASK}."
+        with call_secrets():
+            # A run of somebody else learns nothing of it.
+            other = EngineHostCheckpoint(engine, owner("tenant:two"))
+            assert await other.restore() is None
+            assert hidden(HIDDEN[0]) == HIDDEN[0]
+
+    asyncio.run(before())
+    asyncio.run(after())
+
+
+@pytest.mark.spec("ARBORA-A2A-R022.5.2")
+def test_a_run_with_too_many_secrets_still_shows_nothing_when_it_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = Engine()
+    monkeypatch.setattr("arbora.core.call_secrets._MOST", 1)
+
+    async def run() -> None:
+        with call_secrets() as secrets:
+            secrets.learn(["copper lantern", "velvet harbour"])
+            await EngineHostCheckpoint(engine, owner()).save("{}")
+        with call_secrets():
+            await EngineHostCheckpoint(engine, owner()).restore()
+            await EngineHostCheckpoint(engine, owner()).save("{}")
+        with call_secrets():
+            await EngineHostCheckpoint(engine, owner()).restore()
+            assert hidden("any text") == MASK
+
+    asyncio.run(run())
+
+
+SAID = '{"a":"copper lantern"}'
+
+
+def _kept(said: str = SAID, between: str = ',"conversation":', **changed: Any) -> str:
+    digest = hashlib.sha256(SAID.encode()).hexdigest()
+    head = {"digest": digest, "places": [[6, 14, 0]], "too_many": False} | changed
+    return f'{{"hidden":{json.dumps(head)}{between}{said}}}'
+
+
+@pytest.mark.spec("ARBORA-A2A-R022.5.2")
+@pytest.mark.parametrize(
+    "kept",
+    [
+        SAID,
+        f'{{"conversation":{SAID}}}',
+        f'{{"hidden":[],"conversation":{SAID}}}',
+        _kept(said='{"a":"copper"}'),
+        _kept(said='{"a":"velvet lantern"}'),
+        _kept(between=',"other":'),
+        _kept(places=[[6, 99, 0]]),
+        _kept(places=[[-1, 3, 0]]),
+        _kept(places=[[6, 14, 9]]),
+        _kept(places=[["6", 14, 0]]),
+        _kept(places=None),
+        _kept(too_many=None),
+    ],
+)
+def test_places_that_do_not_fit_end_the_run_by_name(
+    kept: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine = Engine()
+
+    async def run() -> None:
+        await EngineHostCheckpoint(engine, owner()).save("{}")
+        digest = hashlib.sha256(kept.encode()).hexdigest()
+        engine.rows[("tenant:one", "run:one")] |= {"content": kept, "digest": digest}
+        with pytest.raises(CheckpointUnavailable, match="do not fit") as ended:
+            await EngineHostCheckpoint(engine, owner()).restore()
+        assert "lantern" not in str(ended.value)
+
+    asyncio.run(run())
+    assert "lantern" not in caplog.text
+
+
+def test_the_places_of_the_test_fit() -> None:
+    engine = Engine()
+
+    async def run() -> None:
+        kept = _kept()
+        await EngineHostCheckpoint(engine, owner()).save("{}")
+        digest = hashlib.sha256(kept.encode()).hexdigest()
+        engine.rows[("tenant:one", "run:one")] |= {"content": kept, "digest": digest}
+        with call_secrets():
+            await EngineHostCheckpoint(engine, owner()).restore()
+            assert hidden("copper lantern") == MASK
+
+    asyncio.run(run())
