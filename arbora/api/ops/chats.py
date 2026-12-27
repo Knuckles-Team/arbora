@@ -28,6 +28,10 @@ from arbora.api.ops.knowledge import EngineReply
 from arbora.api.registry import Effect, OpSpec, OwnThing, Verb
 
 SCOPE = "chats:own"
+#: How the engine says that this caller has no such document.
+_ABSENT = frozenset(
+    {"FORBIDDEN", "MEMORY_NOT_FOUND", "MEMSYNC_NOT_AVAILABLE", "NOT_FOUND"}
+)
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "chats.create": "medulla:SyncMemorySnapshot",
@@ -103,7 +107,7 @@ async def _read(context: Any, chat_id: str) -> tuple[dict[str, Any], int]:
             context, "ReadMemorySnapshot", {"doc_id": _doc_id(context, chat_id)}
         )
     except Exception as exc:  # absent and refused read the same
-        if getattr(exc, "code", "") in ("NOT_FOUND", "MEMORY_NOT_FOUND", "FORBIDDEN"):
+        if getattr(exc, "code", "") in _ABSENT:
             raise _absent() from exc
         raise
     if not isinstance(answer, Mapping) or not isinstance(answer.get("content"), str):
@@ -205,7 +209,8 @@ async def handle_chats_create(
         "messages": list(params.get("messages") or ()),
         "updated_at": _stamp(),
     }
-    revision = await _save(context, chat_id, chat, 0)
+    # A new document has no revision yet; the engine refuses a save that names one.
+    revision = await _save(context, chat_id, chat, None)
     return {"value": {"chat": _view(chat_id, chat, revision)}}
 
 

@@ -305,6 +305,7 @@
 
 ### Fixed
 
+- `chats.create` stores a chat. Before, the engine refused each new one. A chat that you do not have answers `NOT_FOUND`.
 - `finance.receipts.list` shows the receipts that arbora wrote for you. Before, they were missing from the list.
 - The finance reads of a venue (`orders.*`, `markets.*`, `events.*`, the ledger, positions and performance) and `orders.change` read the answer of the connector. Before, they took its envelope for the answer and refused every call.
 - `positions.list` and `orders.paper_submit` work for a signed-in person, for the account that the venue has verified. They refused everybody before. Another account gets `SUBJECT_ACCESS_DENIED`.
