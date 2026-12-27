@@ -14,12 +14,16 @@ from meristem.host_ports import ClientCapabilityRefused
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
+    PartDeltaEvent,
     PartStartEvent,
+    TextPart,
+    TextPartDelta,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
 )
 
+from arbora.access.call_words import Declared
 from arbora.acp import session_policy
 from arbora.acp.adapter import HostedACPAgent
 from arbora.acp.client_transport import ClientTransport
@@ -28,6 +32,7 @@ from arbora.acp.limits import AcpLimits
 from arbora.acp.run_failure import run_failure
 from arbora.acp.run_updates import RunUpdates
 from arbora.acp.session_policy import AcpSessionPolicy, PrincipalContext
+from arbora.core.call_secrets import call_secrets, current_secrets
 
 PERSON = PrincipalContext("ann", "tenant", frozenset({"kg:write"}))
 WRITE, CREATE = "fs/write_text_file", "terminal/create"
@@ -358,3 +363,55 @@ def test_each_limit_is_a_setting_and_an_ended_turn_names_it(monkeypatch):
     assert asked.data == {"reason": "limit_reached", "setting": "ACP_RUN_REQUESTS"}
     private = run_failure("ModelHTTPError: a private detail")
     assert private.data == {"reason": "run_failed", "cause": "ModelHTTPError"}
+
+
+def _reads_secrets(server: str, tool: str) -> Any:
+    async def said() -> Declared:
+        return Declared((), mints=tool == "new_key", sealed=server == "vault")
+
+    return said()
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.3")
+async def test_no_update_shows_a_secret_of_a_call():
+    shown: list[Any] = []
+
+    async def send(update: Any) -> None:
+        shown.append(update)
+
+    updates = RunUpdates(send, thinking=True, declared=_reads_secrets)
+    with call_secrets():
+        for call_id, server, tool in (("c1", "vault", "get"), ("c2", "x", "new_key")):
+            params = {"server": server, "tool": tool, "arguments": {"path": "p/secret"}}
+            args = {"op": "fleet.call", "params": params}
+            call = ToolCallPart("act", args, tool_call_id=call_id)
+            await updates.observe(FunctionToolCallEvent(call))
+            answer = ToolReturnPart("act", f"hunter-{call_id}", tool_call_id=call_id)
+            await updates.observe(FunctionToolResultEvent(answer))
+        current_secrets().learn(["hunter two four"])
+        output = ToolReturnPart("run_command", "a hunter two four", tool_call_id="c3")
+        await updates.observe(FunctionToolResultEvent(output))
+        await updates.observe(PartStartEvent(index=0, part=TextPart("it is hun")))
+        for piece in ("ter two", " four"):
+            delta = TextPartDelta(content_delta=piece)
+            await updates.observe(PartDeltaEvent(index=0, delta=delta))
+        pieces = len(shown)
+    # The turn ends outside of the run; what was held back is still masked.
+    await updates.let_out()
+    sent = "".join(update.model_dump_json() for update in shown)
+    assert "hunter" not in sent and "two four" not in sent
+    assert sent.count("[NOT_SHOWN]") == 2
+    said = [one.content.text for one in shown[pieces - 1 :]]
+    assert "".join(said).endswith("it is [REDACTED_SECRET]")
+
+
+async def test_text_goes_out_as_it_comes_when_there_is_no_secret():
+    shown: list[Any] = []
+
+    async def send(update: Any) -> None:
+        shown.append(update.content.text)
+
+    updates = RunUpdates(send, thinking=False)
+    await updates.observe(PartStartEvent(index=0, part=TextPart("a wo")))
+    await updates.observe(PartDeltaEvent(index=0, delta=TextPartDelta("rd")))
+    assert shown == ["a wo", "rd"]
