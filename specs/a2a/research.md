@@ -1,6 +1,8 @@
 # Research: A2A
 
-## ARBORA-A2A-R001.3.1: fork a conversation
+## ARBORA-A2A-R029.1: branch a chat
+
+These are notes from an earlier design that was removed. The row says what is built.
 
 - Turn identity: the source turn is the task id the conversation storage issued for that turn. Authorship is read from the stored first message of the turn, never from an index, a cached id or a text match.
 - Revision: the source revision is a digest of the task ids, states and history lengths of the conversation. The preview digest covers the context, the turn, the revision and the retained turn ids. A mismatch of either refuses `STALE_REVISION`.
@@ -8,7 +10,7 @@
 - Idempotency: one key binds one exact source and edit (`IDEMPOTENCY_CONFLICT` otherwise). The new task ids derive from the key, so a retry rewrites nothing.
 - Lineage: a fork record holds the lineage pointer and moves along an explicit machine (`admitted`, `seeded`, `started`); a retry resumes from the stored state.
 - Run: the run id is the task id of the edited turn, handed to the SDK worker through the broker of the mounted application, so a fork starts exactly one run.
-- Layering: the operation lives in `arbora.api.ops` and the host side (storage and broker binding) in `arbora.a2a`, so the unit layers keep their direction.
+- Layering: the operation lives in `arbora.api.ops`, beside the other operations of a chat.
 
 ## Grounding
 
@@ -16,7 +18,7 @@
 - Approval wait: `BrokerApprovalWaiter.decided` (`arbora/api/domain/processes/run_ports.py:37`) reads the approval record once a second while the run holds its lease, row `ARBORA-A2A-R030`.
 - Signed resume: `confirm_dispatch` (`arbora/a2a/confirm.py:194`) verifies a detached signature and consumes a grant once, row `ARBORA-A2A-R005.2.5`.
 - Tool-task receipt: `mark_effect_started` (`arbora/work_items.py:326`) is bound for tool tasks only, row `ARBORA-A2A-R002.2.3.4`.
-- Conversation fork: the record machine of `arbora/api/ops/chats_fork.py:44`, row `ARBORA-A2A-R001.3.1`.
+- Branch of a chat: nothing in arbora does it today, row `ARBORA-A2A-R029.1`.
 
 ## Assumptions
 
