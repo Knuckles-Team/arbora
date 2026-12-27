@@ -71,6 +71,9 @@ def test_real_composed_eg_shell_has_one_protected_route_owner(
         def ensure_tools_registered(self):
             mounted.append("registered")
 
+        def compose_coding_door(self, app):
+            mounted.append("coding door")
+
         def mount_rest_routes(self, app, *, prefix):
             mounted.append(prefix)
             app.add_api_route(prefix + "/legacy-fixture", lambda: {"private": True})
@@ -194,4 +197,4 @@ def test_real_composed_eg_shell_has_one_protected_route_owner(
         assert owner._requests == {}
 
     asyncio.run(scenario())
-    assert mounted == (["registered", "/api"] if legacy_composer else [])
+    assert mounted == (["registered", "/api", "coding door"] if legacy_composer else [])

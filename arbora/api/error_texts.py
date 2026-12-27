@@ -52,6 +52,10 @@ CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The peer received nothing: it is safe to send the request again, with a "
             "new idempotency key"
         ),
+        "BYPASS_NOT_ALLOWED": (
+            "The host does not allow you to let arbora approve in your place. Whoever runs the host allows "
+            "it with: arbora-identity bypass allow"
+        ),
         "ACCOUNT_CHANGE_UNRECORDED": (
             "Arbora could not finish its record of this change. Either the account was set to disabled or "
             "removed, and another change under way can undo it. Or the engine refused, and the person can still "

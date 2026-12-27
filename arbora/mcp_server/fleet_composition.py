@@ -32,7 +32,14 @@ __all__ = [
 
 #: The server operations with their own method; the others set the desired state.
 _OWN_METHOD = frozenset(
-    {"register", "update", "admit", "approve_endpoint", "set_system"}
+    {
+        "register",
+        "update",
+        "admit",
+        "approve_endpoint",
+        "set_system",
+        "release_hold",
+    }
 )
 
 
@@ -252,6 +259,10 @@ class LateFleetGateway:
     async def call(self, caller: Any, *args: Any, **kwargs: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().call(caller, *args, **kwargs)
+
+    async def call_without_approval(self, caller: Any, *args: Any) -> Any:
+        with _caller_session(caller):
+            return await self._bound().call_without_approval(caller, *args)
 
     @property
     def ready(self) -> bool:

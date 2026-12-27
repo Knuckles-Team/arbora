@@ -93,7 +93,7 @@ class AcpLimits:
     @property
     def tools(self) -> Any:
         """The limits of one step of a client tool, as the harness takes them."""
-        from meristem.harness.client_limits import ClientToolLimits
+        from meristem.graph.state import ClientToolLimits
 
         return ClientToolLimits(
             request_bytes=self.request_bytes,

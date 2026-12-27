@@ -111,6 +111,7 @@ class _Tool:
     fixed_values: frozenset[Any] = frozenset()
     only_a_person: bool = False
     pays: bool = True
+    asked_because: str = ""
     definition: str = ""
     effect: Any = dataclasses.field(default_factory=lambda: _Named("destructive"))
     confirm: Any = dataclasses.field(default_factory=lambda: _Named("plan"))

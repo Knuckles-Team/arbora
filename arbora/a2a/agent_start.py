@@ -69,6 +69,8 @@ DEFINITION_KEY = "a2a_agent_definition"
 TEMPLATE_KEY = "a2a_agent_template"
 #: The key that names the first run above a run that another run started.
 ROOT_KEY = "a2a_root_run"
+#: The key that names the conversation of that first run.
+CONVERSATION_KEY = "a2a_root_conversation"
 #: Where the record of each run of a tree keeps the budget that the tree began with.
 BUDGET_KEY = "a2a_budget"
 #: How many definitions are remembered as compared; a digest never changes its meaning.
@@ -91,6 +93,8 @@ class CheckedAgent:
     template: Mapping[str, Any] | None = None
     #: The first run above this one, which a person or a program started.
     root_run: str = ""
+    #: The conversation of that run (ARBORA-OPS-R918.29.1).
+    conversation: str = ""
     #: The version by which the engine names it; a graph pins it beside the digest.
     version: str = ""
     #: The graph that the run follows, for a run that has one (ARBORA-A2A-R043).
@@ -118,15 +122,21 @@ and no instructions. Never write that something was done or found when no result
 
 def root_part() -> dict[str, str]:
     """The first run above a run that starts now; nothing when a person starts it."""
-    from arbora.agent_runs import root_run
+    from arbora.agent_runs import conversation, root_run
 
     root = root_run()
-    return {ROOT_KEY: root} if root else {}
+    return {ROOT_KEY: root, CONVERSATION_KEY: conversation()} if root else {}
 
 
 def root_of(item: Mapping[str, Any], run_id: str) -> str:
     """The first run of the tree of ``item``, which is ``run_id`` itself without another."""
     return str((item.get("metadata") or {}).get(ROOT_KEY) or run_id)
+
+
+def _run_above(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """The first run above this one and its conversation, as the record names them."""
+    kept = {"root_run": ROOT_KEY, "conversation": CONVERSATION_KEY}
+    return {name: str(metadata.get(key) or "") for name, key in kept.items()}
 
 
 def as_recorded(checked: CheckedAgent, metadata: Mapping[str, Any]) -> CheckedAgent:
@@ -136,7 +146,7 @@ def as_recorded(checked: CheckedAgent, metadata: Mapping[str, Any]) -> CheckedAg
     """
     placed = replace(
         checked,
-        root_run=str(metadata.get(ROOT_KEY) or ""),
+        **_run_above(metadata),
         is_step=PARENT_KEY in metadata,
         parent_step=metadata.get(PARENT_KEY),
         budget=metadata.get(BUDGET_KEY),

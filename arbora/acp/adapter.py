@@ -68,6 +68,8 @@ class _Session:
     ended: acp.RequestError | None = None
     #: Whether its runs have the tools of the folder only.
     folder_only: bool = False
+    #: Whether a file with secrets was read in it; it stays so until the session ends.
+    read_secrets: bool = False
 
 
 class HostedACPAgent(SessionRequests):
@@ -221,6 +223,10 @@ class HostedACPAgent(SessionRequests):
     def _require_ready(self) -> None:
         if not self._initialized or self._client is None or self._closing:
             raise acp.RequestError.invalid_request({"reason": "not_initialized"})
+
+    def note_secrets(self, session_id: str) -> None:
+        """A file with secrets was read in this session before it was opened here."""
+        self._sessions[session_id].read_secrets = True
 
     async def reopen(self, session_id: str, folder: str, *, alone: bool) -> None:
         """Open a stored session here; what was allowed in it before is gone."""

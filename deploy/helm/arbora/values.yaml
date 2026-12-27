@@ -256,7 +256,8 @@ networkPolicy:
     extra: []
 
 # Shows arbora the folder /etc/arbora/bypass of its node, read-only. Root of that node
-# switches the mode there with `arbora-identity bypass on`; without a file it is off.
+# allows the mode to people there with `arbora-identity bypass allow`; without a file it
+# is off for everybody.
 approvalBypass:
   enabled: false
 

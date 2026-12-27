@@ -14,12 +14,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from arbora.folder_runs import FOLDER_KEY, SESSION_KEY
+from arbora.folder_runs import FOLDER_KEY, SECRETS_KEY, SESSION_KEY
 from arbora.run_records import read_run_records
 from arbora.security.session import use_session
 from arbora.work_items import RUN_ITEM
 
-from .effect_book import EFFECT_KIND, states_of
+from .effect_book import EFFECT_KIND, reads_secrets, states_of
 
 __all__ = [
     "CallerSessions",
@@ -223,8 +223,11 @@ class FolderSessions:
         parts = [part for one in (task and task.artifacts) or () for part in one.parts]
         return "\n".join(part.text for part in parts if part.text)
 
-    async def effects(self, stored: Stored) -> list[dict[str, str]]:
-        """What became of each effect of the last turn (ARBORA-ACP-R001.11.6)."""
+    async def effects(self, stored: Stored) -> tuple[list[dict[str, str]], bool]:
+        """What became of each effect of the last turn (ARBORA-ACP-R001.11.6).
+
+        Also whether a file with secrets was read in the session, in this turn or before.
+        """
         from arbora.work_items import run_id_of
 
         last = stored.items[-1]
@@ -239,7 +242,8 @@ class FolderSessions:
         )
         if rows is None:
             raise RuntimeError("the engine has no answer about the effects of a run")
-        return states_of(str(row["payload"]) for row in rows)
+        payloads = [str(row["payload"]) for row in rows]
+        return states_of(payloads), _read_secrets(last, payloads)
 
     async def delete(self, session: Any, session_id: str) -> None:
         """Take the session and its folder label off every run of it."""
@@ -248,7 +252,7 @@ class FolderSessions:
         stored = await self.stored(session, session_id)
         engine = self._authority._engine()[1]
         for item in stored.items:
-            gone = (SESSION_KEY, FOLDER_KEY)
+            gone = (SESSION_KEY, FOLDER_KEY, SECRETS_KEY)
             left = {k: v for k, v in item["metadata"].items() if k not in gone}
             if not await asyncio.to_thread(
                 cas_work_item_metadata, engine, item, metadata=left
@@ -276,6 +280,11 @@ class FolderSessions:
                 del self._holders[key]
 
 
+def _read_secrets(last: Mapping[str, Any], payloads: list[str]) -> bool:
+    """Whether the last run, or one before it, read a file with secrets."""
+    return SECRETS_KEY in last["metadata"] or any(map(reads_secrets, payloads))
+
+
 @dataclass(frozen=True)
 class CallerSessions:
     """The sessions of the person behind one connection, with their rights of now."""
@@ -299,7 +308,7 @@ class CallerSessions:
         with use_session(self.caller()):
             return await self.sessions.turns(stored, most)
 
-    async def effects(self, stored: Stored) -> list[dict[str, str]]:
+    async def effects(self, stored: Stored) -> tuple[list[dict[str, str]], bool]:
         with use_session(self.caller()):
             return await self.sessions.effects(stored)
 

@@ -65,6 +65,11 @@ def _principal_map() -> Mapping[str, str]:
     return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
 
 
+def linked_principal(platform: str, user_id: str) -> str:
+    """The principal that the operator linked to this sender, or empty."""
+    return _principal_map().get(f"{platform}:{user_id}", "") if user_id else ""
+
+
 def _exchange_for_principal(
     principal: str, config: RuntimeConfig, delegation: Mapping[str, Any]
 ) -> str:
@@ -93,7 +98,7 @@ def session_for_sender(
     exchange: Exchange | None = None,
 ) -> SenderSession:
     """Return the turn session of ``<platform>:<user_id>`` or raise ``SenderRefused``."""
-    principal = _principal_map().get(f"{platform}:{user_id}", "")
+    principal = linked_principal(platform, user_id)
     if not principal:
         raise SenderRefused(SENDER_UNMAPPED)
     try:

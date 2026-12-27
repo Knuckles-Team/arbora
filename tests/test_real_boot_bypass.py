@@ -1,4 +1,4 @@
-"""Arbora approves in the place of one person who switched that on (ARBORA-OPS-R918.29).
+"""Arbora approves in the place of a person who switched that on (ARBORA-OPS-R918.29).
 
 A served arbora, its engine, a provider and a connector that destroys. The connector shares
 a key with arbora and takes a call only with a voucher, which says that nobody looked.
@@ -17,12 +17,17 @@ from typing import Any
 
 import pytest
 
-from arbora.access.bypass import BYPASS_FILE, Bypass, remove_bypass, write_bypass
+from arbora.access.bypass import BYPASS_FILE, Allowance, write_bypass
+from arbora.access.bypass_switch import EVERY_SESSION, BypassSwitch
+from arbora.api.ops.approval_ports import ProcessKeyValues, ProcessSwitches
 from tests import test_real_boot
 from tests._boot_wiping_connector import KEY, MONEY, WAITS_S
+from tests.access.bypass_support import forbid
+from tests.access.bypass_support import read_as_test_owner as read
 from tests.access.test_approval_decision_real_engine import (
     AGENT,
     OWNER,
+    TENANT_GRAPH,
     Runtime,
     _prepare,
     enter_people,
@@ -45,26 +50,48 @@ WIPING = ("_boot_wiping_connector.py", *FIXTURES[0][1:])
 #: The second person that ``enter_people`` enters.
 PERSON = "usr:person-1"
 HOUR_MS = 3_600_000
+#: Arbora marks what a person switched on with a key made from this one.
+SEAL = b"s" * 32
+
+
+def _switched(
+    person: BypassSwitch, allowed: Allowance, session: str, lasts_ms: int
+) -> Any:
+    return asyncio.run(person.on(allowed, PERSON, session, lasts_ms))
 
 
 class Switch:
-    """What ``arbora-identity bypass`` does as root, in the folder of this test."""
+    """What root allows in the folder of this test, and what the person switches on.
+
+    ``tests/identity/test_bypass_real_boot.py`` does the second part at the page.
+    """
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
+        self.stack: dict[str, Any] = {}
 
-    def on(self, lasts_ms: int = HOUR_MS) -> None:
+    def allow(self, lasts_ms: int = HOUR_MS) -> None:
         self.off()
         now = int(time.time() * 1000)
-        held = Bypass(TENANT, PERSON, (PAGE_CLIENT,), now - 1, now + lasts_ms)
+        people, clients = (PERSON,), (PAGE_CLIENT,)
+        held = Allowance(TENANT, people, clients, HOUR_MS, now - 1, now + lasts_ms)
         write_bypass(self.folder, held)
         (self.folder / BYPASS_FILE).chmod(0o444)
         self.folder.chmod(0o555)
 
+    def _sender(self, tenant: str) -> Any:
+        return ProcessKeyValues(Runtime(self.stack), TENANT_GRAPH, tenant).send
+
+    def on(self, lasts_ms: int = HOUR_MS, session: str = EVERY_SESSION) -> None:
+        self.allow()
+        rows = ProcessSwitches(self._sender)
+        person = BypassSwitch(self.folder, rows, SEAL, read=read)
+        allowed = person.allowed(TENANT, PERSON)
+        assert allowed is not None
+        assert _switched(person, allowed, session, lasts_ms)
+
     def off(self) -> None:
-        if self.folder.exists():
-            self.folder.chmod(0o755)
-        remove_bypass(self.folder)
+        forbid(self.folder)
 
 
 def _wanted(path: str, tool: str) -> dict[str, Any]:
@@ -144,13 +171,20 @@ def served_with_switch(
     switch = Switch(folder)
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(test_real_boot, "FIXTURES", (WIPING, *FIXTURES[1:]))
-        patched.setattr(test_real_boot, "ARBORA_ENTRY", (sys.executable, launcher))
+        patched.setattr(
+            test_real_boot, "ARBORA_ENTRY", (sys.executable, "-P", launcher)
+        )
         with _booted_stack(
             before_serve=prepared,
             signer_grants=(f"tenant:{TENANT}",),
             extra_config=config,
-            extra_env={"BOOT_VOUCHER_KEY": KEY, "BOOT_BYPASS_FOLDER": str(folder)},
+            extra_env={
+                "BOOT_VOUCHER_KEY": KEY,
+                "BOOT_BYPASS_FOLDER": str(folder),
+                "ARBORA_PLAN_SEAL_KEY_HEX": SEAL.hex(),
+            },
         ) as stack:
+            switch.stack = held | stack
             yield Host(held | stack, switch)
     switch.off()
 
@@ -220,6 +254,18 @@ def _expired(host: Host) -> Any:
     return host.ask("/no")
 
 
+def _only_allowed(host: Host) -> Any:
+    """What the host allows is not on before the person switches it on."""
+    host.switch.allow()
+    return host.ask("/no")
+
+
+def _another_session(host: Host) -> Any:
+    """A call of a client is in no session, so a switch for one does not cover it."""
+    host.switch.on(session="a2a-context-1")
+    return host.ask("/no")
+
+
 def _two_people(host: Host) -> Any:
     kind = f"fleet.call:{CONNECTOR}:wipe"
     asyncio.run(_write_rule(Runtime(host.held), kind, 2))
@@ -239,6 +285,8 @@ def _always_ask(host: Host) -> Any:
 
 #: The rule for two people stays, so it comes last.
 WAITS: dict[str, Callable[[Host], Any]] = {
+    "only allowed": _only_allowed,
+    "another session": _another_session,
     "money": lambda host: host.ask("/no", tool=MONEY),
     "untold consequences": lambda host: host.ask("/no", tool="untold"),
     "another client": lambda host: host.ask("/no", host.person(client="other")),

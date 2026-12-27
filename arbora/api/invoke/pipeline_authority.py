@@ -439,7 +439,9 @@ async def _own_confirmation(call: Any) -> OpError | None:
         gate = await _gate_now(op, call.arguments, services, binding)
         return cast(
             "OpError | None",
-            await services.plans.confirm_own(call.plan_ref, binding, gate, person),
+            await services.plans.confirm_own(
+                call.plan_ref, binding, gate, person, session=caller.session
+            ),
         )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -573,7 +575,20 @@ def _valid_fleet_decision(op: Any, decision: FleetCallDecision) -> bool:
         and _effect_authority_valid(
             decision.effect, decision.confirm, decision.principals
         )
-        and _fleet_executor_valid(op, decision)
+        and _fleet_binding_valid(op, decision)
+    )
+
+
+def _fleet_binding_valid(op: Any, decision: FleetCallDecision) -> bool:
+    return _fleet_executor_valid(op, decision) and _by_call_valid(decision)
+
+
+def _by_call_valid(decision: FleetCallDecision) -> bool:
+    """Only a destructive tool called for the caller can be judged per call."""
+    return decision.effect_by_call is False or (
+        decision.effect_by_call is True
+        and decision.effect == Effect.DESTRUCTIVE
+        and decision.executor == Executor.CALLER
     )
 
 

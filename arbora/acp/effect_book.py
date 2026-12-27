@@ -20,7 +20,17 @@ from uuid import uuid4
 
 from meristem.host_ports import ClientCapabilityRefused
 
-__all__ = ["UNKEPT", "EffectBook", "Entry", "Keep", "engine_keep", "states_of"]
+from .dangers import READS_SECRETS
+
+__all__ = [
+    "UNKEPT",
+    "EffectBook",
+    "Entry",
+    "Keep",
+    "engine_keep",
+    "reads_secrets",
+    "states_of",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +154,13 @@ def engine_keep(engine: Callable[[], Any]) -> Keep:
             raise RuntimeError("no engine takes the record")
 
     return keep
+
+
+def reads_secrets(payload: str) -> bool:
+    """Whether this step was sent and read a file with secrets, as far as names say."""
+    told = json.loads(payload)
+    sent = told["result"] != "refused"
+    return sent and not READS_SECRETS.isdisjoint(told["dangers"])
 
 
 def states_of(payloads: Iterable[str]) -> list[dict[str, str]]:

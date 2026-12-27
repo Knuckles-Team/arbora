@@ -16,7 +16,13 @@ from typing import Any, NamedTuple
 from arbora.agent_runs import client_of_run
 from arbora.core.addresses import names_address
 from arbora.core.call_ending import CallEnding, ending_of
-from arbora.core.tool_words import runs_code
+from arbora.core.rights_words import is_rights_operation, names_rights
+from arbora.core.tool_words import (
+    named_as_general,
+    named_as_spending,
+    passes_on,
+    runs_code,
+)
 from arbora.fleet.gated_model import current_run
 from arbora.fleet.whose_system import own_hosts, whose_system
 
@@ -37,6 +43,10 @@ class Reason(NamedTuple):
     why: str
     #: The connector whose reads one yes can cover for the session; empty: only this call.
     reads_at: str = ""
+    #: The call stays with the person, whatever is switched on.
+    stays: bool = False
+    #: It goes to a place that is not an own system of the installation.
+    leaves: bool = False
 
 
 NOTHING = Reason("")
@@ -89,6 +99,33 @@ def _why_at(server: str, params: Mapping[str, Any]) -> Reason:
     return NOTHING if mark.own else Reason(f"{CONNECTOR}: {mark.why}", server)
 
 
+def _with_facts(asked: Mapping[str, Any], reason: Reason) -> Reason:
+    """The reason with what the bypass has to know about the call (ARBORA-OPS-R918.29.5)."""
+    server, params = _connector_of(asked), asked.get("params") or {}
+    outside = bool(server) and not whose_system(server).own
+    leaves = outside or names_address(asked, own_hosts())
+    if not server:
+        # Without the id of an operation arbora picks it later, so nobody knows it here.
+        op_id = str(asked.get("op") or "")
+        stays = not op_id or is_rights_operation(op_id)
+        return reason._replace(stays=stays, leaves=leaves)
+    tool, arguments = str(params.get("tool") or ""), params.get("arguments")
+    return reason._replace(stays=_is_a_persons(tool, arguments), leaves=leaves)
+
+
+def _is_a_persons(tool: str, arguments: Any) -> bool:
+    """A tool about rights or money, or one that does whatever its arguments say."""
+    return any(
+        (
+            names_rights(tool, arguments),
+            named_as_spending(tool, arguments),
+            named_as_general(tool),
+            passes_on(tool, arguments),
+            runs_code(tool, arguments),
+        )
+    )
+
+
 async def _judged(
     name: str, send: Send, asked: Mapping[str, Any]
 ) -> tuple[Answered | None, Reason]:
@@ -118,6 +155,6 @@ async def shown_first(name: str, send: Send, asked: Mapping[str, Any]) -> Answer
         return answered
     if not reason.why:
         return await send(asked), asked
-    async with client.sending(asked, reason) as allowed:
+    async with client.sending(asked, _with_facts(asked, reason)) as allowed:
         sent = await send(asked) if allowed else _refusal("APPROVAL_DENIED", _NO)
     return sent, asked

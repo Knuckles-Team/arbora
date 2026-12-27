@@ -6,6 +6,7 @@ import hashlib
 import sys
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -23,6 +24,7 @@ from arbora.api.registry import (
     Registry,
     Surface,
 )
+from arbora.fleet.asked_calls import UNLISTED, AskedCalls
 from arbora.fleet.gateway_ops import (
     AdmittedTool,
     ConfirmingTools,
@@ -38,6 +40,7 @@ from arbora.fleet.gateway_ops import (
     oauth_delegated_call_for_mux,
     tool_for_multiplexer_ops,
 )
+from tests._stated_calls import stated_calls
 
 
 def _gateway_and_caller(
@@ -46,12 +49,14 @@ def _gateway_and_caller(
     policy: PolicyCheck,
     delegate: DelegatedCall,
     principal: str | None = "alice",
+    asked_calls: AskedCalls = UNLISTED,
 ) -> tuple[FleetGateway, SimpleNamespace]:
     gateway = FleetGateway(
         tool_for=tool_for,
         policy_check=policy,
         delegated_call=delegate,
         confirming_tools=ConfirmingTools(),
+        asked_calls=asked_calls,
     )
     fields: dict[str, object] = {
         "effective_scopes": frozenset({"mcp:delegate"}),
@@ -216,7 +221,10 @@ async def test_gateway_rechecks_child_scope_and_policy_before_delegation() -> No
         return "ok"
 
     gateway, caller = _gateway_and_caller(
-        tool_for=tool_for, policy=_allow_all_policy, delegate=delegate
+        tool_for=tool_for,
+        policy=_allow_all_policy,
+        delegate=delegate,
+        asked_calls=stated_calls(("s", "t")),
     )
     with pytest.raises(OperationRefused, match="UNAVAILABLE"):
         await gateway.call(caller, "s", "t", {}, expected_effect=Effect.WRITE)
@@ -260,6 +268,40 @@ async def test_effect_change_after_preview_refuses_dispatch() -> None:
         await gateway.call(caller, "s", "t", {}, expected_effect=Effect.WRITE)
 
 
+@pytest.mark.spec("ARBORA-OPS-R867.24")
+async def test_a_call_that_became_stricter_after_its_plan_is_not_sent() -> None:
+    """The pack changes between the question and the call; its live tool does not."""
+    dispatched: list[str] = []
+
+    async def tool_for(_server: str, _tool: str, _caller: object) -> AdmittedTool:
+        return AdmittedTool({"destructiveHint": False}, None, frozenset(), "delegated")
+
+    async def delegate(_server: str, _tool: str, _args: object, _caller: object) -> str:
+        dispatched.append("called")
+        return "ok"
+
+    calls = stated_calls(("s", "t"))
+    gateway, caller = _gateway_and_caller(
+        tool_for=tool_for,
+        policy=_allow_all_policy,
+        delegate=delegate,
+        asked_calls=calls,
+    )
+    send = partial(gateway.call, caller, "s", "t", {}, expected_effect=Effect.WRITE)
+    assert await send() == "ok"
+    calls._declarations.take_over(
+        "s",
+        deployed=object(),
+        declaration={"connector": "s"},
+        effects={"t": "irreversible"},
+        consequences={"t": ("publish",)},
+        stated={"t": "write"},
+    )
+    with pytest.raises(OperationRefused, match="UNAVAILABLE"):
+        await send()
+    assert dispatched == ["called"]
+
+
 def test_fleet_ops_are_distinct_and_loading_is_mcp_only() -> None:
     registry = Registry(fleet.specs())
     assert {spec.id for spec in registry} == {
@@ -290,6 +332,7 @@ def test_fleet_ops_are_distinct_and_loading_is_mcp_only() -> None:
         "fleet.server.remove",
         "fleet.server.admit",
         "fleet.server.approve_endpoint",
+        "fleet.server.release_hold",
     }
     assert registry["fleet.server.register"].scopes == frozenset({"fleet:control"})
     assert registry["fleet.catalog.search"].scopes == frozenset({"mcp:discover"})
@@ -495,6 +538,8 @@ async def test_service_child_requires_resolved_decision_and_owner(
         free_in_run: Any = None
         definition: str = ""
         confirm_argument: bool = False
+        asked_because: str = ""
+        effect_by_call: bool = False
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)

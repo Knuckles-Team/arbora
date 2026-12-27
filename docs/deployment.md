@@ -279,7 +279,7 @@ There are three ways:
 - The connector has an identity of its own (`connectorApprovals` of the chart). Then it asks
   arbora for each approval, and no key is needed.
 
-While `arbora-identity bypass` is on, arbora tells the connector that nobody looked at the
+While a person has the approval bypass on, arbora tells the connector that nobody looked at the
 call. A connector with `CONNECTOR_APPROVAL_ACCEPT_STANDING=false` refuses that, and then a
 person decides each call of this tool. After `CHILD_NOT_EXECUTED`, `INDETERMINATE` or
 `TIMEOUT` a person decides the next call of this tool.

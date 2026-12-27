@@ -745,6 +745,7 @@ async def test_the_server_operations_are_served_through_the_bound_registry(
     special = {
         "fleet.server.remove": Effect.DESTRUCTIVE,
         "fleet.server.approve_endpoint": Effect.ADMIN,
+        "fleet.server.release_hold": Effect.ADMIN,
     }
     plain = ("register", "update", "disable", "enable", "admit")
     assert set(ops) == {*special, *(f"fleet.server.{a}" for a in plain)}

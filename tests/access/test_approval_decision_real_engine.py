@@ -15,8 +15,9 @@ import msgpack
 import pytest
 
 from arbora.access.approval_decision import ApprovalRefusal, Gate, Way
-from arbora.access.bypass import Bypass
+from arbora.access.bypass import Allowance
 from arbora.access.bypass_approvals import BypassApprovals
+from arbora.access.bypass_switch import BypassSwitch
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.open_calls import OpenCalls
 from arbora.api.invoke.plan import EgPlanStore, PlanBinding
@@ -24,6 +25,7 @@ from arbora.api.ops.approval_ports import (
     ExpectedGrants,
     ProcessDecisionRecords,
     ProcessKeyValues,
+    ProcessSwitches,
     compose_approval_authority,
 )
 from arbora.identity.engine_admin import EngineIdentityAdmin
@@ -357,8 +359,15 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
 async def _approved_by_bypass(runtime: Runtime, open_calls: OpenCalls) -> None:
     authority = _authority_of(runtime)
     until = int(time.time() * 1000) + 600_000
-    switch: list[Any] = [Bypass(TENANT, "usr:bootstrap", ("editor",), 1, until)]
-    bypass = BypassApprovals(Path("/"), authority, read=lambda *_: switch[0])
+    person, editor = ("usr:bootstrap",), ("editor",)
+    host: list[Any] = [Allowance(TENANT, person, editor, 600_000, 1, until)]
+    rows = ProcessSwitches(
+        lambda tenant: ProcessKeyValues(runtime, TENANT_GRAPH, tenant).send
+    )
+    switch = BypassSwitch(Path("/"), rows, b"k" * 32, read=lambda *_: host[0])
+    bypass = BypassApprovals(switch, authority)
+    assert await switch.on(host[0], "usr:bootstrap", "", 600_000)
+    assert not await switch.standing(TENANT, "usr:other")
     grants = ExpectedGrants(ProcessKeyValues(runtime, TENANT_GRAPH, TENANT).send)
     store = EgPlanStore(
         SimpleNamespace(control_leases=_ProcessLeases(runtime)),
@@ -414,8 +423,12 @@ async def _approved_by_bypass(runtime: Runtime, open_calls: OpenCalls) -> None:
             assert await records.read(TENANT, f"approval-reauth:{method}") is None
 
     # Switched off between the record and its use, it stands for nothing.
-    switch[0] = None
+    assert await switch.off(TENANT, "usr:bootstrap", "")
     assert await bypass.approved(TENANT, ref, "d" * 64) is None
+    # Switched on again it is another switch, and it does not bring the record back.
+    assert await switch.on(host[0], "usr:bootstrap", "", 600_000)
+    assert await bypass.approved(TENANT, ref, "d" * 64) is None
+    host[0] = None
     waits = await confirm(await store.issue(binding, gate=gate))
     assert waits is not None and waits.code == "APPROVAL_REQUIRED"
 

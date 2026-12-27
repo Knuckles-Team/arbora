@@ -136,7 +136,7 @@ class FleetServerUpdateParams(_Params):
 
 
 class FleetServerNameParams(_Params):
-    """``fleet.server.disable``, ``.enable`` and ``.remove``: one server by name."""
+    """``fleet.server.disable``, ``.enable``, ``.remove`` and ``.release_hold``: one server by name."""
 
     name: str = Field(min_length=1, max_length=128)
 
@@ -704,7 +704,7 @@ async def _gateway_call(
     """Forward the call, admitted and recorded per partition when capacity is bound."""
 
     async def forward() -> dict[str, Any]:
-        return await _forward(gateway, context, params, op)
+        return await _sender(context, op)(gateway, context, params, op)
 
     return await _capacity_guard(context).run(
         lambda: _capacity_partition(context, params, op), forward
@@ -780,6 +780,30 @@ async def _forward(
     return {"value": result}
 
 
+def _sent_without_approval(context: Any, op: OpSpec) -> bool:
+    """The pipeline runs a destructive tool as a write only to ask its connector."""
+    decision = context.fleet_decision
+    return (
+        getattr(decision, "effect_by_call", False) is True and op.effect == Effect.WRITE
+    )
+
+
+async def _forward_without_approval(
+    gateway: Any, context: Any, params: Mapping[str, Any], _op: OpSpec
+) -> dict[str, Any]:
+    result = await gateway.call_without_approval(
+        context.caller, params["server"], params["tool"], params["arguments"]
+    )
+    return {"value": result}
+
+
+def _sender(context: Any, op: OpSpec) -> Any:
+    """How this call goes out: under its effect, or as a question to its connector."""
+    return (
+        _forward_without_approval if _sent_without_approval(context, op) else _forward
+    )
+
+
 async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> str:
     """The checked approval of a plan-confirmed call; refuses before the call.
 
@@ -804,15 +828,19 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
 
 
 #: The authority of the server operations that are more than a plain write. Only a
-#: person in the console, with a fresh second factor, approves a command.
-_SERVER_AUTHORITY: Mapping[str, dict[str, Any]] = MappingProxyType(
+#: person in the console, with a fresh second factor, approves a command or releases a hold.
+_CONSOLE: Mapping[str, Any] = MappingProxyType(
+    {
+        "effect": Effect.ADMIN,
+        "confirm": Confirm.CONSOLE,
+        "principals": PrincipalRule.HUMAN_UNDELEGATED,
+    }
+)
+_SERVER_AUTHORITY: Mapping[str, Mapping[str, Any]] = MappingProxyType(
     {
         "remove": {"effect": Effect.DESTRUCTIVE},
-        "approve_endpoint": {
-            "effect": Effect.ADMIN,
-            "confirm": Confirm.CONSOLE,
-            "principals": PrincipalRule.HUMAN_UNDELEGATED,
-        },
+        "approve_endpoint": _CONSOLE,
+        "release_hold": _CONSOLE,
     }
 )
 
@@ -883,6 +911,12 @@ def _server_operations() -> tuple[OpSpec, ...]:
                 FleetServerApproveEndpointParams,
                 "Approve exactly the command or endpoint of a server before arbora uses it",
                 "approve the command of this server",
+            ),
+            (
+                "release_hold",
+                FleetServerNameParams,
+                "Let a connector judge the effect of its calls again after a hold",
+                "release the effect hold of this server",
             ),
         )
     )

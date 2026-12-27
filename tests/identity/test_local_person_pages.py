@@ -137,7 +137,7 @@ def _decide(page: httpx.Client, waits: str) -> dict[str, Any]:
 
 
 def _serves_only_decisions(page: httpx.Client) -> None:
-    for op in ("fleet.call", "memory.write", "query.uql", "approvals.bypass.set"):
+    for op in ("fleet.call", "memory.write", "query.uql", "access.users.list"):
         assert page.post(f"/api/v1/ops/{op}", json={}).status_code == 404, op
     for path in ("/mcp", "/api/apps", "/openapi.json", "/health", "/city"):
         assert page.get(path).status_code == 404, path

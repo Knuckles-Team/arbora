@@ -30,6 +30,8 @@ __all__ = [
     "DOCUMENT_KIND",
     "carries_spending",
     "choices_in",
+    "chooses_to_destroy",
+    "chosen_words",
     "has_other_sense",
     "is_open_batch",
     "may_name_spending",
@@ -60,6 +62,11 @@ _SPENDING = _set(
     "settlement settlements lend borrow spend spending seat seats sell sells selling autopay payroll "
     "cashout trade "
     "kaufen kauf bestellen bezahlen zahlen abo abonnement verlaengern ueberweisen aufladen"
+)
+#: What an argument chooses when the call destroys something.
+_DESTROYS = _set(
+    "delete deletes destroy destroys drop purge remove removes wipe erase truncate prune "
+    "uninstall revoke terminate kill discard unlink trash rm rmdir del"
 )
 #: One of the first with one of the second.
 _PAIRS = (
@@ -410,6 +417,12 @@ def _chosen(tool: str, arguments: Any) -> list[str]:
     ]
 
 
+def chosen_words(tool: str, arguments: Any) -> frozenset[str]:
+    """The words of the name, and of what the arguments choose."""
+    texts = (tool, *_chosen(tool, arguments))
+    return frozenset().union(*map(_words, texts))
+
+
 def choices_in(arguments: Any) -> int:
     """How many arguments choose an operation, at any depth."""
     parts = parts_of(arguments)
@@ -485,6 +498,21 @@ def runs_anything(tool: str) -> bool:
 def runs_code(tool: str, arguments: Any) -> bool:
     """The same, also for a tool whose arguments choose what it does: ``action: exec``."""
     return any(map(runs_anything, (tool, *_chosen(tool, arguments))))
+
+
+def chooses_to_destroy(arguments: Any) -> bool:
+    """Whether an argument that chooses an operation names one that destroys (R867.25).
+
+    ``method: DELETE`` and ``action: wipe`` do. The name of the tool is judged elsewhere, and
+    a value that chooses nothing, such as a title, says nothing.
+    """
+    return any(map(_names_destruction, _texts(arguments, everything=False)))
+
+
+def _names_destruction(told: Told) -> bool:
+    """A kind of thing, such as the type of an event to look for, is no act."""
+    acts = told.chooses and told.key not in _KINDS
+    return acts and not _DESTROYS.isdisjoint(_words(told.value))
 
 
 def statements_of(tool: str, arguments: Any) -> list[str]:
