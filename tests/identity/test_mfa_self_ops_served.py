@@ -237,7 +237,6 @@ async def test_stale_check_and_last_required_method_are_refused() -> None:
     for handler, params in (
         ("handle_totp_begin", {}),
         ("handle_recovery_regenerate", {}),
-        ("handle_credentials_remove", {"method": "recovery"}),
     ):
         with pytest.raises(OperationRefused) as refused:
             await _call(handler, stale, **params)

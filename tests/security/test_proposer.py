@@ -100,6 +100,7 @@ def test_what_a_call_says_about_itself_changes_nothing() -> None:
         fixed_values=frozenset(),
         definition="",
         asked_because="",
+        own_thing=None,
         only_a_person=False,
         pays=False,
     )

@@ -53,6 +53,7 @@ from arbora.api.invoke.open_calls import Earlier, OpenCalls
 from arbora.api.invoke.personal_acts import is_own_act
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
+from arbora.api.registry import OwnThing
 from arbora.core.call_texts import beside_the_loop
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import bound_release, same_tool
@@ -215,6 +216,9 @@ class PlanBinding:
     declared_secrets: str = ""
     #: Why the called tool has a question of its own (ARBORA-OPS-R867.24).
     asked_because: str = ""
+    #: How its person confirms the removal of their own thing, or empty
+    #: (ARBORA-OPS-R918.81).
+    own_thing: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -256,6 +260,8 @@ class ConfirmingPerson:
     #: Moves a control lease AS THIS PERSON, so the engine records them as the decider.
     transition: Callable[..., Awaitable[Any]]
     standing: PersonStanding
+    #: When the provider proved a second factor in this session, or ``None``.
+    second_factor_at_ms: int | None = None
 
 
 def approval_grant(
@@ -316,6 +322,10 @@ def _yes(answer: bool) -> str:
     return "yes" if answer else ""
 
 
+def _named(own: OwnThing | None) -> str:
+    return "" if own is None else own.value
+
+
 def _declared(paths: Collection[str] | None) -> str:
     return "" if paths is None else json.dumps(sorted(paths))
 
@@ -348,6 +358,7 @@ def bind_plan(
         asking_agent(),
         _declared(op.secret_arguments),
         op.asked_because,
+        _named(op.own_thing),
     )
 
 
@@ -1251,10 +1262,49 @@ def _answers_run(
     the run's question counts as that. A stored rule, a connector call, money and a
     destructive or administrative operation keep their approver.
     """
-    if person is None or person.standing is not PersonStanding.SESSION:
+    if person is None or person.standing not in _SIGNED_IN:
         return False
-    source = "" if gate is None else gate.source
-    return is_run_question({**binding.as_grant(), "gate_source": source})
+    grant = {**binding.as_grant(), **({} if gate is None else gate.as_grant())}
+    return is_answered_by(grant, person.standing, person.second_factor_at_ms)
+
+
+_SIGNED_IN = frozenset({PersonStanding.SESSION, PersonStanding.CONSOLE})
+
+
+def is_answered_by(
+    grant: Mapping[str, Any],
+    standing: PersonStanding = PersonStanding.SESSION,
+    second_factor_at_ms: int | None = None,
+) -> bool:
+    """Whether the word of the signed-in person who asked is enough for this plan."""
+    run = standing is PersonStanding.SESSION and is_run_question(grant)
+    return run or _is_own_thing(grant, second_factor_at_ms)
+
+
+def _is_own_thing(grant: Mapping[str, Any], second_factor_at_ms: int | None) -> bool:
+    """Whether the person removes only what is theirs, under no rule of an operator.
+
+    An operator's rule, two people and money keep their approver (ARBORA-OPS-R918.81).
+    """
+    judge = _OWN_THING.get(str(grant.get("own_thing") or ""))
+    if judge is None or not judge(second_factor_at_ms):
+        return False
+    kept = (is_payment(grant), bool(grant.get("inner")), grant.get("gate_two_person"))
+    return not any(kept) and grant.get("gate_by_operator") is False
+
+
+def _is_fresh(second_factor_at_ms: int | None) -> bool:
+    if second_factor_at_ms is None:
+        return False
+    age_ms = time.time_ns() // 1_000_000 - second_factor_at_ms
+    return 0 <= age_ms <= OWN_FACTOR_FRESH_MS
+
+
+#: How long a second factor counts for the removal of one's own sign-in method.
+OWN_FACTOR_FRESH_MS = 300_000
+_OWN_THING: Mapping[str, Callable[[int | None], bool]] = MappingProxyType(
+    {OwnThing.CONFIRMED: lambda _: True, OwnThing.FRESH_FACTOR: _is_fresh}
+)
 
 
 def is_run_question(grant: Mapping[str, Any]) -> bool:
@@ -1282,6 +1332,8 @@ def _is_own_act(grant: Mapping[str, Any]) -> bool:
         # An operator's rule names who decides; a plan that does not say it waits.
         grant.get("gate_by_operator") is not False,
         is_own_act(str(grant.get("op_id") or "")),
+        # Without the fresh sign-in an operator decides, and no switch does.
+        grant.get("own_thing") == OwnThing.FRESH_FACTOR,
         # What administers arbora is a person's own act, whatever its name is.
         grant.get("effect") == "admin",
     )
@@ -1347,12 +1399,23 @@ def _still_running(earlier: Earlier | None) -> OpError | None:
     return OpError("CAPACITY_THROTTLED", dict(_BECAUSE_OF[earlier]))
 
 
+_FACTOR_FIRST: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {
+        OwnThing.FRESH_FACTOR: {
+            "next_step": "Sign in again with your second factor and send this plan "
+            "again, or ask an operator to approve it."
+        }
+    }
+)
+
+
 def _wait_details(grant: Mapping[str, Any], plan_ref: str) -> dict[str, Any]:
     return {
         "reason": "approval_pending",
         "approver_roles": list(grant.get("approver_roles") or ()),
         "approval_id": approval_id_for(plan_ref),
         "where": _WHERE_TO_DECIDE,
+        **_FACTOR_FIRST.get(grant.get("own_thing", ""), {}),
     }
 
 

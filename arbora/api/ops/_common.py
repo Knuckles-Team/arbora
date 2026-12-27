@@ -29,6 +29,7 @@ from arbora.api.registry import (
     HttpShape,
     Idempotency,
     OpSpec,
+    OwnThing,
     PrincipalRule,
     Surface,
     Verb,
@@ -104,6 +105,7 @@ def _build_op(
     engine_rights: tuple[str, ...] = (),
     free_in_run: FreeInRun | None = None,
     only_a_person: bool = False,
+    own_thing: OwnThing | None = None,
 ) -> OpSpec:
     """The one OpSpec constructor every builder below specializes.
 
@@ -130,6 +132,7 @@ def _build_op(
         envelope=envelope,
         free_in_run=free_in_run,
         only_a_person=only_a_person,
+        own_thing=own_thing,
     )
 
 

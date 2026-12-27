@@ -27,7 +27,14 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.agent_library import current_entry
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.registry import Confirm, Effect, OpSpec, PrincipalRule, Surface
+from arbora.api.registry import (
+    Confirm,
+    Effect,
+    OpSpec,
+    OwnThing,
+    PrincipalRule,
+    Surface,
+)
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED
 
 READ_SCOPE = "loops:read"
@@ -294,8 +301,9 @@ def operations() -> tuple[OpSpec, ...]:
             examples=("delete this schedule",),
             params=ScheduleRefParams,
             # The engine lets only the owner delete, and an agent under the person's login
-            # can not do it. Like every removal it waits for an approver.
+            # can not do it. So its person confirms it.
             effect=Effect.DESTRUCTIVE,
+            own_thing=OwnThing.CONFIRMED,
             confirm=Confirm.PLAN,
             principals=PrincipalRule.HUMAN_UNDELEGATED,
             surfaces=frozenset(

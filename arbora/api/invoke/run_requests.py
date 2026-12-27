@@ -21,7 +21,7 @@ from typing import Any, cast
 from arbora.api.invoke.action_class import joint_of
 from arbora.api.invoke.autonomy import is_uncalibrated
 from arbora.api.invoke.gate_class import ASKING_SOURCES
-from arbora.api.invoke.plan import approval_id_for, is_run_question
+from arbora.api.invoke.plan import approval_id_for, is_answered_by
 from arbora.api.registry import Effect, FreeInRun
 from arbora.api.registry.spec import BRAKES
 from arbora.run_origin import acts_in_run, in_agent_run
@@ -144,7 +144,9 @@ async def _as_planned(call: Any) -> Any:
 
 
 async def answers_own_run(call: Any) -> bool:
-    """Whether this is the run's person with the plan of the run's ordinary write.
+    """Whether this is the person who asked, with a plan that their word is enough for.
+
+    It is an ordinary write of their run, or the removal of a thing of their own.
 
     The plan store judges the answer; here it only does not wait for another person.
     """
@@ -152,7 +154,8 @@ async def answers_own_run(call: Any) -> bool:
         return False
     grant = await grant_of(call)
     own = grant.get("principal") == call.caller.principal
-    return own and is_run_question(grant)
+    factor = getattr(call.caller, "mfa_at_ms", None)
+    return own and is_answered_by(grant, second_factor_at_ms=factor)
 
 
 async def grant_of(call: Any) -> Mapping[str, Any]:

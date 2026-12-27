@@ -26,9 +26,10 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.plan import OWN_FACTOR_FRESH_MS
 from arbora.api.ops._common import build_read_op, build_write_op
 from arbora.api.ops.identity import _P, SELF_SCOPE, Empty, Value, _send
-from arbora.api.registry import Effect, OpSpec, PrincipalRule, Verb
+from arbora.api.registry import Effect, OpSpec, OwnThing, PrincipalRule, Verb
 from arbora.identity.mfa_ceremonies import RECOVERY_CODE_LENGTH, challenge_id_of
 from arbora.identity.session_credential import session_credential
 from arbora.identity.webauthn import (
@@ -40,7 +41,7 @@ from arbora.identity.webauthn import (
 )
 
 #: A mutation needs a password or second-factor check no older than this.
-FRESH_MS = 300_000
+FRESH_MS = OWN_FACTOR_FRESH_MS
 RECOVERY_CODE_COUNT = 10
 CHALLENGE_BYTES = 32
 _AUTH_DATA_FIXED = 37
@@ -352,7 +353,8 @@ def _would_leave_none(facts: Mapping[str, Any], method: str) -> bool:
 async def handle_credentials_remove(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> Any:
-    credential = _fresh(context)
+    # The plan was used: the person came with a fresh second factor, or an operator said yes.
+    credential = _credential()
     method, identifier = params["method"], params.get("credential_id")
     facts = await _factors(context, credential)
     owned = {key["credential_id"] for key in facts["keys"]}
@@ -402,6 +404,15 @@ _TABLE: tuple[tuple[str, str, type[_P], str, bool], ...] = (
 MUTATING = tuple(op_id for op_id, _h, _p, _s, write in _TABLE if write)
 
 
+#: Without a fresh second factor an operator decides: a stolen session must not remove it.
+_REMOVES: Mapping[str, dict[str, Any]] = {
+    "identity.self.mfa.credentials.remove": {
+        "effect": Effect.DESTRUCTIVE,
+        "own_thing": OwnThing.FRESH_FACTOR,
+    }
+}
+
+
 def operations() -> tuple[OpSpec, ...]:
     """Reads are plain; each mutation needs an idempotency key and is audited."""
     specs: list[OpSpec] = []
@@ -419,9 +430,7 @@ def operations() -> tuple[OpSpec, ...]:
         specs.append(
             build_write_op(
                 verb=Verb.MANAGE,
-                effect=Effect.DESTRUCTIVE
-                if op_id.endswith(".remove")
-                else Effect.WRITE,
+                **_REMOVES.get(op_id, {}),
                 **common,
             )
             if write

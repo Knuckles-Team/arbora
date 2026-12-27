@@ -429,7 +429,11 @@ def _confirming_person(
             return await client.control_leases.transition(**request)
 
     return ConfirmingPerson(
-        _roles_of(caller), at_ms, transition, _standing(caller, surface, plan_ref)
+        _roles_of(caller),
+        at_ms,
+        transition,
+        _standing(caller, surface, plan_ref),
+        getattr(caller, "mfa_at_ms", None),
     )
 
 

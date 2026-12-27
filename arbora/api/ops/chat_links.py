@@ -15,7 +15,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import Effect, OpSpec, OwnThing, Verb
 from arbora.core.call_secrets import current_secrets
 
 __all__ = ["NATIVE_IDEMPOTENCY", "operations"]
@@ -124,16 +124,29 @@ async def handle_list(
 async def handle_remove(
     context: Any, params: Mapping[str, Any], _op: OpSpec
 ) -> dict[str, Any]:
-    """End a link. What it started ends before its next step."""
-    chats, person = _chats(), _person(context)
-    tenant = str(context.caller.tenant)
+    """End a link of the caller. What it started ends before its next step."""
+    return await _ended(context, params["link_id"], _person(context))
+
+
+async def handle_revoke(
+    context: Any, params: Mapping[str, Any], _op: OpSpec
+) -> dict[str, Any]:
+    """An administrator ends the link of anybody in the tenant."""
+    return await _ended(context, params["link_id"], None)
+
+
+async def _ended(context: Any, link_id: str, person: str | None) -> dict[str, Any]:
+    """End the link of ``person``, or of anybody; an unseen one answers as an absent one."""
+    chats, tenant = _chats(), str(context.caller.tenant)
     with chats.as_process():
-        link = await chats.links.named(params["link_id"])
-        own = link is not None and (link.tenant, link.principal) == (tenant, person)
-        others = link is not None and link.tenant == tenant and _administers(context)
-        if not (own or others):
+        link = await chats.links.named(link_id)
+        if link is None or not _may_end(link, tenant, person):
             raise OperationRefused("NOT_FOUND", {"field": "link_id"})
-        return {"removed": await chats.links.end(params["link_id"])}
+        return {"removed": await chats.links.end(link_id)}
+
+
+def _may_end(link: Any, tenant: str, person: str | None) -> bool:
+    return link.tenant == tenant and person in (None, link.principal)
 
 
 #: A repeat finds the records that the first call left in the engine. A repeated request
@@ -141,7 +154,8 @@ async def handle_remove(
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "messaging.links.code": "medulla:KvCas",
-        "messaging.links.end": "medulla:KvCas",
+        "messaging.links.remove": "medulla:KvCas",
+        "messaging.links.revoke": "medulla:KvCas",
     }
 )
 
@@ -168,16 +182,28 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.chat_links.handle_list",
             scope=_OWN,
         ),
-        # It destroys nothing and only takes access away, so it waits for nobody else.
         build_write_op(
-            op_id="messaging.links.end",
+            op_id="messaging.links.remove",
             verb=Verb.MANAGE,
-            summary="Disconnect a chat account; what it started ends as well",
+            summary="Disconnect your chat account; what it started ends as well",
             examples=("disconnect my telegram",),
             params=LinkRemoveParams,
             result=LinkRemoved,
             handler="arbora.api.ops.chat_links.handle_remove",
             scope=_OWN,
+            effect=Effect.DESTRUCTIVE,
+            own_thing=OwnThing.CONFIRMED,
+        ),
+        build_write_op(
+            op_id="messaging.links.revoke",
+            verb=Verb.MANAGE,
+            summary="Disconnect the chat account of somebody else, as an administrator",
+            examples=("disconnect the telegram of a colleague who left",),
+            params=LinkRemoveParams,
+            result=LinkRemoved,
+            handler="arbora.api.ops.chat_links.handle_revoke",
+            scope=_ADMIN,
+            effect=Effect.DESTRUCTIVE,
         ),
     )
 

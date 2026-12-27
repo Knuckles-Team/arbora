@@ -93,6 +93,40 @@ class FreeInRun(StrEnum):
     READS_ONLY = "reads_only"
 
 
+class OwnThing(StrEnum):
+    """An operation that removes a thing of the caller's own (ARBORA-OPS-R918.81).
+
+    The person whose thing it is confirms it, and no operator has to. The operation finds
+    only what belongs to the caller, and no argument names another person.
+    """
+
+    #: The person confirms the plan that they read.
+    CONFIRMED = "confirmed"
+    #: It counts only soon after a sign-in with a second factor; else an operator decides.
+    FRESH_FACTOR = "fresh_factor"
+
+
+#: Words of an argument with which a call could reach the thing of somebody else.
+_NAMES_A_PERSON = frozenset(
+    {
+        "account",
+        "everybody",
+        "on_behalf_of",
+        "owner",
+        "person",
+        "principal",
+        "subject",
+        "tenant",
+        "user",
+        "username",
+    }
+)
+
+
+def _names_a_person(field: str) -> bool:
+    return bool(_NAMES_A_PERSON & {field, *field.split("_")})
+
+
 class Surface(StrEnum):
     MCP = "mcp"
     HTTP = "http"
@@ -257,6 +291,8 @@ class OpSpec(BaseModel):
     #: ``None``: an agent run that wants this write asks its person where the engine has
     #: no experience with it yet.
     free_in_run: FreeInRun | None = None
+    #: The thing that goes away is the caller's own, and nobody else's.
+    own_thing: OwnThing | None = None
     #: A named read-only function a caller may invoke by name through
     #: ``ontology.functions.invoke`` (ARBORA-OPS-R908); the call runs the
     #: operation itself, under its own scope.
@@ -348,6 +384,14 @@ class OpSpec(BaseModel):
         if self.free_in_run and (_never_free(self.id) or not ordinary):
             raise ValueError("only an ordinary own write can be free for an agent run")
 
+    def _check_own_thing(self) -> None:
+        """Only a removal of what the caller alone owns is theirs to confirm."""
+        if self.own_thing is None:
+            return
+        fields = getattr(self.params, "model_fields", {"principal": None})
+        if self.effect is not Effect.DESTRUCTIVE or any(map(_names_a_person, fields)):
+            raise ValueError("an own thing is removed, and no field names a person")
+
     def _check_confirmed_is_audited(self) -> None:
         if self.confirm is not Confirm.NONE and self.audit is AuditClass.NONE:
             raise ValueError("a confirmed operation requires an audit class")
@@ -366,4 +410,5 @@ class OpSpec(BaseModel):
         self._apply_default_confirm()
         self._check_confirmed_is_audited()
         self._check_free_in_run()
+        self._check_own_thing()
         return self

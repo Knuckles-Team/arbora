@@ -257,6 +257,7 @@ def test_who_approves_a_rule_change_reads_the_new_rule_and_the_old_one() -> None
         pays=False,
         definition="",
         asked_because="",
+        own_thing=None,
     )
     new = {"action_kind": "files.remove", "required_role": "interns", "quorum": 1}
     binding = bind_plan(op, new, _agent(), "g")

@@ -176,7 +176,7 @@ def test_a_linked_person_works_with_arbora_through_the_chat(
 
     # The person ends the link, and the account is nobody's again.
     link_id = {"link_id": mine["link_id"]}
-    assert talk.manage("messaging.links.end", link_id)["removed"] is True
+    assert talk.manage("messaging.links.remove", link_id)["removed"] is True
     api.say("tell me number-5")
     talk.until("not connected")
     assert _Model.asked["number-5"] == 0

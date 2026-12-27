@@ -727,6 +727,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9591 [US1] ARBORA-OPS-R918.74 A record that limits a person is out of that person's reach. Bound to tests/api/test_person_records.py. Size: M, 1 PR, 5 hours.
 - [x] T9592 [US1] ARBORA-OPS-R918.75 The model route and the business profile are set by an administrator alone. Bound to tests/api/test_role_settings.py. Size: M, 1 PR, 5 hours.
 - [x] T9593 [US1] ARBORA-OPS-R918.76 The checkpoint of a source is moved by arbora alone. Bound to tests/ingest/test_source_checkpoints.py. Size: S, 1 PR, 3 hours.
+- [x] T9618 [US1] ARBORA-OPS-R918.81 A person confirms the removal of their own things. Bound to tests/api/test_own_things.py. Size: M, 1 PR, 5 hours.
 - [ ] T9723 [US1] ARBORA-OPS-R918.85 Rules get stricter by themselves and looser only by a person. Bound to tests/access/test_stricter_rules.py::test_refusals_make_a_rule_stricter_and_never_looser. Size: S, 1 PR, 6 hours. Release: the release after the current one.
 - [x] T9595 [US1] ARBORA-OPS-R916.2 A person reads what their own run called. Bound to tests/api/test_run_calls.py. Size: S, 1 PR, 3 hours.
 - [ ] T9608 [US1] ARBORA-OPS-R918.77 A person's reason for a decision is kept and can be read. Size: S, 1 PR, 3 hours.
