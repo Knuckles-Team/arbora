@@ -79,6 +79,7 @@ STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/test_dependency_floors.py",
     "tests/test_environment_reads.py",
     "tests/test_package_layout.py",
+    "tests/test_run_records.py",
 )
 
 #: Directories the fast subset runs whole. Their tests that boot a real engine or

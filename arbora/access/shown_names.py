@@ -20,6 +20,8 @@ def _names(text: str) -> frozenset[str]:
 
 _DEFINED = MappingProxyType(
     {
+        # How far a program goes on with its changes.
+        "agents.tasks.more_changes": "run_id tool sent up_to",
         # Who may do what.
         "access.elevation.approve": "elevation_id request_digest",
         "access.elevation.revoke": "elevation_id",

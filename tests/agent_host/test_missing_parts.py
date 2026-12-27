@@ -167,7 +167,7 @@ async def test_a_source_that_can_not_be_read_is_named(port: str) -> None:
     assert fault.value.reason == "UNAVAILABLE"
 
 
-@pytest.mark.parametrize("port", READS.keys() - {"study_content"})
+@pytest.mark.parametrize("port", sorted(READS.keys() - {"study_content"}))
 @pytest.mark.parametrize("code", ["SCOPE_REQUIRED", "APPROVAL_REQUIRED", "NOT_LISTED"])
 async def test_a_refusal_is_never_told_as_a_fault(port: str, code: str) -> None:
     with pytest.raises(PartRefused) as refused:
