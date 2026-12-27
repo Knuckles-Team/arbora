@@ -15,7 +15,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.registry import Effect, OpSpec, Verb
+from arbora.api.registry import OpSpec, Verb
 from arbora.core.call_secrets import current_secrets
 
 __all__ = ["NATIVE_IDEMPOTENCY", "operations"]
@@ -141,7 +141,7 @@ async def handle_remove(
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "messaging.links.code": "medulla:KvCas",
-        "messaging.links.remove": "medulla:KvCas",
+        "messaging.links.end": "medulla:KvCas",
     }
 )
 
@@ -168,8 +168,9 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.chat_links.handle_list",
             scope=_OWN,
         ),
+        # It destroys nothing and only takes access away, so it waits for nobody else.
         build_write_op(
-            op_id="messaging.links.remove",
+            op_id="messaging.links.end",
             verb=Verb.MANAGE,
             summary="Disconnect a chat account; what it started ends as well",
             examples=("disconnect my telegram",),
@@ -177,7 +178,6 @@ def operations() -> tuple[OpSpec, ...]:
             result=LinkRemoved,
             handler="arbora.api.ops.chat_links.handle_remove",
             scope=_OWN,
-            effect=Effect.DESTRUCTIVE,
         ),
     )
 
