@@ -10,13 +10,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from arbora.work_items import PAUSE_END_KEY, PAUSE_KEY, STOP_KEY
+from arbora.work_items import PAUSE_END_KEY, PAUSE_HOLD_KEY, PAUSE_KEY, STOP_KEY
 
 from .run_worker import RunWorkerRefused
 
 __all__ = ["RunNotes"]
 
-_NOTES = frozenset({PAUSE_KEY, PAUSE_END_KEY, STOP_KEY})
+_NOTES = frozenset({PAUSE_KEY, PAUSE_END_KEY, PAUSE_HOLD_KEY, STOP_KEY})
 
 
 def _submitter_of(row: Mapping[str, Any]) -> dict[str, Any]:

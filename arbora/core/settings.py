@@ -234,8 +234,10 @@ class ArboraConfig(BaseModel):
     )
     agent_dispatch_claim_ttl_s: float = Field(
         default=120.0,
+        ge=1,
+        le=300,
         alias="AGENT_DISPATCH_CLAIM_TTL_S",
-        description="Renewable dispatch-claim lifetime in seconds. The upper bound is the workload contract's recovery-time objective: after a worker dies, another worker can reclaim its turn within five minutes without an operator-specific override.",
+        description="How many seconds arbora holds an agent run without renewing it. After arbora was killed, nobody takes up its runs before this time has passed; an arbora that ends normally gives them up at once. At most 300, so that a run is taken up within five minutes. Default 120.",
     )
     agent_dispatch_renew_interval_s: float = Field(
         default=30.0,

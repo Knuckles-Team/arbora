@@ -27,8 +27,7 @@ _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.security.actor_context import SessionUse
-from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
-from arbora.work_items import RequestedOutcome
+from arbora.work_items import RUN_HOLD_SECONDS, RequestedOutcome
 
 from . import run_waits
 from .run_end_notes import kept_run, note_of, refusal_part
@@ -83,16 +82,14 @@ def _state_of(failed: Exception) -> RequestedOutcome:
 _PUT_ASIDE = "put aside"
 
 
-def _renew_hold(work_engine: Any, item_id: str, claim: Any) -> None:
+def _renew_hold(work_engine: Any, item_id: str, claim: Any, hold_s: float) -> None:
     """Hold a run for one more term; refused after a stop or when another worker has it."""
     from arbora import work_items
 
     from .run_worker import require_held, worker_of
 
     works = worker_of(claim) or work_engine
-    require_held(
-        work_items.renewal(works, item_id, claim, lease_ttl_s=_RUN_HOLD_SECONDS)
-    )
+    require_held(work_items.renewal(works, item_id, claim, lease_ttl_s=hold_s))
 
 
 async def _last_check(worker: Any) -> None:
@@ -258,6 +255,7 @@ class RunLifecycle:
         self._history = history
         #: Holds a run that a person has paused (ARBORA-CAPACITY-R756.1).
         self._pauses = pauses
+        self.hold_s = getattr(pauses, "hold_s", RUN_HOLD_SECONDS)
         self._places = run_waits.WaitingPlaces()
         self._get_executor = executor
         self._get_clock = clock
@@ -654,7 +652,7 @@ class RunLifecycle:
             works,
             item_id,
             token=f"arbora-a2a:{item_id}",
-            lease_ttl_s=_RUN_HOLD_SECONDS,
+            lease_ttl_s=self.hold_s,
             now=self._get_clock()(),
         )
 
@@ -1207,10 +1205,10 @@ class RunLifecycle:
         if refusal is not None:
             return _ended_attempt(refusal)
 
-        renew = partial(_renew_hold, work_engine, run["item_id"], claim)
+        renew = partial(_renew_hold, work_engine, run["item_id"], claim, self.hold_s)
         attempt = None
         try:
-            async with lease_kept(worker, renew, lease_s=_RUN_HOLD_SECONDS):
+            async with lease_kept(worker, renew, lease_s=self.hold_s):
                 attempt = await self._attempt(work_engine, claim, observer, **run)
                 # A run that went on after a refusal did not succeed.
                 await _last_check(worker)

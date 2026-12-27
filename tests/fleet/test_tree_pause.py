@@ -248,6 +248,33 @@ async def test_a_run_that_was_not_paused_ends_with_the_restart(tree: Any) -> Non
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+@pytest.mark.parametrize("hold_s", [30.0, 300.0])
+@pytest.mark.parametrize("renewed_ms", [0, 1])
+async def test_a_run_that_was_renewed_after_its_pause_was_not_left_in_it(
+    tree: Any, renewed_ms: int, hold_s: float
+) -> None:
+    """Another hold than before the restart lets no run that worked begin anew."""
+    async with restarted_in_the_pause(tree) as after:
+        pause(after, paused=False)
+        row = after.engine.work_items.rows[first_item(after)]
+        row["lease_expires_at_ms"] += renewed_ms
+        after.authority.runs.hold_s = hold_s
+        assert await _swept(after) == [["left"], ["interrupted"]][renewed_ms]
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+def test_the_last_of_two_pauses_says_until_when_a_run_was_held(
+    store: DurableStore,
+) -> None:
+    [row] = [row for row in store.rows[TENANT] if row["work_item_id"] == "first"]
+    for until in (1_000, 2_000):
+        _set(store, "first", True)
+        row["lease_expires_at_ms"] = until
+        _set(store, "first", False)
+        assert work_items.held_at_resume(row) == until
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
 @pytest.mark.parametrize("sent", [True, False])
 async def test_an_agent_cut_off_in_its_work_is_begun_anew_only_without_a_sent_call(
     tree: Any, sent: bool
@@ -342,7 +369,9 @@ async def test_a_pause_has_no_end_of_its_own_and_reminds_its_person_once(
     config = RuntimeConfig()
     host = SimpleNamespace(tell=lambda *told: said.append(told))
     assert config.run_pause_max_s is None and config.run_pause_notice_s == 86_400
+    config.agent_dispatch_claim_ttl_s = 45.0
     pauses = RunPauses.of(lambda: SimpleNamespace(work_items=store), config, host)
+    assert pauses.hold_s == 45.0
     pauses._poll_s, pauses.stops = 0.01, None
     run, *above = [_run(name) for name in ("deep", "left", "first")]
     held = asyncio.create_task(pauses.hold(run, above))

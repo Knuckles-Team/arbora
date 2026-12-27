@@ -59,6 +59,7 @@ from arbora.api.registry import (
     Surface,
 )
 from arbora.security.operation_result import OpError, OpResult
+from arbora.security.run_authority import RunCredentialLease
 from arbora.security.run_limits import run_limits
 from arbora.security.run_tool_subset import inside_agent_run, run_tool_subset
 
@@ -145,7 +146,7 @@ async def _effect_plan(
         return OpError("PLAN_MISMATCH") if plan_ref is not None else None
     binding = await bound_plan(op, params, caller, services.registry.digest, inner)
     if plan_ref is None:
-        return await _issue_plan(op, binding, params, services)
+        return await _issue_plan(op, binding, params, services, caller)
     if op.confirm == Confirm.CONSOLE and not _console_ready(caller, surface, plan_ref):
         return OpError("PRINCIPAL_NOT_ALLOWED")
     return await _consume_plan(
@@ -266,15 +267,30 @@ async def _subject_changed(
     return None if issued == (now if now != op.id else "") else OpError("PLAN_STALE")
 
 
+def _within_the_run(gate: Any, session: Any) -> Any:
+    """``gate`` with no longer time than the run that asks may still work.
+
+    Its call can not be sent after that, so a later yes would mean nothing
+    (ARBORA-PTE-R005.1). The person sees this time as the end of the question.
+    """
+    lease = getattr(getattr(session, "actor", None), "credential_lease", None)
+    if not isinstance(lease, RunCredentialLease):
+        return gate
+    left_ms = max(1, int((lease.run_deadline - time.time()) * 1000))
+    return replace(gate, expires_in_ms=min(gate.expires_in_ms, left_ms))
+
+
 async def _issued(
     op: Any,
     binding: PlanBinding,
     params: Mapping[str, Any],
     services: InvokeServices,
+    caller: Any,
 ) -> tuple[Any, str] | OpError:
     """The gate and the reference of a new plan, or why there is none."""
     try:
         gate = await _plan_gate(op, params, services, binding)
+        gate = _within_the_run(gate, caller.session)
         reference = await services.plans.issue(binding, params, gate)
     except NoPlan as why:
         return OpError("POLICY_DENIED", {"reason": str(why)})
@@ -291,8 +307,9 @@ async def _issue_plan(
     binding: PlanBinding,
     params: Mapping[str, Any],
     services: InvokeServices,
+    caller: Any,
 ) -> OpResult | OpError:
-    issued = await _issued(op, binding, params, services)
+    issued = await _issued(op, binding, params, services, caller)
     if isinstance(issued, OpError):
         return issued
     gate, reference = issued
@@ -320,7 +337,7 @@ async def issue_bound_plan(
     """
     op = asking_a_person(op)
     binding = await bound_plan(op, params, caller, services.registry.digest)
-    return await _issue_plan(op, binding, params, services)
+    return await _issue_plan(op, binding, params, services, caller)
 
 
 def _requires_plan(op: Any, resolved_from_intent: bool) -> bool:

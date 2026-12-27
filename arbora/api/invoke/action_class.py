@@ -102,6 +102,13 @@ def shown_class(name: str) -> str:
     return " and ".join(part for part in joint[:2] if part)
 
 
+def called_tool(name: str) -> tuple[str, str]:
+    """The server and the tool that ``name`` names; both empty for any other class."""
+    server, _, tool = name.removeprefix(_PREFIX).partition(":")
+    named = name.startswith(_PREFIX) and server != _DIGEST
+    return (server, tool) if named else ("", "")
+
+
 def parent_class(name: str) -> str | None:
     """The class whose approval rule covers ``name`` when it has no rule of its own."""
     return CALLED_TOOL_OPERATION if name.startswith(_PREFIX) else None

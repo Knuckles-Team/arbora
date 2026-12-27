@@ -18,6 +18,15 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from arbora.core.answer_json import answer_default
+from arbora.core.run_record import (
+    RUN_ITEM,
+    STOP_KEY,
+    WAITS_KEY,
+    stops_of,
+    texts_of,
+    times_of,
+    waits_of,
+)
 from arbora.core.work_item_errors import (
     NativeWorkItemRequired,
     WorkItemBackendUnavailable,
@@ -543,8 +552,6 @@ def cas_work_item_metadata(
 
 #: How long a worker holds a run without renewing. A run whose arbora died ends after it.
 RUN_HOLD_SECONDS = 120.0
-#: What stands before the id of a run in the id of its item, when arbora gave it.
-RUN_ITEM = "workitem:orchestrator:"
 #: One claim to work on a run, one to end it when that worker died, and one for each time
 #: that a person resumes it after a restart in a pause (ARBORA-CAPACITY-R756.2).
 RUN_CLAIMS = 100
@@ -556,11 +563,9 @@ PAUSE_KEY = "arbora_paused_runs"
 #: When the last pause of each run ended. A run that was not renewed since then was still
 #: held in that pause when its arbora died.
 PAUSE_END_KEY = "arbora_resumed_runs"
-#: The same for the runs whose person asked them to stop (ARBORA-CAPACITY-R756.5).
-STOP_KEY = "arbora_stopped_runs"
-#: The questions that the calls of a run wait for (ARBORA-PTE-R005.1), on its own item:
-#: the id of the approval to a digest of the call. Only the holder of the run writes it.
-WAITS_KEY = "arbora_waits"
+#: Until when a worker held the first run when its own last pause ended. A later end means
+#: that a worker renewed it afterwards, however long a hold is now.
+PAUSE_HOLD_KEY = "arbora_resumed_hold"
 #: The calls that the person of a run said no to (ARBORA-PTE-R005.2): a digest of the call
 #: to the id of its question. Only the holder of the run writes it.
 REFUSED_KEY = "arbora_refused_calls"
@@ -570,7 +575,7 @@ _PAUSE_ATTEMPTS = 3
 
 def pauses_of(first: Mapping[str, Any]) -> dict[str, int]:
     """The pauses of a tree, from the WorkItem of its first run: item id to its start."""
-    return _noted(first, PAUSE_KEY)
+    return times_of(first, PAUSE_KEY)
 
 
 def run_id_of(item: Mapping[str, Any]) -> str:
@@ -581,34 +586,17 @@ def run_id_of(item: Mapping[str, Any]) -> str:
 
 def pause_ends_of(first: Mapping[str, Any]) -> dict[str, int]:
     """When the last pause of each run of a tree ended, from the same record."""
-    return _noted(first, PAUSE_END_KEY)
+    return times_of(first, PAUSE_END_KEY)
 
 
-def stops_of(first: Mapping[str, Any]) -> dict[str, int]:
-    """The runs of a tree that were asked to stop, from the WorkItem of its first run."""
-    return _noted(first, STOP_KEY)
-
-
-def waits_of(item: Mapping[str, Any]) -> dict[str, str]:
-    """The questions that a run waits for, with the digest of each call."""
-    return _texts(item, WAITS_KEY)
+def held_at_resume(first: Mapping[str, Any]) -> int | None:
+    """Until when the first run was held when its own last pause ended, or ``None``."""
+    return times_of(first, PAUSE_HOLD_KEY).get(str(first.get("work_item_id") or ""))
 
 
 def refused_of(item: Mapping[str, Any]) -> dict[str, str]:
     """The calls that the person of a run said no to, with the question of each."""
-    return _texts(item, REFUSED_KEY)
-
-
-def _texts(item: Mapping[str, Any], key: str) -> dict[str, str]:
-    kept = (item.get("metadata") or {}).get(key)
-    return dict(kept) if isinstance(kept, Mapping) else {}
-
-
-def _noted(first: Mapping[str, Any], key: str) -> dict[str, int]:
-    kept = (first.get("metadata") or {}).get(key)
-    if not isinstance(kept, Mapping):
-        return {}
-    return {str(item): since for item, since in kept.items() if type(since) is int}
+    return texts_of(item, REFUSED_KEY)
 
 
 def paused_at(first: Mapping[str, Any], item_id: str = "") -> int | None:
@@ -623,7 +611,7 @@ def _with_note(
     first: Mapping[str, Any], key: str, item_id: str, noted: bool
 ) -> dict[str, Any] | None:
     """The metadata with the note set or cleared, or ``None`` when already so."""
-    notes = _noted(first, key)
+    notes = times_of(first, key)
     if (item_id in notes) == noted:
         return None
     metadata = {**(first.get("metadata") or {}), key: notes}
@@ -631,8 +619,16 @@ def _with_note(
         notes[item_id] = _now_ms()
     else:
         del notes[item_id]
-        metadata[PAUSE_END_KEY] = {**pause_ends_of(first), item_id: _now_ms()}
+        metadata |= _end_of_pause(first, item_id)
     return metadata
+
+
+def _end_of_pause(first: Mapping[str, Any], item_id: str) -> dict[str, Any]:
+    """When a pause ends, and for the first run itself until when it is held now."""
+    ends = {PAUSE_END_KEY: {**pause_ends_of(first), item_id: _now_ms()}}
+    if item_id != first.get("work_item_id"):
+        return ends
+    return {**ends, PAUSE_HOLD_KEY: {item_id: first.get("lease_expires_at_ms")}}
 
 
 def write_pause(engine: Any, first_id: str, *, paused: bool, item_id: str = "") -> bool:
@@ -704,9 +700,12 @@ def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
 
 
 __all__ = [
+    "waits_of",
+    "WAITS_KEY",
     "SPEC_ROW",
     "BEGINS_ANEW",
     "PAUSE_END_KEY",
+    "PAUSE_HOLD_KEY",
     "PAUSE_KEY",
     "STOP_KEY",
     "RUN_CLAIMS",

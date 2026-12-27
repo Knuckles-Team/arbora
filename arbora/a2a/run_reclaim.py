@@ -64,7 +64,6 @@ _PAGE = 100
 #: No end: the questions of the run are decided, and it goes on from its checkpoint.
 _DECIDED = "decided"
 _GOES_ON = (frozenset({_DECIDED}), frozenset({_DECIDED, INTERRUPTED}))
-_HOLD_MS = int(work_items.RUN_HOLD_SECONDS * 1000)
 DEFAULT_POLL_INTERVAL_S = 2.0
 _POLL_RANGE = (0.1, 60.0)
 
@@ -94,9 +93,11 @@ class ExpiredLeaseCandidates:
         sessions: Callable[[], Iterable[Any]],
         *,
         clock: Callable[[], float],
+        hold_s: float = work_items.RUN_HOLD_SECONDS,
     ) -> None:
         self._engine = work_engine_provider
         self._sessions = sessions
+        self._hold_s = hold_s
         self._clock = clock
 
     def __call__(self) -> list[ReclaimCandidate]:
@@ -117,11 +118,10 @@ class ExpiredLeaseCandidates:
                         break
         return found
 
-    @staticmethod
-    def expired(item: Mapping[str, Any], now_ms: int) -> bool:
+    def expired(self, item: Mapping[str, Any], now_ms: int) -> bool:
         """An A2A item whose lease has passed, or that nobody claimed for as long."""
         metadata = item.get("metadata")
-        until = _free_from(item)
+        until = _free_from(item, self._hold_s)
         return (
             isinstance(metadata, Mapping)
             and metadata.get("a2a_schema") == _SCHEMA
@@ -134,7 +134,7 @@ def _person_of(item: Mapping[str, Any]) -> str:
     return str((item.get("submitter") or {}).get("principal") or "")
 
 
-def _free_from(item: Mapping[str, Any]) -> Any:
+def _free_from(item: Mapping[str, Any], hold_s: float) -> Any:
     """When no worker holds an unfinished item any more, in milliseconds; else ``None``."""
     if item.get("status") in _HELD:
         return item.get("lease_expires_at_ms")
@@ -142,7 +142,7 @@ def _free_from(item: Mapping[str, Any]) -> Any:
     if item.get("status") not in _WAITING or not isinstance(since, int):
         return None
     # Its host claims a run at once after it was accepted.
-    return since + _HOLD_MS
+    return since + int(hold_s * 1000)
 
 
 class A2ARunReclaimConsumer:
@@ -221,8 +221,9 @@ class A2ARunReclaimConsumer:
         item, session = candidate.item, candidate.session
         first_of = partial(self._authority._admitted_item, engine, session)
         pauses, now_ms = self._authority.runs._pauses, int(self._clock() * 1000)
+        hold_ms = int(self._lease_ttl_s * 1000)
         why = await asyncio.to_thread(
-            end_of_left, item, first_of, pauses.too_long, now_ms
+            end_of_left, item, first_of, pauses.too_long, now_ms, hold_ms
         )
         since = work_items.paused_at(item)
         if why is not None or (since is None and not work_items.waits_of(item)):
@@ -390,7 +391,10 @@ def build_run_reclaim_service(
     the engine's list under it is the only source of what is expired.
     """
     candidates = ExpiredLeaseCandidates(
-        authority.work_engine, lambda: (process_session(),), clock=clock
+        authority.work_engine,
+        lambda: (process_session(),),
+        clock=clock,
+        hold_s=authority.runs.hold_s,
     )
     return A2ARunReclaimService(
         A2ARunReclaimConsumer(
@@ -401,5 +405,6 @@ def build_run_reclaim_service(
             sleep=sleep,
             emit=emit,
             poll_interval_s=poll_interval_s,
+            lease_ttl_s=authority.runs.hold_s,
         )
     )

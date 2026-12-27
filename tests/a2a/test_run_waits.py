@@ -21,6 +21,7 @@ from arbora.api.invoke.asked_questions import QuestionState
 from arbora.security.session import use_session
 from arbora.work_items import (
     PAUSE_END_KEY,
+    PAUSE_HOLD_KEY,
     PAUSE_KEY,
     RUN_HOLD_SECONDS,
     STOP_KEY,
@@ -216,7 +217,7 @@ def test_a_waiting_run_never_begins_anew() -> None:
         "work_item_id": "a",
         "status": "leased",
         "lease_expires_at_ms": 1,
-        "metadata": {PAUSE_END_KEY: {"a": 5}},
+        "metadata": {PAUSE_END_KEY: {"a": 5}, PAUSE_HOLD_KEY: {"a": 1}},
     }
     assert run_take_up._was_left_in_pause(item)
     waiting = {**item["metadata"], WAITS_KEY: {QUESTION: "digest"}}  # type: ignore[dict-item]

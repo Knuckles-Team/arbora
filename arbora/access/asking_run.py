@@ -4,7 +4,8 @@ A run asks for a change and ends; its person confirms the change afterwards. Tha
 a run that finished. A run that was cut off, stopped or failed did not finish what it began,
 so nothing that it asked for, and no approval given for it, has an effect any more. The
 engine's record of the run decides at the moment of use, so arbora withdraws nothing itself
-and a host that dies leaves nothing behind that still works.
+and a host that dies leaves nothing behind that still works. A run that was put aside until
+its person decides did not end.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from arbora.core.run_graph import PARENT_KEY
+from arbora.core.run_record import RUN_ITEM, stops_of, waits_of
 from arbora.security.run_tool_subset import asking_run_item
 
 __all__ = ["RUN_ENDED", "RUN_UNFINISHED", "run_did_not_finish"]
@@ -38,5 +41,40 @@ async def run_did_not_finish(
     )
     status = str((item or {}).get("status") or "")
     if status in _HELD:
-        return int(item.get("lease_expires_at_ms") or 0) <= now_ms
+        return not await _is_on_its_way(items, tenant, item, now_ms)
     return status != "succeeded"
+
+
+async def _is_on_its_way(
+    items: Any, tenant: str, item: Mapping[str, Any], now_ms: int
+) -> bool:
+    """Whether a worker holds the run, or it waits for its person and goes on then."""
+    if int(item.get("lease_expires_at_ms") or 0) > now_ms:
+        return True
+    return bool(waits_of(item)) and await _goes_on(items, tenant, item)
+
+
+async def _goes_on(items: Any, tenant: str, item: Mapping[str, Any]) -> bool:
+    """Whether a run that waits for its person goes on after the decision (ARBORA-PTE-R005.1).
+
+    It does not when somebody asked it, or a run above it, to stop. The first run keeps the
+    stops of the whole tree. A run above that ended or can not be found carries no step on.
+    """
+    line = [str(item.get("work_item_id") or "")]
+    first = item
+    while _stands(first) and (above := _above(first)):
+        if above in line:
+            return False
+        line.append(above)
+        first = await items.get(tenant=tenant, work_item_id=above) or {}
+    return _stands(first) and stops_of(first).keys().isdisjoint(line)
+
+
+def _stands(item: Mapping[str, Any]) -> bool:
+    return item.get("status") in _HELD and not item.get("cancel_requested")
+
+
+def _above(item: Mapping[str, Any]) -> str:
+    """The record of the run whose graph this one is a step of; empty for a first run."""
+    kept = (item.get("metadata") or {}).get(PARENT_KEY)
+    return RUN_ITEM + str(kept["run_id"]) if isinstance(kept, Mapping) else ""

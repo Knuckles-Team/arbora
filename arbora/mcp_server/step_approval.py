@@ -52,7 +52,12 @@ _NOT_APPROVED: Mapping[QuestionState, tuple[str, str]] = MappingProxyType(
         ),
         QuestionState.EXPIRED: (
             "APPROVAL_EXPIRED",
-            "Nobody decided in time, so nothing was done. Say that it was not done.",
+            "Nobody answered in time, so nothing was done. Say that it was not done.",
+        ),
+        QuestionState.UNUSED: (
+            "APPROVAL_EXPIRED",
+            "The person said yes, but the approval ended before the call was sent. "
+            "Nothing was done. Say that it was not done.",
         ),
     }
 )

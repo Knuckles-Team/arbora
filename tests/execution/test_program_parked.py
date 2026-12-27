@@ -37,6 +37,8 @@ pytestmark = [
     pytest.mark.spec("ARBORA-PTE-R005.1"),
 ]
 
+#: How long arbora holds a run without renewing it, in these tests.
+HOLD_S = 6
 _CODE = """
 first = await act(op="fleet.call", params={first!r}, execute=True)
 print("first:", first)
@@ -83,6 +85,7 @@ def _served(
     port = real_boot._free_port()
     config = cases._installed(json.dumps(cases._steered(port)))
     config["RUN_BOUNDS"] = json.dumps({"program": {"wait_seconds": wait_s}})
+    config["AGENT_DISPATCH_CLAIM_TTL_S"] = str(HOLD_S)
     config |= more
     with (
         tree._gated(port, model=model),
@@ -186,6 +189,8 @@ def test_a_program_sends_its_call_once_after_the_yes(
         [question] = _open(host, f"{path}-2")
         _waits_for_the_person_alone(person, run["task_id"], question["approval_id"])
         between(host)
+        # Nobody holds a run that was put aside or whose arbora died any more.
+        time.sleep(2 * HOLD_S)
         assert host.done() == f"runs:{path}-1."
         _decided(host, f"{path}-2")
         _state(person, run, "done")
@@ -307,6 +312,7 @@ def test_a_run_that_goes_on_shows_its_secret_to_nobody(
         # What the kept run holds is masked by an arbora that never made the call too.
         host.restart(real_boot._kill)
         looked()
+        time.sleep(2 * HOLD_S)
         _decided(host, f"{path}-1")
         _state(person, run, "done")
         # The model needs the password to go on, and repeats it in its answer.

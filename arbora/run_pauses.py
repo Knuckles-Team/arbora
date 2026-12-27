@@ -126,7 +126,10 @@ class RunPauses:
         emit: Callable[[dict[str, Any]], None] = _told_nobody,
         tell: Callable[[str, str], None] = _reaches_nobody,
         stops: AgentStops | None = None,
+        hold_s: float = work_items.RUN_HOLD_SECONDS,
     ) -> None:
+        #: How long a worker holds a run without a word; the operator sets it.
+        self.hold_s = hold_s
         #: The stop of all agents; the host always has one.
         self.stops = stops
         self._engine_of, self._poll_s, self._max_s = engine_of, poll_s, max_s
@@ -148,6 +151,7 @@ class RunPauses:
             emit=getattr(host, "emit", _told_nobody),
             tell=getattr(host, "tell", _reaches_nobody),
             stops=AgentStops(engine_of),
+            hold_s=config.agent_dispatch_claim_ttl_s,
         )
 
     async def hold(self, run: Any, above: Sequence[Any] = ()) -> None:
@@ -280,7 +284,7 @@ class RunPauses:
             _lease_engine(run, engine),
             run.work_item_id,
             run.claim,
-            lease_ttl_s=work_items.RUN_HOLD_SECONDS,
+            lease_ttl_s=self.hold_s,
         )
         if not kept:
             self._known.discard(run.run_id)

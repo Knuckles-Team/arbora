@@ -185,7 +185,7 @@ class MadeOf(Params):
 
 
 class OpenQuestion(Params):
-    """One question of a finished run that is not done yet (ARBORA-A2A-R039)."""
+    """One question that a run waits for or left when it ended (ARBORA-A2A-R039)."""
 
     approval_id: str = Field(min_length=1, max_length=256)
     #: ``open`` waits for the person; ``approved`` was not sent yet.
@@ -363,7 +363,8 @@ class TaskRecord(Params, ForeignWords):
     budget: BudgetShown | None = None
     #: The ended run whose finished steps this one took over (ARBORA-A2A-R043.4).
     goes_on_from: str | None = Field(default=None, min_length=1, max_length=512)
-    #: What a finished run still waits for; its state is then ``open_questions``.
+    #: What a working run waits for now, or a finished one left open. The state of the
+    #: finished one is then ``open_questions``.
     open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=20)
     #: The calls whose end nobody knows, and whether arbora could read what the run did.
     #: With one of both the state of a finished run is ``needs_check``.

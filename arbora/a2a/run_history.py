@@ -53,7 +53,8 @@ _WORDS: Mapping[QuestionState, str] = MappingProxyType(
     {
         QuestionState.OPEN: "waits for the person. Do not send it and do not ask again.",
         QuestionState.DENIED: "the person said no. Do not ask again.",
-        QuestionState.EXPIRED: "ended without being sent. It needs a new question.",
+        QuestionState.EXPIRED: "was not answered in time. It needs a new question.",
+        QuestionState.UNUSED: "ended without being sent. It needs a new question.",
     }
 )
 _SENT = "was sent and ended: {ending}. Do not send it again."
