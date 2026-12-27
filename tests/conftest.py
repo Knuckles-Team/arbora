@@ -192,6 +192,27 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         if module is not None and boots_a_full_stack(vars(module)):
             item.add_marker(pytest.mark.heavy_engine)
             item.add_marker(pytest.mark.xdist_group(HEAVY_ENGINE_GROUP))
+        _give_a_boot_its_time(item)
+
+
+def _give_a_boot_its_time(item: pytest.Item) -> None:
+    """A real boot without a limit of its own gets the one of all other real boots.
+
+    The suite's own limit is for a test without processes. ``tests/_test_time.py`` ends
+    each named wait before whatever limit holds, so a test says itself what did not come.
+    """
+    if item.get_closest_marker("real_boot") and not item.get_closest_marker("timeout"):
+        from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
+
+        item.add_marker(pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """From here on the limit of this test bounds every named wait."""
+    from tests import _test_time
+
+    _test_time.begins(item)
 
 
 def installed_arbora(python: str = sys.executable) -> Path:

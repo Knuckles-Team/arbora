@@ -30,12 +30,13 @@ _SEARCHES = frozenset({ClientCapability.SEARCH_FILES})
 class ClientSteps:
     """The requests of one session to its client."""
 
-    def __init__(self, agent: HostedACPAgent, session_id: str) -> None:
-        self._agent, self._session_id = agent, session_id
+    def __init__(self, session_id: str, most: int) -> None:
+        """``most`` is how many bytes one answer can have."""
+        self._session_id, self._most = session_id, most
 
-    async def forward(self, effect: Effect, said_by: str) -> str:
+    async def forward(self, agent: HostedACPAgent, effect: Effect, said_by: str) -> str:
         """``said_by`` is the outcome of the decision that the client acts on."""
-        client: Any = self._agent._client
+        client: Any = agent._client
         if client is None:
             raise ClientCapabilityRefused("client_disconnected")
         sid, sent = self._session_id, effect.params
@@ -58,7 +59,7 @@ class ClientSteps:
         return await self._terminal(client, effect, said)
 
     def _text(self, value: Any) -> str:
-        return checked_text(value, self._agent.max_answer_bytes)
+        return checked_text(value, self._most)
 
     async def _terminal(
         self, client: Any, effect: Effect, said: Mapping[str, Any]

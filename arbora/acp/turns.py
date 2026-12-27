@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from arbora.folder_runs import ClientSide
+
+if TYPE_CHECKING:
+    from .carried_turn import CarriedTurn
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,8 @@ class Turn:
     agent: str = ""
     #: The folder of the person; only the host sets it, beside the message.
     client: ClientSide | None = None
+    #: The turn as it goes from one connection to the next.
+    carried: CarriedTurn | None = None
 
     def message(self, key: str) -> dict[str, Any]:
         said = {

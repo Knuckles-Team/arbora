@@ -52,3 +52,30 @@ def test_the_real_boot_modules_collect_into_the_one_group(
         cwd=str(pytestconfig.rootpath),
     )
     assert HEAVY_ENGINE_GROUP and "test_real_boot.py" in out.stdout, out.stdout[-400:]
+
+
+@pytest.mark.spec("ARBORA-RELEASE-R001.4")
+def test_a_boot_without_a_limit_gets_the_one_of_a_boot() -> None:
+    from tests.conftest import _give_a_boot_its_time
+    from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
+
+    class Item:
+        def __init__(self, *marks: pytest.MarkDecorator) -> None:
+            self.marks = [mark.mark for mark in marks]
+
+        def get_closest_marker(self, name: str) -> pytest.Mark | None:
+            return next((mark for mark in self.marks if mark.name == name), None)
+
+        def add_marker(self, mark: pytest.MarkDecorator) -> None:
+            self.marks.append(mark.mark)
+
+    def limit(*marks: pytest.MarkDecorator) -> object:
+        item = Item(*marks)
+        _give_a_boot_its_time(item)  # type: ignore[arg-type]
+        found = item.get_closest_marker("timeout")
+        return found and found.args
+
+    boot = pytest.mark.real_boot
+    assert limit(boot) == (HEAVY_BOOT_TEST_TIMEOUT_S,)
+    assert limit(boot, pytest.mark.timeout(7)) == (7,)
+    assert limit() is None

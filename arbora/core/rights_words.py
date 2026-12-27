@@ -14,15 +14,19 @@ from arbora.core.tool_words import chosen_words
 __all__ = ["RIGHTS_OPERATIONS", "is_rights_operation", "names_rights"]
 
 #: The beginnings of the ids: people and rights, approvals and their rules, what a person
-#: decides about a proposal or the promotion of a skill, secrets, and the settings of arbora.
+#: decides about a proposal, a link or the promotion of a skill, what is trusted, an agent
+#: that somebody stopped, secrets, and the settings of arbora.
 RIGHTS_OPERATIONS = (
     "access.",
     "access_request.",
+    "agents.autonomy.lift",
     "approvals.",
+    "catalog.trust_flag.",
     "decide.recommendation.",
     "eg.graph.PolicyEvolution",
     "eg.identity.",
     "eg.security.",
+    "entity.approve_link",
     "identity.",
     "ops.config.",
     "policy.",

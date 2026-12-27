@@ -491,3 +491,13 @@ async def test_without_sign_in_the_person_on_the_page_approves_with_one_click() 
     assert (await door.confirm(ASKED))[0] == 200
     ((op_id, _params, caller, _more, _kw),) = door.calls
     assert (op_id, caller.confirmation.approval_id) == ("approvals.decide", ITEM)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.2")
+def test_the_page_carries_out_every_call_that_is_confirmed_on_it() -> None:
+    """Else the person confirms a held call and it is refused at any door."""
+    from arbora.api.ops.registry_factory import get_registry
+
+    asked = [op for op in get_registry() if op.confirm is Confirm.CONSOLE]
+    assert [op.id for op in asked if Surface.CONSOLE not in op.surfaces] == []
+    assert len(asked) > 30

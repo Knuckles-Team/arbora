@@ -17,6 +17,7 @@ from typing import Any
 from arbora.core.settings import RuntimeConfig
 from arbora.security.bearer import person_token_seconds, service_token_seconds
 from arbora.security.people import DirectoryPeople, directory_people
+from arbora.security.person_watch import person_watch
 from arbora.security.provider_claims import SIGN_IN_CLIENTS, sign_in_clients
 from arbora.security.token_age import Cutoff
 
@@ -220,6 +221,7 @@ def bind_people(
             "a new person only. Set %s to the client that people sign in with.",
             SIGN_IN_CLIENTS,
         )
+    cutoffs.changed = person_watch(config).changed
     engine = EngineDirectory(
         connect, graph, broker=broker, process=broker.process_claims, cutoffs=cutoffs
     )

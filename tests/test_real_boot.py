@@ -49,9 +49,10 @@ from arbora.core.settings import RuntimeConfig
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.security.key_cache import JwksCache
 from tests._boot_diagnostics import BootDiagnostics
+from tests._test_time import within
 
-#: Bounds of one native boot, each failing with its own reason. The slot wait,
-#: the provision and the rest of the boot sum to less than the test timeout.
+#: Bounds of one native boot, each failing with its own reason. ``within`` ends each of
+#: them before the test timeout, so the reason is told also when many come together.
 HEAVY_SLOT_WAIT_S = 900.0
 PROVISION_DEADLINE_S = 900.0
 HEAVY_BOOT_TEST_TIMEOUT_S = 2400
@@ -846,7 +847,9 @@ _ADMIT = {True: _admit_process_identity, False: _admit_process_only}
 def _register_broker(bindir: str, env: dict[str, str]) -> None:
     """Give the broker its entry with the command that an installation runs."""
     command = [str(Path(bindir) / "arbora-identity"), "register-broker"]
-    done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=300)
+    done = subprocess.run(
+        command, env=env, capture_output=True, text=True, timeout=within(300)
+    )
     assert done.returncode == 0, done.stdout + done.stderr[-4000:]
 
 
@@ -861,7 +864,7 @@ _SIGN_IN = {True: {"ARBORA_SIGN_IN_CLIENTS": PAGE_CLIENT}, False: {}}
 
 
 def _wait(predicate: Any, *, timeout: float, what: str, logs: Any = None) -> None:
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + within(timeout)
     while time.monotonic() < deadline:
         if predicate():
             return
@@ -921,7 +924,9 @@ def _acquire_heavy_slot(fd: int, path: Path) -> None:
     # A slot another run holds for the whole wait is still held for the next
     # module: after one expiry this worker waits no more, so a busy host costs
     # one bound per worker and not one per module.
-    deadline = time.monotonic() + (0.0 if _SLOT_WAIT_EXPIRED else HEAVY_SLOT_WAIT_S)
+    deadline = time.monotonic() + (
+        0.0 if _SLOT_WAIT_EXPIRED else within(HEAVY_SLOT_WAIT_S)
+    )
     while not file_lock.lock_exclusive(fd, blocking=False):
         if time.monotonic() >= deadline:
             _mark_slot_wait_expired()
@@ -994,7 +999,7 @@ def _production_op(
         env=env,
         capture_output=True,
         text=True,
-        timeout=timeout,
+        timeout=within(timeout),
         check=False,
     )
 

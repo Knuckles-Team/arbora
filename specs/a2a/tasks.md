@@ -49,6 +49,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T086 ARBORA-A2A-R001.2.2 Agent-run delegation and reclaim of an expired-lease run
 - [x] T059 ARBORA-A2A-R010.1 Opt-in committed terminal point read
 - [ ] T061 ARBORA-A2A-R001.4.1 Served A2A route streams task events
+- [x] T9749 ARBORA-A2A-R001.4.2 Show the newest text before its event is stored
 - [x] T062 ARBORA-A2A-R001.6 Non-blocking `message/send`
 - [x] T063 ARBORA-A2A-R001.5.1 Bounded inline text input
 - [x] T064 ARBORA-A2A-R001.5.2 Selected-model binary input

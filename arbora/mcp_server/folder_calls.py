@@ -14,9 +14,10 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, NamedTuple
 
 from arbora.agent_runs import client_of_run
+from arbora.api.invoke.personal_acts import is_own_act
 from arbora.core.addresses import names_address
 from arbora.core.call_ending import CallEnding, ending_of
-from arbora.core.rights_words import is_rights_operation, names_rights
+from arbora.core.rights_words import names_rights
 from arbora.core.tool_words import (
     named_as_general,
     named_as_spending,
@@ -107,7 +108,7 @@ def _with_facts(asked: Mapping[str, Any], reason: Reason) -> Reason:
     if not server:
         # Without the id of an operation arbora picks it later, so nobody knows it here.
         op_id = str(asked.get("op") or "")
-        stays = not op_id or is_rights_operation(op_id)
+        stays = not op_id or is_own_act(op_id)
         return reason._replace(stays=stays, leaves=leaves)
     tool, arguments = str(params.get("tool") or ""), params.get("arguments")
     return reason._replace(stays=_is_a_persons(tool, arguments), leaves=leaves)

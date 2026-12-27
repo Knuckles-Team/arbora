@@ -47,7 +47,7 @@ SETTLED: Mapping[str, Settled] = MappingProxyType(
             "SSL_CERT_FILE",
             "TLS_PROFILES",
         ),
-        **_all("bool", _DEFAULT, "ENABLE_DELEGATION", "MCP_STDIO_PROHIBITED"),
+        **_all("bool", _DEFAULT, "ENABLE_DELEGATION"),
         **_all(
             "int",
             _DEFAULT,

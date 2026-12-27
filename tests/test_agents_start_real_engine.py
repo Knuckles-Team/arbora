@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
 import pytest
 
+from arbora.builtin_agents.catalog import FOLDER_AGENTS
 from arbora.builtin_agents.content import (
     DEFAULT_AGENT_IDS,
     ShippedAgent,
@@ -28,6 +29,10 @@ __all__ = ["pytestmark"]
 
 #: The harness adds these to every run, whatever its agent (ARBORA-OPS-R872).
 HARNESS_TOOLS = {"knowledge_flag", "skills_friction_report", "update_plan"}
+
+
+#: An agent of a folder starts only in a session there (ARBORA-BUILTIN-R097).
+OTHERS = sorted(set(shipped_agents()) - set(DEFAULT_AGENT_IDS) - FOLDER_AGENTS)
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +71,23 @@ def _message(text: str, metadata: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _set_up(ask: Callable[[], Any]) -> Any:
+    """The answer once arbora has set up the agent; it says itself how long to wait."""
+    deadline = time.monotonic() + 90
+    while True:
+        answer = ask()
+        details = (answer.json().get("error") or {}).get("details") or {}
+        if details.get("reason") != "agent_being_set_up":
+            return answer
+        assert time.monotonic() < deadline, answer.text
+        time.sleep(details["retry_after_s"])
+
+
 def _operation(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
+    return _set_up(lambda: _asked(stack, op_id, params))
+
+
+def _asked(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
     url = f"{stack['base_url']}/api/v1/ops/{op_id}"
     token = _operator(stack)
     answer = httpx.post(url, json=params, headers=_headers(token), timeout=120)
@@ -158,7 +179,7 @@ def test_the_default_agent_answers_with_its_instructions_and_tools(
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
-@pytest.mark.parametrize("name", sorted(set(shipped_agents()) - set(DEFAULT_AGENT_IDS)))
+@pytest.mark.parametrize("name", OTHERS)
 def test_every_shipped_agent_starts_with_its_own_instructions_and_tools(
     stack: dict[str, Any], name: str
 ) -> None:

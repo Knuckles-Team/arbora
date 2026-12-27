@@ -18,6 +18,7 @@ import acp
 from meristem.host_ports import ClientCapabilityRefused
 
 from .bypass_here import NO_BYPASS_HERE, FolderBypass
+from .carried_turn import carried
 from .client_refusals import client_refusal, refused
 from .client_steps import ClientSteps
 from .coding_session import READS, ClientCapability, EffectDecision, FolderKind
@@ -58,21 +59,31 @@ class ClientTransport:
         bypass: FolderBypass = NO_BYPASS_HERE,
     ) -> None:
         """``gate`` waits or ends the run when it may not act at this moment."""
-        self._agent = agent
+        self._turn = carried(agent, session_id)
         self._session_id = session_id
         self._updates = updates
         #: The yes for an effect, by its digest; each one is spent by one call.
         self._granted: dict[str, list[str]] = {}
         self._book = book
         self._gate, self._bypass = gate, bypass
-        self._steps = ClientSteps(agent, session_id)
+        self._steps = ClientSteps(session_id, getattr(agent, "max_answer_bytes", 0))
         #: The commands that this turn started, and so may watch, end and release.
         self._terminals: set[str] = set()
         self._running: dict[str, Entry] = {}
 
+    @property
+    def _agent(self) -> HostedACPAgent:
+        """The connection that carries the turn at this moment."""
+        return self._turn.agent
+
+    async def _begin(self) -> None:
+        """Go on when the run may act and its person is there, in this order again."""
+        await self._gate()
+        await self._turn.present()
+
     async def permit(self, method: str, params: Mapping[str, Any]) -> None:
         """Wait for the yes to exactly this effect, however long a person takes."""
-        await self._gate()
+        await self._begin()
         effect, session = self._effect(method, params)
         if _is_plain_read(effect):
             return
@@ -97,25 +108,33 @@ class ClientTransport:
         if decision.outcome == "permission_required":
             answer = await self._ask(effect, call_id or uuid4().hex)
             # The run may have been stopped, or the right withdrawn, while a person read.
-            await self._gate()
+            await self._begin()
             session = self._agent._session(self._session_id)
             return await self._decide(session, effect, answer)
         if call_id:
             # Nobody is asked, so the card itself shows the change.
             card = acp.update_tool_call(call_id, content=preview(effect))
-            await self._agent._send_update(self._session_id, card)
+            await self._turn.send(card)
         return decision
 
     async def call(self, method: str, params: Mapping[str, Any]) -> str:
         """Send one step; an effect without its own yes is asked about first."""
+        await self._client_there(method)
         effect, session = self._effect(method, params)
         if method in _TERMINAL_STEPS:
             return await self._watch(effect)
         if _is_plain_read(effect):
-            await self._gate()
-            self._read(session, method)
+            await self._begin()
+            self._read(self._agent._session(self._session_id), method)
             return await self._sent(effect)
         return await self._act(effect, await self._yes(effect, method, params))
+
+    async def _client_there(self, method: str) -> None:
+        """Wait for the client; one that is away lets go of its commands by itself."""
+        if method != ClientCapability.TERMINAL_RELEASE:
+            await self._turn.present()
+        elif not self._turn.ready:
+            raise ClientCapabilityRefused("client_disconnected")
 
     async def _yes(self, effect: Effect, method: str, params: Mapping[str, Any]) -> str:
         """Spend the yes for this effect; one of a bypass that has ended is none."""
@@ -128,7 +147,7 @@ class ClientTransport:
 
     async def _act(self, effect: Effect, outcome: str) -> str:
         """Send one effect that has its yes; it is on record before and after."""
-        await self._gate()
+        await self._begin()
         session = self._agent._session(self._session_id, touch=False)
         await self._decide(session, effect, "allow_once")
         entry = await self._book.begin(effect, _DECISIONS[outcome])
@@ -165,7 +184,7 @@ class ClientTransport:
             return
         title = f"Done, but not recorded: {entry.name}"
         card = acp.start_tool_call(uuid4().hex, title, kind="other", status="failed")
-        await self._agent._send_update(self._session_id, card)
+        await self._turn.send(card)
 
     async def _sent(self, effect: Effect, said_by: str = "") -> str:
         """The checked answer of the client to one step.
@@ -173,9 +192,13 @@ class ClientTransport:
         The client reads whether a person answered or the bypass, and takes the second
         only when its own person accepted that (ARBORA-OPS-R918.29.4).
         """
-        self._agent._session(self._session_id, touch=False)
+
+        async def step(agent: HostedACPAgent) -> str:
+            agent._session(self._session_id, touch=False)
+            return await self._steps.forward(agent, effect, said_by)
+
         try:
-            return await self._steps.forward(effect, said_by)
+            return await self._turn.at_client(step, again=_can_repeat(effect))
         except acp.RequestError as error:
             refusal = client_refusal(error)
             if refusal is None:
@@ -192,7 +215,7 @@ class ClientTransport:
     def _trace(
         self, method: str, outcome: str | None, reason: AcpRefusalReason | None
     ) -> None:
-        admission = self._agent._session(self._session_id, teardown=True).admission
+        admission = self._agent.admission_of(self._session_id)
         principal = admission.snapshot.principal
         emit_acp_record(
             AcpTraceRecord(
@@ -236,7 +259,7 @@ class ClientTransport:
 
     async def _ask(self, effect: Effect, call_id: str) -> str:
         """Ask the person; a question that is closed without an answer is a no."""
-        chosen = await self._agent.ask_person(
+        chosen = await self._turn.ask_person(
             self._session_id, question(effect, call_id), options(effect), about(effect)
         )
         return chosen or "reject"
@@ -256,6 +279,12 @@ _COMMAND_ENDS = frozenset(
 )
 #: After these nobody knows whether the client did the step.
 _END_UNKNOWN = frozenset({"client_disconnected", "outcome_unknown", "invalid_response"})
+
+
+def _can_repeat(effect: Effect) -> bool:
+    """Whether a step does nothing more when the client gets it a second time."""
+    changes = (ClientCapability.WRITE_TEXT_FILE, ClientCapability.TERMINAL_CREATE)
+    return effect.method not in changes and not effect.dangers
 
 
 def _is_plain_read(effect: Effect) -> bool:

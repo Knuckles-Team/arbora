@@ -9,7 +9,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from functools import partial
 from typing import Any
 from uuid import uuid4
 
@@ -21,11 +20,13 @@ from meristem.host_ports import ClientCapabilityRefused
 from arbora.access.call_words import DeclaredOf
 from arbora.core.call_secrets import with_call_secrets
 
+from .carried_turn import CarriedTurn, carried
 from .client_transport import ClientTransport
 from .client_words import (
     CLIENT_TOOLS,
     declared,
     folder_kind,
+    place_of,
     prompt_text,
     refusal_error,
     validate_session_options,
@@ -73,6 +74,9 @@ class _Session:
     folder_only: bool = False
     #: Whether a file with secrets was read in it; it stays so until the session ends.
     read_secrets: bool = False
+    #: Where the person works, as the client names it: a turn goes on for this place.
+    place: str = ""
+    turn: CarriedTurn | None = None
 
 
 class HostedACPAgent(SessionRequests):
@@ -147,6 +151,10 @@ class HostedACPAgent(SessionRequests):
         self._closing = False
         #: What the tools of the fleet declare; the host of the door sets it.
         self.declared: DeclaredOf = nothing_said
+        #: The connection of a signed-in person, whose runs work on without it.
+        self.connection: Any = None
+        #: Whether the client itself ended the connection, and so its turns.
+        self.said_goodbye = False
 
     @property
     def available(self) -> bool:
@@ -174,6 +182,21 @@ class HostedACPAgent(SessionRequests):
         """The folder of the session, as the machine of the person names it."""
         session = self._session(session_id, touch=False)
         return session.admission.request.workspace_root
+
+    def signed_in(self, session_id: str) -> bool:
+        """Whether the person of the session is behind this connection just now."""
+        session = self._sessions.get(session_id)
+        known = session and session.admission.snapshot.principal
+        return known is not None and self._principal() == known
+
+    def admission_of(self, session_id: str) -> CodingSessionAdmitted:
+        """What the session was admitted with, also when its rights have ended."""
+        return self._session(session_id, teardown=True).admission
+
+    def turn_of(self, session_id: str) -> CarriedTurn | None:
+        """The turn that works in the session."""
+        session = self._sessions.get(session_id)
+        return session.turn if session else None
 
     async def admit_transport_message(self, request: Any, authority: Any) -> None:
         """Trusted carrier hook; protocol bodies never establish HTTP identity."""
@@ -221,6 +244,7 @@ class HostedACPAgent(SessionRequests):
         alone = wants_folder_only(kwargs.get("arbora"))
         self._open(session_id, cwd, folder)
         self._sessions[session_id].folder_only = alone
+        self._place(session_id, place_of(kwargs.get("arbora")))
         if folder is FolderKind.CLIENT and self.stored is not None:
             await self.stored.hold(session_id)
         return schema.NewSessionResponse(session_id=session_id)
@@ -233,12 +257,20 @@ class HostedACPAgent(SessionRequests):
         """A file with secrets was read in this session before it was opened here."""
         self._sessions[session_id].read_secrets = True
 
-    async def reopen(self, session_id: str, folder: str, *, alone: bool) -> None:
+    def _place(self, session_id: str, place: str) -> None:
+        """Only a run with rights of its own can work on after its connection."""
+        if self.connection is not None:
+            self._sessions[session_id].place = place
+
+    async def reopen(
+        self, session_id: str, folder: str, *, alone: bool, place: str = ""
+    ) -> None:
         """Open a stored session here; what was allowed in it before is gone."""
         if session_id in self._sessions:
             raise acp.RequestError(-32001, "Session open", {"reason": "session_open"})
         self._open(session_id, folder, FolderKind.CLIENT)
         self._sessions[session_id].folder_only = alone
+        self._place(session_id, place)
 
     def _open(self, session_id: str, cwd: str, folder: FolderKind) -> None:
         """Admit one session with the rights of this moment."""
@@ -309,9 +341,9 @@ class HostedACPAgent(SessionRequests):
         text = prompt_text(prompt, self._max_prompt_bytes)
         self._session(session_id)
         session.output_bytes, session.ended = 0, None
-        session.active = asyncio.create_task(self._run(session_id, session, text))
+        session.turn = turn = CarriedTurn(self, session_id)
         try:
-            return await session.active
+            return await turn.run(self._run(session_id, session, text))
         except asyncio.CancelledError:
             # Protocol dispatcher teardown must propagate cancellation; only a
             # separately cancelled AU task is an ACP session/cancel response.
@@ -324,15 +356,13 @@ class HostedACPAgent(SessionRequests):
         except Exception:  # top-level request boundary: converts to a typed error
             logger.warning("ACP prompt run failed", exc_info=True)
             raise acp.RequestError(-32001, "Run failed") from None
-        finally:
-            session.active = None
 
     @with_call_secrets
     async def _run(
         self, session_id: str, session: _Session, text: str
     ) -> schema.PromptResponse:
         updates = RunUpdates(
-            partial(self._send_update, session_id),
+            carried(self, session_id).send,
             thinking=self._show_thinking(),
             declared=self.declared,
         )
@@ -357,15 +387,15 @@ class HostedACPAgent(SessionRequests):
         self, turn: Any, session_id: str, text: str, updates: RunUpdates
     ) -> schema.PromptResponse:
         """One turn that the host runs; a limit that ended it is the reason."""
-        session = self._session(session_id, touch=False)
+        here = carried(self, session_id)
         try:
             await turn(session_id, text, updates)
             await updates.let_out()
         except Exception:
-            if session.ended is not None:
-                raise session.ended from None
+            if here.session.ended is not None:
+                raise here.session.ended from None
             raise
-        self._session(session_id, touch=False)
+        here.require_open()
         return schema.PromptResponse(stop_reason="end_turn")
 
     async def _request(
@@ -457,6 +487,22 @@ class HostedACPAgent(SessionRequests):
             self._taken.add(session_id)
             await self._end(session_id)
 
+    def leave(self, session_id: str) -> None:
+        """The turn of the session works on without this connection (R001.11.18)."""
+        session = self._sessions.pop(session_id)
+        self._taken.add(session_id)
+        self._admission.withdraw(session.admission)
+        if self.stored is not None and session.turn is not None:
+            self.stored.leave(session.turn)
+
+    def _leave_all(self) -> None:
+        """A connection that broke ends no turn whose place is known."""
+        if self.said_goodbye:
+            return
+        for key, session in tuple(self._sessions.items()):
+            if session.turn is not None and session.turn.place:
+                self.leave(key)
+
     async def _end(self, session_id: str) -> None:
         session = self._sessions.pop(session_id)
         self._admission.withdraw(session.admission)
@@ -468,6 +514,7 @@ class HostedACPAgent(SessionRequests):
 
     async def aclose(self) -> None:
         self._closing = True
+        self._leave_all()
         sessions, self._sessions = self._sessions, {}
         tasks = [s.active for s in sessions.values() if s.active is not None]
         for task in tasks:

@@ -834,6 +834,10 @@ _CONSOLE: Mapping[str, Any] = MappingProxyType(
         "effect": Effect.ADMIN,
         "confirm": Confirm.CONSOLE,
         "principals": PrincipalRule.HUMAN_UNDELEGATED,
+        # Without the console the page shows the held call and can never carry it out.
+        "surfaces": frozenset(
+            {Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE}
+        ),
     }
 )
 _SERVER_AUTHORITY: Mapping[str, Mapping[str, Any]] = MappingProxyType(

@@ -46,6 +46,7 @@ class AcpLimits:
     person_connections: int
     queued_frames: int
     queued_bytes: int
+    person_check_seconds: float
 
     def __post_init__(self) -> None:
         for field in fields(self):
@@ -81,6 +82,7 @@ class AcpLimits:
             person_connections=read_env("ACP_PERSON_CONNECTIONS"),
             queued_frames=read_env("ACP_QUEUED_FRAMES"),
             queued_bytes=read_env("ACP_QUEUED_BYTES"),
+            person_check_seconds=read_env("ACP_PERSON_CHECK_SECONDS"),
         )
 
     @property

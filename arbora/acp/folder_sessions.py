@@ -10,16 +10,20 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
+from arbora.a2a.kept_steps import KeptStep, read_steps
 from arbora.folder_runs import FOLDER_KEY, SECRETS_KEY, SESSION_KEY
 from arbora.run_records import read_run_records
 from arbora.security.session import use_session
 from arbora.work_items import RUN_ITEM
 
 from .effect_book import EFFECT_KIND, reads_secrets, states_of
+
+if TYPE_CHECKING:
+    from .carried_turn import CarriedTurn
 
 __all__ = [
     "CallerSessions",
@@ -48,8 +52,21 @@ _ENDS_IN_S, _LOOK_S = 10.0, 0.2
 Stop = Callable[[str], Awaitable[None]]
 
 
-#: What the person asked, and what the run answered.
-Turn = tuple[str, str]
+@dataclass(frozen=True)
+class PastTurn:
+    """What the person asked, what the run did in the folder, and what it answered."""
+
+    asked: str
+    answer: str
+    steps: Sequence[KeptStep] = ()
+    #: Whether steps are missing: there was no room for them, or they can not be read.
+    lacks_steps: bool = False
+
+    @property
+    def size(self) -> int:
+        texts = [self.asked, self.answer]
+        texts += [part for one in self.steps for part in (one.args, one.result)]
+        return sum(len(text.encode()) for text in texts)
 
 
 class SessionUnknown(LookupError):
@@ -74,6 +91,9 @@ class Holder(Protocol):
     async def let_go(self, session_id: str) -> None:
         """End the turn of the session here and forget it."""
 
+    def turn_of(self, session_id: str) -> CarriedTurn | None:
+        """The turn that works in the session, when there is one."""
+
 
 @dataclass(frozen=True)
 class Stored:
@@ -94,6 +114,11 @@ class Stored:
         moment = max(_changed(item) for item in self.items) / 1000
         return datetime.fromtimestamp(moment, UTC).isoformat()
 
+    def before(self, item_id: str) -> Stored:
+        """The session without the turn that works now."""
+        ended = [one for one in self.items if one["work_item_id"] != item_id]
+        return replace(self, items=ended)
+
 
 #: The one connection of each open session with its loop, by the owner and the session.
 Holders = dict[tuple[str, str], tuple[Holder, asyncio.AbstractEventLoop]]
@@ -113,6 +138,13 @@ async def _ask_to_let_go(
 
 def _changed(item: Mapping[str, Any]) -> int:
     return int(item.get("updated_at_ms") or 0)
+
+
+def _that_fits(turn: PastTurn, room: int) -> PastTurn:
+    """The turn, without its steps when only its two texts have room."""
+    if turn.size <= room:
+        return turn
+    return PastTurn(turn.asked, turn.answer, lacks_steps=bool(turn.steps))
 
 
 def _began(item: Mapping[str, Any]) -> int:
@@ -205,17 +237,21 @@ class FolderSessions:
                 return str(item["work_item_id"]).removeprefix(RUN_ITEM)
         return None
 
-    async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
+    async def turns(self, stored: Stored, most: int) -> tuple[list[PastTurn], int]:
         """The newest turns that fit in ``most`` bytes, and how many are left out."""
-        told: list[Turn] = []
+        told: list[PastTurn] = []
         for item in reversed(stored.items):
-            asked = str(item["metadata"].get("description") or "")
-            turn = asked, await self._answer(item)
-            most -= sum(len(text.encode()) for text in turn)
+            turn = _that_fits(await self._turn(item), most)
+            most -= turn.size
             if most < 0:
                 break
             told.append(turn)
         return told[::-1], len(stored.items) - len(told)
+
+    async def _turn(self, item: Mapping[str, Any]) -> PastTurn:
+        asked = str(item["metadata"].get("description") or "")
+        steps, whole = await read_steps(self._authority.events, item)
+        return PastTurn(asked, await self._answer(item), steps, lacks_steps=not whole)
 
     async def _answer(self, item: Mapping[str, Any]) -> str:
         name = str(item["work_item_id"]).removeprefix(RUN_ITEM)
@@ -273,6 +309,19 @@ class FolderSessions:
                 raise SessionElsewhere(session_id)
         self._holders[key] = holder, asyncio.get_running_loop()
 
+    def turn(self, session: Any, session_id: str) -> CarriedTurn | None:
+        """The turn that works in the session, when this loop can carry it on."""
+        held = self._holders.get((self._owner(session), session_id))
+        if held is None or held[1] is not asyncio.get_running_loop():
+            return None
+        return held[0].turn_of(session_id)
+
+    def hand_over(self, session_id: str, before: Holder, holder: Holder) -> None:
+        """Make ``holder`` the holder of a session that ``before`` holds."""
+        for key, held in tuple(self._holders.items()):
+            if key[1] == session_id and held[0] is before:
+                self._holders[key] = holder, held[1]
+
     def let_go(self, session_id: str, holder: Holder) -> None:
         """Free a session; a caller whose rights have ended can still do this."""
         for key, held in tuple(self._holders.items()):
@@ -304,7 +353,7 @@ class CallerSessions:
         with use_session(session := self.caller()):
             await self.sessions.free(session, session_id, stop)
 
-    async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
+    async def turns(self, stored: Stored, most: int) -> tuple[list[PastTurn], int]:
         with use_session(self.caller()):
             return await self.sessions.turns(stored, most)
 
@@ -315,6 +364,9 @@ class CallerSessions:
     async def delete(self, session_id: str) -> None:
         with use_session(session := self.caller()):
             await self.sessions.delete(session, session_id)
+
+    def turn(self, session_id: str) -> CarriedTurn | None:
+        return self.sessions.turn(self.caller(), session_id)
 
     async def hold(self, session_id: str, holder: Holder, *, take: bool) -> None:
         await self.sessions.hold(self.caller(), session_id, holder, take=take)

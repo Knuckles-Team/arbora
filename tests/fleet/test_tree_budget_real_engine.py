@@ -44,7 +44,11 @@ pytestmark = [
 
 PARTS, AT_ONCE, EACH, ENOUGH_FOR = 80, 4, 100, 20
 BUDGET, LOST = EACH * ENOUGH_FOR, 150
-WHO = _session().with_graph(TENANT_GRAPH)
+
+
+def _who() -> Any:
+    """The person of these tests. Made at its use, because its proof ends after a while."""
+    return _session().with_graph(TENANT_GRAPH)
 
 
 def _run_that_works(engine: Any, name: str, lease_s: float) -> Holder:
@@ -61,7 +65,7 @@ def _run_that_works(engine: Any, name: str, lease_s: float) -> Holder:
         created_by=PROCESS_SUBJECT,
         metadata={
             "a2a_schema": A2ARunIdentity.metadata_schema,
-            "a2a_owner_ref": WorkItemA2AAuthority._owner_ref(WHO),
+            "a2a_owner_ref": WorkItemA2AAuthority._owner_ref(_who()),
             "a2a_run_id": name,
         },
     )
@@ -74,7 +78,7 @@ def _run_that_works(engine: Any, name: str, lease_s: float) -> Holder:
 
 async def _works_off_its_parts(stack: dict[str, Any], root: str, name: str) -> None:
     """Half of the parts, a few at once, until each is done or refused."""
-    engine, pool = _engine(stack, WHO)
+    engine, pool = _engine(stack, _who())
     budgets, places = TreeBudgets(lambda: engine), asyncio.Semaphore(AT_ONCE)
     chance = random.Random(name)
     holder = await asyncio.to_thread(_run_that_works, engine, name, 600)
@@ -99,14 +103,14 @@ async def _works_off_its_parts(stack: dict[str, Any], root: str, name: str) -> N
 
 def worker(stack: str, root: str, name: str) -> None:
     """One of the two processes."""
-    with use_session(WHO):
+    with use_session(_who()):
         asyncio.run(_works_off_its_parts(json.loads(stack), root, name))
 
 
 async def _begun(stack: dict[str, Any], root: str) -> None:
     """An open account, with a request of a run that dies at once."""
-    engine, pool = _engine(stack, WHO)
-    await ensure_base_graphs(engine=engine, session=WHO)
+    engine, pool = _engine(stack, _who())
+    await ensure_base_graphs(engine=engine, session=_who())
     budgets = TreeBudgets(lambda: engine)
     await budgets.open(root, TreeBudget(tokens=BUDGET))
     dies = await asyncio.to_thread(_run_that_works, engine, f"dies-{root}", 1)
@@ -115,7 +119,7 @@ async def _begun(stack: dict[str, Any], root: str) -> None:
 
 
 async def _account(stack: dict[str, Any], root: str) -> Any:
-    engine, pool = _engine(stack, WHO)
+    engine, pool = _engine(stack, _who())
     try:
         return await TreeBudgets(lambda: engine).read(root)
     finally:
@@ -161,7 +165,7 @@ def _ends(workers: list[subprocess.Popen[str]]) -> list[tuple[str, int]]:
 
 def test_two_processes_and_a_restart_never_spend_more_than_the_budget() -> None:
     root = f"tree-{uuid.uuid4().hex}"
-    with _engine_process() as stack, use_session(WHO):
+    with _engine_process() as stack, use_session(_who()):
         asyncio.run(_begun(stack, root))
         workers = _workers(stack, root)
         _restarted_in_the_middle(stack, root, workers)
@@ -180,7 +184,7 @@ def test_two_processes_and_a_restart_never_spend_more_than_the_budget() -> None:
 def test_no_other_writer_reaches_the_account() -> None:
     """What the engine serves to an ordinary caller with every right on key-values."""
     root = f"tree-{uuid.uuid4().hex}"
-    with _engine_process() as stack, use_session(WHO):
+    with _engine_process() as stack, use_session(_who()):
         asyncio.run(_begun(stack, root))
         kept = asyncio.run(_account(stack, root))
         asyncio.run(_tries_to_write(stack, root))

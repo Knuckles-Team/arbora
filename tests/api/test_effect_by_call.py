@@ -31,6 +31,8 @@ def _served(
             confirm=Confirm.PLAN,
             effect_by_call=by_call,
             pays=pays,
+            # As for each admitted tool: without a rule of its own a person decides.
+            built_in_rule=True,
         )
 
     services, runtime, audit, journal, leases = setup_services(

@@ -11,8 +11,11 @@ never protocol output.
 from __future__ import annotations
 
 import contextlib
+import functools
 import gc
-from collections.abc import Iterator
+import os
+import sys
+from collections.abc import Callable, Iterator
 from typing import Any
 
 _PROVISION_COMMANDS = (
@@ -101,13 +104,26 @@ def _hear_the_stop_signal() -> None:
     import signal
 
     signal.signal(signal.SIGTERM, _end_in_order)
+    sys.unraisablehook = functools.partial(_hear_it_again, sys.unraisablehook)
+
+
+def _hear_it_again(told: Callable[[Any], object], dropped: Any) -> None:
+    """Send the stop signal once more when it came while an object was cleaned up.
+
+    Python drops every exception of a destructor, also the one that ends arbora.
+    """
+    import signal
+    import threading
+
+    if not isinstance(dropped.exc_value, SystemExit):
+        told(dropped)
+        return
+    threading.Timer(0.05, os.kill, (os.getpid(), signal.SIGTERM)).start()
 
 
 def main() -> None:
     """Process composition root: inject concrete browser identity exactly once."""
     _hear_the_stop_signal()
-    import sys
-
     from arbora.mcp_server.static_answers import print_usage_or_version
     from arbora.observability.state import Errors
     from arbora.security.error_surface import bind_errors

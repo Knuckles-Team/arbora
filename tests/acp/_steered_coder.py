@@ -38,12 +38,15 @@ class CoderModel(steered._Handler):
 
     seen: list[dict[str, Any]]
     held: threading.Event
+    #: Cleared to let the model think for a while before each of its steps.
+    thinks: threading.Event
 
     def said(self, request: dict[str, Any]) -> dict[str, Any]:
         self.seen.append(request)
         asked, after = _turn(request["messages"])
         steps = json.loads(asked.partition(_ORDER)[2].partition("\n")[0] or "[]")
         done = [one for one in after if one["role"] == "tool"]
+        self.thinks.wait(60)
         if len(done) < len(steps):
             order = steps[len(done)]
             function = {"name": order["tool"], "arguments": json.dumps(order["args"])}
@@ -59,9 +62,16 @@ class CoderModel(steered._Handler):
 @contextmanager
 def coder_model(port: int) -> Iterator[type[CoderModel]]:
     model: type[CoderModel] = type(
-        "Model", (CoderModel,), {"seen": [], "held": threading.Event()}
+        "Model",
+        (CoderModel,),
+        {
+            "seen": [],
+            "held": threading.Event(),
+            "thinks": threading.Event(),
+        },
     )
     model.held.set()
+    model.thinks.set()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), model)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()

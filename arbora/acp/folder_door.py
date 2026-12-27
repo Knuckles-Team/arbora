@@ -10,16 +10,18 @@ from uuid import uuid4
 
 import acp
 
+from arbora.access.bypass_judgement import Act
 from arbora.agent_runs import begin_run_effect
 
-from .bypass_here import FolderBypass, bypass_for
+from .bypass_here import FolderBypass, Lets, bypass_for
+from .carried_turn import CarriedTurn, carried
 from .client_transport import ClientTransport
 from .coding_session import EffectDecision
 from .effect_book import EffectBook, engine_keep
 from .folder_run import CODING_AGENT, FolderRun, folder_notes, notes_card
 from .folder_sessions import CallerSessions, FolderSessions, Holders
 from .limits import AcpLimits, folder_only
-from .outgoing import Standing
+from .outgoing import Standing, never_stands
 from .run_question import Ask, RunQuestions
 from .run_updates import RunUpdates
 from .stored_sessions import StoredSessions
@@ -37,14 +39,25 @@ async def _free(agent: HostedACPAgent, session_id: str) -> None:
         await agent.stored.free(session_id)
 
 
-def _standing(agent: HostedACPAgent, session_id: str) -> Standing:
+def _standing(here: CarriedTurn) -> Standing:
     """What a yes for this session covers, as long as the session is there."""
 
-    def decided(name: str, answer: str | None) -> EffectDecision:
-        session = agent._session(session_id)
-        return agent._admission.by_standing(session.admission, name, answer)
+    def stands(name: str, answer: str | None) -> EffectDecision:
+        if not here.ready:
+            return never_stands(name, answer)
+        session = here.agent._session(here.session_id)
+        return here.agent._admission.by_standing(session.admission, name, answer)
 
-    return decided
+    return stands
+
+
+def _while_there(here: CarriedTurn, lets: Lets) -> Lets:
+    """The bypass is a word of a person whose sign-in counts at this moment."""
+
+    async def lets_now(act: Act) -> bool:
+        return here.ready and await lets(act)
+
+    return lets_now
 
 
 class FolderDoor:
@@ -80,19 +93,18 @@ class FolderDoor:
         session_id: str,
         text: str,
         updates: RunUpdates,
-        *,
-        current: Callable[[], Any],
-        ask: Ask,
     ) -> Turn:
         """The next run of a session, with the client side that the host binds to it."""
         from .turns import Turn
 
         await _free(agent, session_id)
-        limits, person = AcpLimits.from_config(), current().session.actor.actor_id
+        here = carried(agent, session_id)
+        limits = AcpLimits.from_config()
+        person = here.caller().session.actor.actor_id
         book = EffectBook(self._keep, person=person, session=session_id)
         bypass = FolderBypass(
-            bypass_for(self._approvals, current, session_id),
-            lambda: agent._sessions.get(session_id),
+            _while_there(here, bypass_for(self._approvals, here.caller, session_id)),
+            lambda: here.session,
         )
         transport = ClientTransport(
             agent,
@@ -104,19 +116,19 @@ class FolderDoor:
         )
         notes = await folder_notes(transport, limits.notes_bytes)
         if notes is not None:
-            await agent._send_update(session_id, notes_card(uuid4().hex, notes))
+            await here.send(notes_card(uuid4().hex, notes))
         side = FolderRun(
             session=session_id,
             label=agent.label_of(session_id),
             transport=transport,
-            person=agent,
+            person=here,
             book=book,
             tools=agent.client_tools,
             limits=limits.tools,
             notes=notes.said(limits.notes_bytes) if notes else "",
-            questions=RunQuestions(session_id, agent, ask, copy_context()),
-            standing=_standing(agent, session_id),
+            questions=RunQuestions(session_id, here, here.ask_arbora, copy_context()),
+            standing=_standing(here),
             bypass=bypass,
             alone=folder_only() or agent.folder_only(session_id),
         )
-        return Turn(text, updates.observe, session_id, CODING_AGENT, side)
+        return Turn(text, updates.observe, session_id, CODING_AGENT, side, here)

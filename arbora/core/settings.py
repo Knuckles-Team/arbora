@@ -82,13 +82,13 @@ def data_dir() -> Path:
     return _env_dir(DATA_DIR_SETTING) or default / _APP_DIR
 
 
-def _named_or(setting: str, default: Path) -> Path:
-    return _env_dir(setting) or default
+def _named_or(named: Path | None, default: Path) -> Path:
+    return named or default
 
 
 def mcp_config_path() -> Path:
     """The operator's fleet file: ``ARBORA_MCP_CONFIG_FILE``, else in :func:`config_dir`."""
-    return _named_or(FLEET_FILE_SETTING, config_dir() / "mcp_config.json")
+    return _named_or(_env_dir(FLEET_FILE_SETTING), config_dir() / "mcp_config.json")
 
 
 def fleet_file_is_named() -> bool:

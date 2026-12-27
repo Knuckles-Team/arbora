@@ -19,6 +19,7 @@ from typing import Any
 from arbora.api.invoke.foreign_graph_queries import foreign_query_refusal
 from arbora.api.invoke.hidden_removals import GRAPHQL, graphql_change, removal_in
 from arbora.api.registry import Confirm, OpSpec, PrincipalRule
+from arbora.core.rights_words import is_rights_operation
 from arbora.security.operation_result import OpError
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "STATES_AN_APPROVAL",
     "content_refusal",
     "inner_action",
+    "is_own_act",
     "is_personal",
 ]
 
@@ -194,6 +196,16 @@ def _reviews_a_tier(params: Any) -> bool:
     given = _part(_part(params, "request"), "params")
     items = given if isinstance(given, list | tuple) else ()
     return any(_part(item, "name") == "tier_review" for item in items)
+
+
+def is_own_act(op_id: str) -> bool:
+    """Whether the bypass never covers ``op_id``, whatever its parameters are (R918.29.3).
+
+    It changes rights, approves something, changes what arbora trusts, or can hold such an
+    act inside.
+    """
+    named = PERSONAL_OPERATIONS | FREE_INNER_ACTIONS.keys() | FREE_VALUES.keys()
+    return is_rights_operation(op_id) or op_id in named
 
 
 def is_personal(op_id: str, params: Any) -> bool:

@@ -515,6 +515,31 @@ async def test_connection_lifetime_cancels_without_further_messages(http_server)
 
 
 @pytest.mark.parametrize(
+    "http_server", [AcpHttpLimits(lifetime_seconds=0.3)], indirect=True
+)
+async def test_the_end_of_the_stream_does_not_break_off_the_end_of_the_agent(
+    http_server, monkeypatch
+):
+    """An agent that is not ended keeps its sessions, so nobody can open them again."""
+    http, root, _, _ = http_server
+    ended, aclose = asyncio.Event(), HostedACPAgent.aclose
+
+    async def told(agent):
+        await aclose(agent)
+        ended.set()
+
+    monkeypatch.setattr(HostedACPAgent, "aclose", told)
+    async with connected(http, root) as (conn, client, _path):
+        async with asyncio.timeout(10):
+            with pytest.raises(ConnectionError):
+                session = await conn.new_session(cwd=str(root))
+                await conn.prompt(
+                    session_id=session.session_id, prompt=[acp.text_block("wait")]
+                )
+            await asyncio.wait_for(ended.wait(), 3)
+
+
+@pytest.mark.parametrize(
     "http_server", [AcpHttpLimits(body_seconds=0.1)], indirect=True
 )
 async def test_request_body_has_a_reception_deadline(http_server):
@@ -660,12 +685,12 @@ async def test_renewal_cannot_revive_expired_authority_between_watch_checks(
 ):
     import time
 
-    from arbora.acp.http_transport import _Connection
+    from arbora.acp import http_transport
 
-    async def paused_watch(self):
+    async def paused_watch(*_):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(_Connection, "_watch_authority", paused_watch)
+    monkeypatch.setattr(http_transport, "watched", paused_watch)
     http, _, _, app = http_server
     expiry = int(time.time()) + 2
     http.headers["authorization"] = "Bearer " + app.state.test_token(exp=expiry)

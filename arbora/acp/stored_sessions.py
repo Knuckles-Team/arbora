@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
-from typing import Any, NoReturn, Protocol
+from collections.abc import Awaitable, Iterator
+from typing import Any, NoReturn, Protocol, cast
 
 import acp
 from acp import schema
 
-from .client_words import validate_session_options, wants_folder_only
+from .carried_turn import CarriedTurn
+from .client_words import place_of, validate_session_options, wants_folder_only
 from .folder_sessions import (
     CallerSessions,
     Holder,
+    PastTurn,
     SessionElsewhere,
+    SessionStopping,
     SessionUnknown,
     Stop,
     Stored,
 )
+from .run_updates import kept_card, missing_card
 
 __all__ = ["StoredSessions", "session_capabilities"]
 
@@ -26,7 +30,9 @@ class _Host(Holder, Protocol):
 
     def note_secrets(self, session_id: str) -> None: ...
 
-    async def reopen(self, session_id: str, folder: str, *, alone: bool) -> None:
+    async def reopen(
+        self, session_id: str, folder: str, *, alone: bool, place: str = ""
+    ) -> None:
         """Ask the rights again and open the session here, without any standing yes."""
 
     async def _send_update(self, session_id: str, update: Any) -> None: ...
@@ -52,6 +58,29 @@ async def _found[T](asked: Awaitable[T]) -> T:
         raise acp.RequestError.invalid_params({"reason": "unknown_session"}) from None
     except SessionElsewhere as held:
         raise _refusal(held.reason) from None
+
+
+def _takes(said: Any) -> bool:
+    """Whether the person takes the session over from another window."""
+    return isinstance(said, dict) and said.get("take") is True
+
+
+def _loaded(
+    folder: str, left_out: int, effects: Any, **more: bool
+) -> schema.LoadSessionResponse:
+    told = {"folder": folder, "leftOut": left_out, "effects": effects, **more}
+    return schema.LoadSessionResponse(field_meta={"arbora": told})
+
+
+def _shown_again(turn: PastTurn, number: int) -> Iterator[Any]:
+    """The updates that bring one earlier turn back, in the order of the run."""
+    if turn.asked:
+        yield acp.update_user_message_text(turn.asked)
+    yield from (kept_card(step, number) for step in turn.steps)
+    if turn.lacks_steps:
+        yield missing_card(number)
+    if turn.answer:
+        yield acp.update_agent_message_text(turn.answer)
 
 
 class StoredSessions:
@@ -91,11 +120,14 @@ class StoredSessions:
         self, session_id: str, cwd: str, said: Any
     ) -> schema.LoadSessionResponse:
         """Bring a session back: its turns, its folder, and the state of each effect."""
+        turn = await self._turn_here(session_id, place_of(said), take=_takes(said))
+        if turn is not None:
+            return await self._carry_on(turn, cwd, said)
         stored = await _found(self._sessions.stored(session_id))
         if cwd != stored.label:
             raise acp.RequestError.invalid_params({"reason": "another_folder"})
-        take = isinstance(said, dict) and said.get("take") is True
-        await self._host.reopen(session_id, stored.label, alone=wants_folder_only(said))
+        take = _takes(said)
+        await self._reopen(session_id, stored.label, said)
         try:
             await self.hold(session_id, take=take)
             await _found(self._sessions.free(session_id, self._stop_when(take)))
@@ -106,8 +138,52 @@ class StoredSessions:
         except BaseException:
             await self._host.let_go(session_id)
             raise
-        told = {"folder": stored.label, "leftOut": left_out, "effects": effects}
-        return schema.LoadSessionResponse(field_meta={"arbora": told})
+        return _loaded(stored.label, left_out, effects)
+
+    async def _reopen(self, session_id: str, label: str, said: Any) -> None:
+        alone, place = wants_folder_only(said), place_of(said)
+        await self._host.reopen(session_id, label, alone=alone, place=place)
+
+    async def _turn_here(
+        self, session_id: str, place: str, *, take: bool
+    ) -> CarriedTurn | None:
+        """The turn that works on for this place, once no connection carries it."""
+        turn = self._sessions.turn(session_id) if place else None
+        if turn is None or turn.place != place or turn.over:
+            return None
+        if turn.attached and take:
+            turn.agent.leave(session_id)
+        return None if turn.attached else turn
+
+    async def _carry_on(
+        self, turn: CarriedTurn, cwd: str, said: Any
+    ) -> schema.LoadSessionResponse:
+        """Show the session with the turn that works in it, which then goes on here."""
+        session_id = turn.session_id
+        if not await turn.is_admitted():
+            raise _refusal(SessionStopping.reason)
+        stored = await _found(self._sessions.stored(session_id))
+        if cwd != stored.label:
+            raise acp.RequestError.invalid_params({"reason": "another_folder"})
+        await self._reopen(session_id, stored.label, said)
+        try:
+            async with turn.moving:
+                if turn.attached or turn.over:  # Somebody was faster.
+                    raise _refusal(SessionStopping.reason)
+                left_out = await self._replay(session_id, stored.before(turn.item_id))
+                effects = await self._effects(session_id, stored)
+                await turn.attach(cast(Any, self._host))
+                self._sessions.sessions.hand_over(session_id, turn, self._host)
+        except BaseException:
+            await self._host.let_go(session_id)
+            raise
+        return _loaded(stored.label, left_out, effects, running=True)
+
+    def leave(self, turn: CarriedTurn) -> None:
+        """The turn holds the session itself until its end or the next connection."""
+        sessions, session_id = self._sessions.sessions, turn.session_id
+        sessions.hand_over(session_id, self._host, turn)
+        turn.leave(lambda: sessions.let_go(session_id, turn))
 
     def _stop_when(self, take: bool) -> Stop | None:
         """A run of the session is stopped only for a person who takes it over."""
@@ -115,13 +191,9 @@ class StoredSessions:
 
     async def _replay(self, session_id: str, stored: Stored) -> int:
         turns, left_out = await self._sessions.turns(stored, self._most)
-        for asked, answer in turns:
-            for text, update in (
-                (asked, acp.update_user_message_text),
-                (answer, acp.update_agent_message_text),
-            ):
-                if text:
-                    await self._host._send_update(session_id, update(text))
+        for number, turn in enumerate(turns):
+            for update in _shown_again(turn, number):
+                await self._host._send_update(session_id, update)
         return left_out
 
     async def hold(self, session_id: str, *, take: bool = False) -> None:

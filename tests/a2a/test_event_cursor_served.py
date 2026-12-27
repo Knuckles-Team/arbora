@@ -207,6 +207,13 @@ def test_stream_disconnect_and_resubscribe_from_a_mid_cursor_get_exactly_the_res
     assert out["absent"].json()["error"]["code"] == -32001
 
 
+def _stored(frames: list[Any]) -> list[str]:
+    """The numbers of the stored events; every frame without one is live text."""
+    live = [body["result"] for frame_id, body in frames if frame_id is None]
+    assert all(frame["metadata"]["arbora"]["live"]["text"] for frame in live)
+    return [frame_id for frame_id, _ in frames if frame_id is not None]
+
+
 @pytest.mark.spec("ARBORA-A2A-R001.4.1")
 def test_message_stream_sends_then_streams_the_events_in_order(
     engine: FakeEngine,  # noqa: F811
@@ -237,7 +244,7 @@ def test_message_stream_sends_then_streams_the_events_in_order(
     frames = _frames(response.text)
     # The admitted task first, then each durable event under its event_seq.
     assert frames[0][0] is None and frames[0][1]["result"]["kind"] == "task"
-    assert [frame_id for frame_id, _ in frames[1:]] == ["1", "2", "3", "4"]
+    assert _stored(frames[1:]) == ["1", "2", "3", "4"]
     assert frames[-1][1]["result"]["final"] is True
 
 

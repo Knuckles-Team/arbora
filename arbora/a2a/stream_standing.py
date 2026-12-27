@@ -7,11 +7,21 @@ from __future__ import annotations
 
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Protocol
 
-from arbora.security.people import PeopleSlot, PersonRefused
+from arbora.security.people import PersonRefused
 
-__all__ = ["Admitted", "stream_standing"]
+__all__ = ["Admitted", "People", "stream_standing"]
+
+
+class People(Protocol):
+    """The directory of people, or one that remembers its answers for a moment."""
+
+    @property
+    def bound(self) -> bool: ...
+
+    async def standing_since(self, principal: str, started: int) -> Any: ...
+
 
 #: Raises :class:`~arbora.security.people.PersonRefused` once the stream has to end.
 Admitted = Callable[[], Awaitable[None]]
@@ -22,7 +32,7 @@ async def _always() -> None:
 
 
 def stream_standing(
-    people: PeopleSlot, caller: Any, *, clock: Callable[[], float] = time.time
+    people: People, caller: Any, *, clock: Callable[[], float] = time.time
 ) -> Admitted:
     """Ask the directory now: the account, its sessions, and the rights it had at first."""
     person = "" if caller is None else str(caller.session.actor.person_id)

@@ -39,6 +39,18 @@ class FolderNeeded(RuntimeError):
         )
 
 
+class FolderStepsKept(Protocol):
+    """Says what the history keeps of the steps in the folder."""
+
+    def begun(
+        self, call_id: str, tool: str, args: Mapping[str, Any]
+    ) -> dict[str, Any] | None:
+        """What is kept of a step; nothing when the call is no step in the folder."""
+
+    def ended(self, call_id: str, text: str) -> tuple[str, str] | None:
+        """What is kept of its answer, and how it ended."""
+
+
 class ClientSide(Protocol):
     """What the host of a folder run binds to it."""
 
@@ -51,6 +63,9 @@ class ClientSide(Protocol):
 
     @property
     def after_secrets(self) -> bool: ...
+
+    @property
+    def steps(self) -> FolderStepsKept: ...
 
     async def show_question(self, approval_id: str, call: Mapping[str, Any]) -> None:
         """Show the person a call of the run that arbora holds for their decision."""

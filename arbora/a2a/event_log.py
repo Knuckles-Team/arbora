@@ -28,6 +28,8 @@ from arbora.core.call_secrets import hidden
 from arbora.core.process_kv import ProcessKv
 from arbora.core.settings import RuntimeConfig
 
+from .live_text import Waiter
+
 __all__ = [
     "EVENTS_LOST_KEY",
     "FAILURE_KEY",
@@ -298,7 +300,7 @@ class A2AEventLog:
         self.store: A2AEventStore = store or EngineKvEventStore(engine_provider)
         self.clock: StreamClock = clock or SystemStreamClock()
         # Wake-up signals of waiting streams. Never read for correctness.
-        self._waiters: dict[str, set[asyncio.Event]] = {}
+        self._waiters: dict[str, set[Waiter]] = {}
         self._turns = _Turns()
 
     def _work_engine(self) -> Any:
@@ -476,7 +478,12 @@ class A2AEventLog:
     def notify(self, item_id: str) -> None:
         """Wake every waiting stream of the task. Waking is never correctness."""
         for waiter in tuple(self._waiters.get(item_id, ())):
-            waiter.set()
+            waiter.note_stored()
+
+    def show(self, item_id: str, frame: Mapping[str, Any]) -> None:
+        """Show a live frame to the streams of this process; it is stored nowhere."""
+        for waiter in tuple(self._waiters.get(item_id, ())):
+            waiter.show(frame)
 
     async def _write(
         self, item_id: str, sequence: int, record: dict[str, Any], *, held: bool
@@ -539,12 +546,12 @@ class A2AEventLog:
                     return " "
             after = int(records[-1]["event_seq"])
 
-    def subscribe(self, item_id: str) -> asyncio.Event:
-        signal = asyncio.Event()
+    def subscribe(self, item_id: str) -> Waiter:
+        signal = Waiter()
         self._waiters.setdefault(item_id, set()).add(signal)
         return signal
 
-    def unsubscribe(self, item_id: str, signal: asyncio.Event) -> None:
+    def unsubscribe(self, item_id: str, signal: Waiter) -> None:
         waiters = self._waiters.get(item_id)
         if waiters is not None:
             waiters.discard(signal)
@@ -590,7 +597,7 @@ class A2AEventStream:
         self.finished = False
 
     async def batch(self) -> list[dict[str, Any]]:
-        self._signal.clear()
+        self._signal.reading()
         while True:
             item = await self._lookup()
             if item is None:
@@ -653,6 +660,11 @@ class A2AEventStream:
 
     async def wait(self) -> None:
         await self._log.clock.wait(self._signal, _POLL_SECONDS)
+
+    async def live(self) -> Mapping[str, Any] | None:
+        """The next live frame; ``None`` when the log has to be read again."""
+        await self.wait()
+        return self._signal.take_live()
 
     def close(self) -> None:
         self._log.unsubscribe(self._item_id, self._signal)

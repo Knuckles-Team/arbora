@@ -166,6 +166,26 @@ class _NativeStreamScope:
     active: bool = True
     #: The client of a folder run; only the host sets it (ARBORA-ACP-R001.11.3).
     client: ClientSide | None = field(default=None, repr=False)
+    #: Keeps the events of a folder run beside the host that shows them.
+    kept_by: Callable[[Any], Awaitable[None]] | None = None
+
+    def watcher(self) -> Callable[[Any], Awaitable[None]] | None:
+        """Who gets each event: the host, and whoever keeps it beside the host."""
+        if self.observer is None or self.kept_by is None:
+            return self.observer
+        return partial(_shown_and_kept, self.observer, self.kept_by)
+
+
+async def _shown_and_kept(
+    show: Callable[[Any], Awaitable[None]],
+    keep: Callable[[Any], Awaitable[None]],
+    event: Any,
+) -> None:
+    """Show an event at once, and keep it also when nobody can be shown it any more."""
+    try:
+        await show(event)
+    finally:
+        await keep(event)
 
 
 _NATIVE_STREAM: ContextVar[_NativeStreamScope | None] = ContextVar(
@@ -205,6 +225,38 @@ def native_stream_scope(
     finally:
         scope.active = False
         _NATIVE_STREAM.reset(token)
+
+
+def folder_steps(work_item_id: str) -> Any:
+    """What the history keeps of the folder steps of exactly the watched run, or nothing."""
+    scope = _NATIVE_STREAM.get()
+    if scope is None or not scope.active or scope.client is None:
+        return None
+    receipt = scope.admission
+    is_it = receipt is not None and receipt.work_item_id == work_item_id
+    return scope.client.steps if is_it else None
+
+
+def shown_elsewhere(work_item_id: str) -> bool:
+    """Whether a host shows this run already, and nothing of it has to be kept."""
+    return native_stream_open() and folder_steps(work_item_id) is None
+
+
+@contextmanager
+def kept_stream_scope(
+    session: GraphSession, observer: Callable[[Any], Awaitable[None]]
+) -> Iterator[None]:
+    """Let ``observer`` see the run, beside a host that shows it already."""
+    scope = _NATIVE_STREAM.get()
+    if scope is None or not scope.active:
+        with native_stream_scope(session, observer):
+            yield
+        return
+    scope.kept_by = observer
+    try:
+        yield
+    finally:
+        scope.kept_by = None
 
 
 def unwatched() -> None:
@@ -290,7 +342,7 @@ def _observer_of(scope: Any, owner: NativeRunContext) -> Any:
     The harness executes such a plan and streams only a run without one, so the answer
     comes whole when the run ends.
     """
-    return scope.observer if _works_alone(scope, owner) else None
+    return scope.watcher() if _works_alone(scope, owner) else None
 
 
 def _works_alone(scope: Any, owner: NativeRunContext) -> bool:

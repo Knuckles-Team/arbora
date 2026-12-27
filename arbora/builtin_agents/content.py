@@ -18,7 +18,11 @@ from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
 
-from arbora.builtin_agents.catalog import BUILTIN_AGENTS, CatalogError, prompt_directive
+from arbora.builtin_agents.catalog import (
+    BUILTIN_AGENTS,
+    CatalogError,
+    prompt_directive,
+)
 
 #: The default agent, and the name the web chat asks for; both run the same content.
 DEFAULT_AGENT_IDS = ("arbora", "webui-assistant")

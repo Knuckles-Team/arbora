@@ -1,7 +1,8 @@
 """Explicit shared invocation dependencies for the native serving lifecycle."""
 
 import logging
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +25,21 @@ def _provider_return(page: Any) -> Any:
     from arbora.identity.ports import FRESH_CALLBACK
 
     return Route(FRESH_CALLBACK, callback_route(page), methods=["GET"])
+
+
+def _live_and_end_together(mcp: Any, app: Any) -> None:
+    """Run the lifespan of a mounted application; its server does not do that itself.
+
+    The application ends first, while the services that its last work needs are there.
+    """
+    of_the_server = mcp._lifespan
+
+    @asynccontextmanager
+    async def lifespan(server: Any) -> AsyncIterator[Any]:
+        async with of_the_server(server) as state, app.router.lifespan_context(app):
+            yield state
+
+    mcp._lifespan = lifespan
 
 
 @dataclass(frozen=True)
@@ -153,6 +169,7 @@ class HostedInvocation:
         self.serve_acp(app)
         path = (prefix.rstrip("/") or "/api") + "/acp"
         mcp._additional_http_routes.append(Mount(path, app=app))
+        _live_and_end_together(mcp, app)
 
     def http_application(self) -> Any:
         """The operation-invoke API application over these shared services."""

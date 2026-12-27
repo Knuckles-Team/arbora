@@ -427,7 +427,7 @@ class RunLifecycle:
     ) -> None:
         """Enter the owner, claim and stream scopes one run executes inside."""
         from arbora import work_items
-        from arbora.agent_runs import native_run_scope, native_stream_scope
+        from arbora.agent_runs import kept_stream_scope, native_run_scope
         from arbora.current_plan_publication import bind_admitted_claim
 
         native = self._get_task_plan_config() is not None
@@ -464,7 +464,7 @@ class RunLifecycle:
                 )
             )
         if observer is not None:
-            scopes.enter_context(native_stream_scope(run_session, observer))
+            scopes.enter_context(kept_stream_scope(run_session, observer))
 
     async def _claim_or_end(
         self,
@@ -1449,11 +1449,11 @@ class RunLifecycle:
         """The run's stream observer, publishing through the one event log.
 
         ``None`` when no event log is wired or an enclosing host already
-        observes the run.
+        observes the run. A run in the folder of a person is kept beside its host.
         """
-        from arbora.agent_runs import native_stream_open
+        from arbora.agent_runs import folder_steps, shown_elsewhere
 
-        if self._get_events() is None or native_stream_open():
+        if self._get_events() is None or shown_elsewhere(item_id):
             return None
         from arbora.api.invoke.screening import screen_settings
 
@@ -1468,4 +1468,6 @@ class RunLifecycle:
             context_id=context_id,
             screen=screen_settings(self._get_events().config),
             declared=self.declared,
+            steps=folder_steps(item_id),
+            show=partial(self._get_events().show, item_id),
         )

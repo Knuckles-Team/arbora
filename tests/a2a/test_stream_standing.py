@@ -48,7 +48,7 @@ class Stream:
         self.read += 1
         return []
 
-    async def wait(self) -> None:
+    async def live(self) -> None:
         await asyncio.sleep(0)
 
     def close(self) -> None:
