@@ -6,6 +6,10 @@ for. So its person reads every call that writes or names an address before it le
 every read at a system that is not an own one. A tool that runs commands asks each time. A read there can get a yes for the session,
 which counts for this one connector. A call that arbora holds anyway has its own question;
 it gets no second one.
+
+After a file with secrets every call of ``act`` counts as one that leaves, because a search, a
+program and another agent send its text on without naming a connector. Only an operation that
+declares ``stays_inside`` and a call at an own connector do not.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from typing import Any, NamedTuple
 
 from arbora.agent_runs import client_of_run
 from arbora.api.invoke.personal_acts import is_own_act
+from arbora.api.ops.registry_factory import served_registry
 from arbora.core.addresses import names_address
 from arbora.core.call_ending import CallEnding, ending_of
 from arbora.core.rights_words import names_rights
@@ -33,6 +38,7 @@ ADDRESS = "opens an address"
 WRITES = "changes something outside the folder"
 RUNS = "runs a command or a program"
 CONNECTOR = "sends words to an outside system"
+AFTER_SECRETS = "can send on what a file with secrets said"
 
 #: The operations that pass their arguments on to a connector.
 _TO_A_CONNECTOR = frozenset({"fleet.call", "fleet.prompts.get", "fleet.resources.read"})
@@ -102,16 +108,24 @@ def _why_at(server: str, params: Mapping[str, Any]) -> Reason:
 
 def _with_facts(asked: Mapping[str, Any], reason: Reason) -> Reason:
     """The reason with what the bypass has to know about the call (ARBORA-OPS-R918.29.5)."""
-    server, params = _connector_of(asked), asked.get("params") or {}
-    outside = bool(server) and not whose_system(server).own
-    leaves = outside or names_address(asked, own_hosts())
-    if not server:
+    op_id, params = str(asked.get("op") or ""), asked.get("params") or {}
+    leaves = _leaves(asked) or names_address(asked, own_hosts())
+    if op_id not in _TO_A_CONNECTOR:
         # Without the id of an operation arbora picks it later, so nobody knows it here.
-        op_id = str(asked.get("op") or "")
         stays = not op_id or is_own_act(op_id)
         return reason._replace(stays=stays, leaves=leaves)
     tool, arguments = str(params.get("tool") or ""), params.get("arguments")
     return reason._replace(stays=_is_a_persons(tool, arguments), leaves=leaves)
+
+
+def _leaves(asked: Mapping[str, Any]) -> bool:
+    """Whether the text of the call can reach something that is not an own system."""
+    op_id = str(asked.get("op") or "")
+    if op_id in _TO_A_CONNECTOR:
+        server = _connector_of(asked)
+        return not (server and whose_system(server).own)
+    known = served_registry().get(op_id) if op_id else None
+    return known is None or not known.stays_inside
 
 
 def _is_a_persons(tool: str, arguments: Any) -> bool:
@@ -127,8 +141,16 @@ def _is_a_persons(tool: str, arguments: Any) -> bool:
     )
 
 
+def _why_an_act_that_reads(asked: Mapping[str, Any], after_secrets: bool) -> Reason:
+    """The same for a call of ``act`` that turned out to change nothing."""
+    reason = _why_a_read_is_shown(asked)
+    if reason.why or not (after_secrets and _leaves(asked)):
+        return reason
+    return Reason(AFTER_SECRETS)
+
+
 async def _judged(
-    name: str, send: Send, asked: Mapping[str, Any]
+    name: str, send: Send, asked: Mapping[str, Any], after_secrets: bool
 ) -> tuple[Answered | None, Reason]:
     """The answer that already ends the call, or why its person has to read it first."""
     if name != "act":
@@ -136,7 +158,7 @@ async def _judged(
     probe = {**asked, "require_plan": True}
     planned = await send(probe)
     if _only_reads(planned):
-        return None, _why_a_read_is_shown(asked)
+        return None, _why_an_act_that_reads(asked, after_secrets)
     ends = ending_of(planned)[0] is not CallEnding.PLANNED
     return ((planned, probe), NOTHING) if ends else (None, Reason(WRITES))
 
@@ -151,7 +173,7 @@ async def shown_first(name: str, send: Send, asked: Mapping[str, Any]) -> Answer
         return await send(asked), asked
     if asked.get("plan_ref"):
         return _refusal("PLAN_MISMATCH", _OWN_PLAN), asked
-    answered, reason = await _judged(name, send, asked)
+    answered, reason = await _judged(name, send, asked, client.after_secrets)
     if answered is not None:
         return answered
     if not reason.why:

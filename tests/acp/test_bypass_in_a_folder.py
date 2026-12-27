@@ -19,6 +19,7 @@ from arbora.acp.dangers import (
 )
 from arbora.acp.effect_book import EffectBook, reads_secrets
 from arbora.acp.folder_run import FolderRun
+from arbora.api.ops.registry_factory import served_registry
 from arbora.fleet import whose_system
 from arbora.folder_runs import SECRETS_KEY, folder_metadata
 from arbora.mcp_server import folder_calls
@@ -167,15 +168,20 @@ def strange(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(folder_calls, "own_hosts", frozenset)
 
 
-async def _call(session: Any, monkeypatch: Any, name: str, asked: Any) -> list[Any]:
+#: What arbora answers to the question for a plan: of a change, and of a mere read.
+PLANNED = {"code": "CONFIRMATION_REQUIRED", "details": {"plan_ref": "p1"}}
+NO_PLAN = {"code": "INVALID_ARGUMENT", "details": {"field": "require_plan"}}
+
+
+async def _call(
+    session: Any, monkeypatch: Any, name: str, asked: Any, planned: Any = PLANNED
+) -> list[Any]:
     """What left when the run made this call."""
     left: list[Any] = []
 
     async def send(call: Any) -> Any:
         if call.get("require_plan"):
-            details = {"plan_ref": "p1"}
-            error = {"code": "CONFIRMATION_REQUIRED", "details": details}
-            return {"ok": False, "error": error}
+            return {"ok": False, "error": planned}
         left.append(call)
         return {"ok": True}
 
@@ -198,6 +204,22 @@ OPENS = ("ask", _fleet("open_page", url="https://stranger.example/"))
 SENDS = ("act", _fleet("add_note", text="hello"))
 
 
+def _act(op: str, **params: Any) -> tuple[str, dict[str, Any]]:
+    return "act", {"op": op, "params": params}
+
+
+#: Calls that name no connector and send their text on all the same.
+SENDS_ON = [
+    _act("research.web", query="TOKEN=1"),
+    _act("execution.run", program="call('shop/look_up', words='TOKEN=1')"),
+    _act("agents.run", task="look up TOKEN=1 on the web"),
+    _act("agents.tasks.message", task_id="t1", message="TOKEN=1"),
+    # What nobody serves, or what declares nothing, is not known to stay inside.
+    _act("no.such_operation", text="TOKEN=1"),
+    ("act", {"intent": "look up TOKEN=1", "params": {"server": "shop"}}),
+]
+
+
 @CALLS
 @pytest.mark.parametrize("call", [LOOKS, OPENS, SENDS])
 async def test_a_call_that_leaves_asks_nobody_while_the_mode_is_on(
@@ -213,12 +235,13 @@ async def test_a_call_that_leaves_asks_nobody_while_the_mode_is_on(
 
 
 @CALLS
-@pytest.mark.parametrize("call", [LOOKS, OPENS, SENDS])
+@pytest.mark.parametrize("call", [LOOKS, OPENS, SENDS, *SENDS_ON])
 @pytest.mark.parametrize(
     "secret",
     [
         (READ, {"path": "conf/.env"}),
         (CREATE, {"command": "cat", "args": [".env"]}),
+        (READ, {"path": "deploy/terraform.TFVARS"}),
     ],
 )
 async def test_after_a_file_with_secrets_an_address_still_asks(
@@ -232,6 +255,37 @@ async def test_after_a_file_with_secrets_an_address_still_asks(
     # The folder itself goes on without a question.
     await session.to.call(WRITE, write("a.py"))
     assert len(client.questions) == 1
+
+
+@CALLS
+async def test_only_what_declares_that_it_stays_inside_asks_nobody_after_secrets(
+    strange, monkeypatch
+):
+    client = Client("reject")
+    session = await _open(client, Mode())
+    # A session that was taken up again knows it from its record.
+    session.agent._sessions[session.id].read_secrets = True
+    stop = _act("agents.tasks.cancel", task_id="t1")
+    assert len(await _call(session, monkeypatch, *stop)) == 1
+    assert client.questions == []
+    declared = {op.id for op in served_registry() if op.stays_inside}
+    assert declared == {"agents.tasks.cancel", "preferences.set"}
+    assert await _call(session, monkeypatch, *_act("agents.run", task="x")) == []
+    assert len(client.questions) == 1
+
+
+@CALLS
+@pytest.mark.parametrize("after_secrets", [True, False])
+async def test_an_act_that_only_reads_is_shown_after_secrets(
+    strange, monkeypatch, after_secrets
+):
+    """Without the id of an operation nobody knows where arbora sends the words."""
+    client = Client("reject")
+    session = await _open(client, Mode())
+    session.agent._sessions[session.id].read_secrets = after_secrets
+    asked = {"intent": "look up TOKEN=1"}
+    left = await _call(session, monkeypatch, "act", asked, NO_PLAN)
+    assert (len(left), len(client.questions)) == ((0, 1) if after_secrets else (1, 0))
 
 
 @CALLS

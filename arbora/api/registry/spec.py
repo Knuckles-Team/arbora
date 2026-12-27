@@ -293,6 +293,9 @@ class OpSpec(BaseModel):
     free_in_run: FreeInRun | None = None
     #: The thing that goes away is the caller's own, and nobody else's.
     own_thing: OwnThing | None = None
+    #: Nothing of its arguments reaches another system, an agent or a program. Without this
+    #: word a call counts as one that sends its text away (ARBORA-OPS-R918.29.5).
+    stays_inside: bool = False
     #: A named read-only function a caller may invoke by name through
     #: ``ontology.functions.invoke`` (ARBORA-OPS-R908); the call runs the
     #: operation itself, under its own scope.

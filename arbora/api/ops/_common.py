@@ -106,6 +106,7 @@ def _build_op(
     free_in_run: FreeInRun | None = None,
     only_a_person: bool = False,
     own_thing: OwnThing | None = None,
+    stays_inside: bool = False,
 ) -> OpSpec:
     """The one OpSpec constructor every builder below specializes.
 
@@ -133,6 +134,7 @@ def _build_op(
         free_in_run=free_in_run,
         only_a_person=only_a_person,
         own_thing=own_thing,
+        stays_inside=stays_inside,
     )
 
 

@@ -107,6 +107,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=PreferencesResult,
             handler="arbora.api.ops.preferences.handle_preferences_set",
             scope="kv:write",
+            stays_inside=True,
         ),
     )
 

@@ -1250,6 +1250,7 @@ def operations() -> tuple[OpSpec, ...]:
             binding=handler,
             scopes=frozenset({OWN_WORK_SCOPE}),
             effect=Effect.WRITE,
+            stays_inside=True,
             audit=AuditClass.EVENT,
         ),
         OpSpec(
