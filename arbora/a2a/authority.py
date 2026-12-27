@@ -5,9 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-import threading
 import time
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
 from types import MappingProxyType
@@ -15,13 +13,12 @@ from typing import Any, Protocol, runtime_checkable
 
 from scion_sdk.privacy import persistence_reference
 
+from arbora.a2a.task_outputs import TaskOutputs
 from arbora.api.domain.a2a.models import (
-    A2AArtifact,
     A2AMessage,
     A2ARouteDecision,
     A2ATask,
     A2ATaskState,
-    A2ATextPart,
 )
 from arbora.core.a2a_errors import (
     A2ADelegationUnavailable,
@@ -33,7 +30,6 @@ from arbora.core.a2a_errors import (
     A2ATaskNotCancelable,
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
-from arbora.core.answer_json import written
 from arbora.core.caller_line import line_seconds_left
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import tool_scope
@@ -68,7 +64,6 @@ from .run_control import cancel_run
 from .run_history import RunHistory
 from .run_items import item_of_run
 from .run_lifecycle import (
-    _MAX_OUTPUT_CHARS,
     _TERMINAL,
     _WORK_ITEM_PREFIX,
     RunLifecycle,
@@ -103,53 +98,6 @@ __all__ = [
 _A2A_METADATA_SCHEMA = "arbora-a2a-unary-v1"
 #: The most content one child message carries (ARBORA-RELEASE-R003.4.12).
 CHILD_INPUT_MAX_BYTES = 16_384
-_MAX_OUTPUTS = 1024
-
-
-class TaskOutputs:
-    """Agent reply text of recent runs, by task id (owned by one authority).
-
-    A WorkItem holds only the result reference; the durable record is the run's
-    RunEvents in EG. This bounded view serves immediate dispatch/list projections;
-    tasks/get reads the durable record rather than trusting it.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._texts: OrderedDict[str, str] = OrderedDict()
-
-    def remember(self, task_id: str, output: Any) -> None:
-        """Keep the reply text of one finished run for its task reads."""
-        if not task_id or output in (None, ""):
-            return
-        text = output if isinstance(output, str) else written(output)
-        with self._lock:
-            if len(text) > _MAX_OUTPUT_CHARS:
-                self._texts.pop(task_id, None)
-                return
-            self._texts[task_id] = text
-            self._texts.move_to_end(task_id)
-            while len(self._texts) > _MAX_OUTPUTS:
-                self._texts.popitem(last=False)
-
-    def forget(self, task_id: str) -> None:
-        """Drop the reply text of ``task_id``."""
-        with self._lock:
-            self._texts.pop(task_id, None)
-
-    def artifacts(self, task_id: str) -> list[A2AArtifact] | None:
-        """The agent's reply to ``task_id`` as the task's one artifact, when known."""
-        with self._lock:
-            text = self._texts.get(task_id)
-        if not text:
-            return None
-        return [
-            A2AArtifact(
-                artifact_id=f"{task_id}:reply",
-                name="reply",
-                parts=[A2ATextPart(text=text)],
-            )
-        ]
 
 
 #: Stands in the answer to a start whose run still works.

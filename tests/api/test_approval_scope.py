@@ -16,7 +16,7 @@ from arbora.api.domain.fleet.approval_scope import (
 )
 from arbora.api.invoke.action_class import action_class, joint_of
 from arbora.api.invoke.inner_calls import gate_key
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import fleet
 from arbora.api.registry import Effect
 from tests.api.test_invoke_contract import operation, run, setup_services

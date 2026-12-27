@@ -13,7 +13,8 @@ from arbora.api.invoke.asked_questions import AskedQuestions, QuestionState
 from arbora.api.invoke.autonomy import Verdict
 from arbora.api.invoke.eg_audit import EgAuditAdapter
 from arbora.api.invoke.gate_class import no_engine_answer
-from arbora.api.invoke.plan import approval_id_for, is_run_question
+from arbora.api.invoke.plan import is_run_question
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.invoke.run_questions import MAX_QUESTIONS
 from arbora.api.invoke.run_requests import RUN_WAITS
 from arbora.api.mcp.discovery import describe_op

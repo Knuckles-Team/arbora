@@ -17,10 +17,11 @@ from arbora.api.ops.ecosystem_guide import BRIEF_OP, LOOKUP_OP
 from arbora.core.capability_binding import CAPABILITIES_KEY
 from arbora.core.capability_definitions import Sensitivity, sensitivity_of
 from arbora.ecosystem.brief import BriefFacts
+from arbora.ecosystem.late_use_cases import LateUseCases
 from arbora.ecosystem.look import Look, within
 from arbora.security.session import use_session
 
-__all__ = ["EcosystemGuide", "LateUseCases"]
+__all__ = ["EcosystemGuide"]
 
 logger = logging.getLogger(__name__)
 
@@ -28,19 +29,6 @@ logger = logging.getLogger(__name__)
 _OPERATIONS = 5
 #: How many connectors that are not ready are named.
 _NAMED_WAITING = 10
-
-
-class LateUseCases:
-    """The served use cases; bound once the catalogue is loaded and the fleet is there."""
-
-    def __init__(self) -> None:
-        self._served: Callable[[], Iterable[Any]] | None = None
-
-    def bind(self, served: Callable[[], Iterable[Any]]) -> None:
-        self._served = served
-
-    def cases(self) -> tuple[Any, ...]:
-        return () if self._served is None else tuple(self._served())
 
 
 def _capabilities(declarations: Any, server: str) -> list[str]:

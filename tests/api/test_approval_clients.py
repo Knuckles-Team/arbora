@@ -32,7 +32,8 @@ from arbora.api.invoke.personal_acts import (
     inner_action,
     is_personal,
 )
-from arbora.api.invoke.plan import _only_a_person, approval_id_for
+from arbora.api.invoke.plan import _only_a_person
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.invoke.rule_kinds import RULE_OPERATIONS
 from arbora.api.invoke.steps import AnonymousCaller
 from arbora.api.ops.registry_factory import get_registry

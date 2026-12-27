@@ -11,7 +11,7 @@ import pytest
 from arbora.a2a.run_waits import RunWaits, WaitingPlaces
 from arbora.agent_runs import RUN_STOP, native_run_scope
 from arbora.api.invoke.asked_questions import QuestionState
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.core.run_bounds import ProgramLimits
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.mcp_server import cut_off_calls, runtime, step_approval

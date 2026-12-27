@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import write_back as wb
 from tests.fleet._repository_effect_support import (
     FakeGateway,

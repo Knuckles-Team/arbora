@@ -260,7 +260,8 @@ def test_expired_item_refuses_decision_and_denial_revokes() -> None:
 
 # spec: ARBORA-OPS-R918.4
 def test_expired_item_refuses_consume_and_lists_expired() -> None:
-    from arbora.api.invoke.plan import EgPlanStore, PlanBinding, approval_id_for
+    from arbora.api.invoke.plan import EgPlanStore, PlanBinding
+    from arbora.api.invoke.plan_refusals import approval_id_for
 
     class Clock:
         now = NOW

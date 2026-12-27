@@ -24,8 +24,9 @@ from arbora.a2a.event_log import (
     A2AEventFenceLost,
     A2AEventStreams,
 )
+from arbora.a2a.run_attempt import _ended_attempt
 from arbora.a2a.run_events import RunEventObserver
-from arbora.a2a.run_lifecycle import RunLifecycle, _ended_attempt
+from arbora.a2a.run_lifecycle import RunLifecycle
 from arbora.access.call_words import Declared
 from arbora.api.invoke.screening import screen_settings
 from arbora.core.call_secrets import MASK, call_secrets

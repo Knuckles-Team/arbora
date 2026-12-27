@@ -1,9 +1,12 @@
+from arbora.a2a.run_delegation import run_delegation_id
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from tests.a2a._admitted import admitted_in
 
 """Native A2A lease authority stays inside the host during AU execution."""
 
 from contextvars import copy_context
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -75,7 +78,9 @@ async def test_real_a2a_run_exposes_claim_only_to_host_planning(
             "context",
             "work",
         )
-        assert request.metadata == {"session": SESSION}
+        (held,) = request.metadata.values()
+        assert held.run_delegation == run_delegation_id("run")
+        assert SESSION == replace(held, run_delegation="", run_operations=frozenset())
         assert request.task == "hello"
         seen.append(owner)
         return agent_runs.decide_run(request, config=RuntimeConfig())
@@ -91,6 +96,7 @@ async def test_real_a2a_run_exposes_claim_only_to_host_planning(
             origins=origins, ports=slot, config=RuntimeConfig()
         ),
         config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant"),
     ).runs._run(
         object(),
         item_id="work",
@@ -221,6 +227,7 @@ async def test_a2a_binds_actual_engine_graph_not_caller_default(
         hosted_invocation=object(),
         origins=RunOriginRegistry(),
         config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant"),
     )
     monkeypatch.setattr(
         authority.runs,

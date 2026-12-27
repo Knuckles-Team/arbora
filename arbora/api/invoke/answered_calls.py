@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.api.errors import to_envelope
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.invoke.run_requests import grant_of
 from arbora.core.call_ending import CallEnding, ending_of
 from arbora.security.operation_result import OpError

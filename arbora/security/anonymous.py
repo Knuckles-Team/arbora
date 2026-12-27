@@ -246,7 +246,7 @@ def validate_configuration(runtime: RuntimeConfig) -> None:
 
 def _require_local_profile(runtime: RuntimeConfig) -> None:
     """A wide bind without sign-in is for the tiny, non-production shape only."""
-    from arbora.core.settings import is_production_profile
+    from arbora.core.production_profile import is_production_profile
 
     if not _WIDE_HOSTS:
         return

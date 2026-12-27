@@ -20,7 +20,8 @@ from arbora.api.http.routes import make_endpoint
 from arbora.api.invoke import OpResult, invoke
 from arbora.api.invoke.autonomy import Verdict, require_autonomy_clearance
 from arbora.api.invoke.pipeline_authority import _plan_gated
-from arbora.api.invoke.plan import PLAN_TTL_MS, approval_id_for
+from arbora.api.invoke.plan import PLAN_TTL_MS
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Effect
 from arbora.core.settings import RuntimeConfig

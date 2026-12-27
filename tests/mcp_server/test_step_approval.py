@@ -12,7 +12,7 @@ import pytest
 from arbora.a2a.run_worker import RunWorkerRefused
 from arbora.agent_runs import RUN_STOP
 from arbora.api.invoke.asked_questions import QuestionState, plan_ref_of
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.mcp_server import runtime, step_approval
 from tests._checked_agent import checked_agent
 from tests.test_native_run_scope import scope

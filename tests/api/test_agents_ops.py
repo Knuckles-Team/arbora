@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from arbora.a2a.authority import TaskOutputs, WorkItemA2AAuthority
+from arbora.a2a.authority import WorkItemA2AAuthority
+from arbora.a2a.task_outputs import TaskOutputs
 from arbora.a2a.task_projection import TaskProjection
 from arbora.api.domain.a2a.models import (
     A2AListResult,

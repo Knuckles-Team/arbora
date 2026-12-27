@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from arbora.core.answer_json import answer_default
 from arbora.ecosystem.brief import tokens_of
 
 __all__ = ["Look", "rendered", "within"]
@@ -50,7 +51,7 @@ class Look:
 
 
 def _cost(entry: Mapping[str, Any]) -> int:
-    return tokens_of(json.dumps(entry, sort_keys=True, default=str))
+    return tokens_of(json.dumps(entry, sort_keys=True, default=answer_default))
 
 
 def within(
@@ -75,7 +76,9 @@ def within(
 
 
 def _line(entry: Mapping[str, Any]) -> str:
-    return json.dumps(entry, sort_keys=True, separators=(",", ":"), default=str)
+    return json.dumps(
+        entry, sort_keys=True, separators=(",", ":"), default=answer_default
+    )
 
 
 def rendered(look: Look, *, typed: bool) -> str:

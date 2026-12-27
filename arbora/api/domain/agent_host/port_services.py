@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
 from arbora.api.domain.agent_host.missing_part import kind_of_code, missing_part
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.core.stored_run_event import stored_event
 from arbora.observer.emit import emit
 

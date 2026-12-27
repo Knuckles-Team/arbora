@@ -307,3 +307,30 @@ tasks:
     op: workspace.files.read
     params_match: {}
   budget: 3
+- id: ecosystem-brief
+  area: platform
+  family: ecosystem.brief
+  prompt: 'Read what an agent of this installation knows before it starts. For example: how do I work with this installation as an agent.'
+  expect:
+    kind: op_call
+    op: ecosystem.brief
+    params_match: {}
+  budget: 3
+- id: ecosystem-lookup
+  area: platform
+  family: ecosystem.lookup
+  prompt: 'Look up which use cases, agents, tools and operations fit a request. For example: which use case and which tools fit my request.'
+  expect:
+    kind: op_call
+    op: ecosystem.lookup
+    params_match: {}
+  budget: 3
+- id: messaging-links
+  area: platform
+  family: messaging.links
+  prompt: 'List the chat accounts that are connected to you. For example: which chats are connected to my account.'
+  expect:
+    kind: op_call
+    op: messaging.links.list
+    params_match: {}
+  budget: 3

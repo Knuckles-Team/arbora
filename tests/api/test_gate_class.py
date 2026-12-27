@@ -21,7 +21,8 @@ from arbora.api.invoke.gate_class import (
     no_engine_answer,
     resolve_gate,
 )
-from arbora.api.invoke.plan import EgPlanStore, PlanBinding, approval_id_for
+from arbora.api.invoke.plan import EgPlanStore, PlanBinding
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.mcp_server.process_send import require_own
 
 

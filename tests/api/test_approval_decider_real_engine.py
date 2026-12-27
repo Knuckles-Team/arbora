@@ -26,9 +26,9 @@ from arbora.api.invoke.plan import (
     EgPlanStore,
     PlanBinding,
     approval_grant,
-    approval_id_for,
     deciding_gate,
 )
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops.approval_host import Approvals
 from arbora.api.ops.approval_ports import (
     ExpectedGrants,

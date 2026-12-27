@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 from test_invoke_contract import FixtureRuntime, run, setup_services
 
-from arbora.api.invoke.plan import EgPlanStore, approval_id_for
+from arbora.api.invoke.plan import EgPlanStore
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import approvals, promote
 from arbora.api.registry import Registry
 from tests.api._support import make_verified_caller, service_session

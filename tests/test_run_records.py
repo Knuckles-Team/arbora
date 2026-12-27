@@ -144,7 +144,7 @@ def test_every_event_of_a_run_of_the_harness_is_kept() -> None:
 @pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
 def test_what_a_run_went_without_is_kept_and_its_history_stays_readable() -> None:
     """A dropped event leaves a gap, and an unknown one ends the whole page."""
-    from meristem.core import alternatives
+    import meristem.core.alternatives as alternatives
 
     source = ast.parse(inspect.getsource(alternatives))
     kinds = {

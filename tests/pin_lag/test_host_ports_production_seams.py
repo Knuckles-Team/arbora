@@ -25,7 +25,7 @@ from arbora.agent_host.port_backends import (
     terminal_extension_supplier,
 )
 from arbora.agent_runs import NativeRunContext
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import approvals
 from arbora.core.settings import RuntimeConfig
 from arbora.security import request_identity

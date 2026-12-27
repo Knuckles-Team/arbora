@@ -21,7 +21,8 @@ from typing import Any, cast
 from arbora.api.invoke.action_class import joint_of
 from arbora.api.invoke.autonomy import is_uncalibrated
 from arbora.api.invoke.gate_class import ASKING_SOURCES
-from arbora.api.invoke.plan import approval_id_for, is_answered_by
+from arbora.api.invoke.plan import is_answered_by
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.registry import Effect, FreeInRun
 from arbora.api.registry.spec import BRAKES
 from arbora.run_origin import acts_in_run, in_agent_run

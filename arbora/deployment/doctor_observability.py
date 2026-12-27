@@ -152,8 +152,8 @@ def _otel_tls_verify_enabled(cfg: Any, langfuse_auth: bool) -> bool:
 
 
 def _check_observability() -> dict[str, Any]:
+    from arbora.core.production_profile import is_production_profile
     from arbora.core.settings import ArboraConfig as AgentConfig
-    from arbora.core.settings import is_production_profile
 
     try:
         _require_observability_imports()

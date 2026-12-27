@@ -25,7 +25,7 @@ BROWSER_GRAPH_MAP: dict[str, tuple[tuple[str, str], ...]] = {
     "GET /graph/stats": (
         ("eg.graph.NodeCount", "node:read"),
         ("eg.graph.EdgeCount", "edge:read"),
-        ("eg.graph.Metrics", "service:control"),
+        ("eg.graph.Metrics", "service:read"),
     ),
     "GET /graph/graph3d/clusters": (
         ("eg.compute.ClusterHierarchyClusters", "compute:graph-read"),

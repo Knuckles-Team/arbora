@@ -50,6 +50,7 @@ from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.key_cache import JwksCache
 from tests._model_door import bare_model
 from tests._support import run_events
+from tests.a2a._admitted import admitted_in
 from tests.schema_pins import SchemaPins
 from tests.test_agents_run_end_to_end import FakeEngine
 
@@ -299,6 +300,7 @@ def _served(
             ports=ports,
             executor=AgentRunPort(origins=origins, ports=ports, config=config),
             config=config,
+            standing_reader=admitted_in("tenant:one"),
         ),
         router=OrchestratorA2ARouter(lambda: client),
         config=config,

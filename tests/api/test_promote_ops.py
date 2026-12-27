@@ -14,7 +14,7 @@ from arbora.api.domain.deployment.assembly import (  # noqa: F401
     graph_digest,
 )
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import promote
 from arbora.security.operation_result import OpResult
 

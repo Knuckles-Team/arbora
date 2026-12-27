@@ -528,7 +528,7 @@ async def _intent_answer(name: str, verb: Any, kwargs: dict[str, Any]) -> Any:
 
 def _answered_question(kwargs: Mapping[str, Any]) -> str | None:
     """The approval item of the plan that a call sends back."""
-    from arbora.api.invoke.plan import approval_id_for
+    from arbora.api.invoke.plan_refusals import approval_id_for
 
     plan_ref = kwargs.get("plan_ref")
     return approval_id_for(plan_ref) if isinstance(plan_ref, str) and plan_ref else None

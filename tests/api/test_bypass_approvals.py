@@ -12,7 +12,7 @@ from test_inner_calls import CREATE, RULE, TOOL, _Host
 
 from arbora.access.approval_decision import AUTO_APPROVED
 from arbora.access.bypass_approvals import remind
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import approvals
 from arbora.api.registry import Effect
 from arbora.core.bypass_answers import call_answers

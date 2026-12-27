@@ -23,7 +23,8 @@ from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.gate_class import current_gate
 from arbora.api.invoke.inner_calls import InnerPlan, gate_key, nested_key
 from arbora.api.invoke.open_calls import OpenCalls
-from arbora.api.invoke.plan import EgPlanStore, approval_id_for
+from arbora.api.invoke.plan import EgPlanStore
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import agent_library, finance, fleet, operator_surface
 from arbora.api.ops.approval_rule_admin import RuleSetParams
 from arbora.api.ops.inner_calls import INNER_CALLS

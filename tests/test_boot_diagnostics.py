@@ -144,6 +144,8 @@ def test_socket_wait_keeps_deadline_and_samples_before_unwind(monkeypatch, tmp_p
     calls = []
     clock = iter((0, 0, 61, 61))
     monkeypatch.setattr(boot.time, "monotonic", lambda: next(clock))
+    # Only the wait reads this clock, not the limit of the test itself.
+    monkeypatch.setattr(boot, "within", float)
     monkeypatch.setattr(boot.time, "sleep", lambda _: pytest.fail("deadline elapsed"))
     monkeypatch.setattr(recorder, "snapshot", lambda: calls.append("snapshot") or {})
     with pytest.raises(AssertionError, match="timed out waiting") as caught:

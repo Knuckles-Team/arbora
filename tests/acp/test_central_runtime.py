@@ -5,6 +5,7 @@ from arbora.current_plan_publication import publication_scope
 from arbora.run_origin import RunOriginRegistry
 from tests import program_calls
 from tests._no_agent_stop import no_agent_stop
+from tests.a2a._admitted import admitted_in
 
 """Actual governed ACP path; model and EG/effect owners are controlled test ports."""
 
@@ -117,6 +118,7 @@ async def central(http_server, chain, monkeypatch):
             origins=origins, ports=slot, config=RuntimeConfig()
         ),
         config=RuntimeConfig(),
+        standing_reader=admitted_in("tenant"),
     )
     service = A2AService(
         authority, OrchestratorA2ARouter(lambda: engine), config=RuntimeConfig()

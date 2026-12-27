@@ -13,7 +13,8 @@ import pytest
 from arbora.access.approval_decision import ApprovalRefusal, principal_fingerprint
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.plan import EgPlanStore, PlanBinding, approval_id_for, bind_plan
+from arbora.api.invoke.plan import EgPlanStore, PlanBinding, bind_plan
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import approvals
 from arbora.api.registry import Effect, Registry
 from tests.api._support import make_verified_caller, service_session

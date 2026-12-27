@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 
 from arbora.a2a import run_take_up
-from arbora.a2a.authority import TaskOutputs
 from arbora.a2a.run_notes import RunNotes
 from arbora.a2a.run_waits import (
     RunWaits,
@@ -24,6 +23,7 @@ from arbora.a2a.run_waits import (
     waiting_message,
 )
 from arbora.a2a.run_worker import RunWorkerRefused
+from arbora.a2a.task_outputs import TaskOutputs
 from arbora.a2a.task_projection import TaskProjection
 from arbora.api.domain.a2a.models import A2ATaskState
 from arbora.api.invoke.asked_questions import QuestionState

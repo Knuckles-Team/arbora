@@ -16,13 +16,8 @@ import pytest
 
 from arbora.api.invoke.inner_calls import is_payment
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.plan import (
-    ConfirmingPerson,
-    PersonStanding,
-    _needs_approval,
-    deciding_gate,
-    is_run_question,
-)
+from arbora.api.invoke.plan import _needs_approval, deciding_gate, is_run_question
+from arbora.api.invoke.plan_refusals import ConfirmingPerson, PersonStanding
 from arbora.api.registry import Confirm, Effect
 from arbora.fleet import release_proof
 from arbora.fleet.asked_calls import AskedCalls

@@ -10,7 +10,6 @@ Every Arbora module reads a setting through :func:`arbora.core.environment.read_
 from __future__ import annotations
 
 import json
-import os
 import threading
 from collections.abc import Callable, Mapping
 from functools import cache
@@ -35,6 +34,8 @@ from arbora.core.environment import (
     unset_env,
     write_env,
 )
+from arbora.core.private_files import write_private_mapping
+from arbora.core.production_profile import is_production_profile
 
 __all__ = [
     "CONFIG_DIR_SETTING",
@@ -1475,17 +1476,6 @@ def _check_secret_policy(env_key: str, value: Any) -> None:
         )
 
 
-def write_private_mapping(path: Path, document: dict[str, Any]) -> None:
-    """Write ``document`` as JSON to ``path`` atomically with mode ``0600``."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(document, handle, indent=2, sort_keys=True)
-    os.replace(temp, path)
-
-
 def plaintext_secret_keys(document: dict[str, Any]) -> list[str]:
     """Names of credential-shaped keys in ``document`` that hold a value, not a reference."""
     return sorted(
@@ -1495,12 +1485,3 @@ def plaintext_secret_keys(document: dict[str, Any]) -> list[str]:
         and value not in (None, "")
         and not (isinstance(value, str) and value.startswith(_REFERENCE_SCHEMES))
     )
-
-
-_PRODUCTION_PROFILES = frozenset({"prod", "production"})
-
-
-def is_production_profile(profile: str | None = None) -> bool:
-    """True when ``profile`` (default ``APP_PROFILE``) names production."""
-    value = read_env("APP_PROFILE", "") if profile is None else profile
-    return str(value or "").strip().lower() in _PRODUCTION_PROFILES

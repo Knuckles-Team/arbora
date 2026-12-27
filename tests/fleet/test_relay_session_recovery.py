@@ -176,7 +176,7 @@ async def test_a_prompt_called_without_its_arguments_is_a_typed_refusal(
     """G10: the child answers -32603 "Missing required arguments"; arbora names them."""
     from arbora.api.errors import to_envelope
     from arbora.api.invoke.raised_refusals import OperationRefused, typed_refusal
-    from arbora.fleet.gateway_ops import _prompt_refusal
+    from arbora.fleet.prompt_requests import _prompt_refusal
 
     port, _ = child_port
     mux, runtime = await _mounted(tmp_path, port)
@@ -208,7 +208,7 @@ def test_declared_required_prompt_arguments_are_checked_before_the_child() -> No
     from types import SimpleNamespace
 
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.fleet.gateway_ops import _prompt_refusal, _require_prompt_arguments
+    from arbora.fleet.prompt_requests import _prompt_refusal, _require_prompt_arguments
 
     item = SimpleNamespace(schema={"required": ["project_id", "branch"]})
     with pytest.raises(OperationRefused) as refused:

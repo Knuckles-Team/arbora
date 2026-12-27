@@ -237,7 +237,7 @@ def _served_invocation(
     or the one this host starts itself; the surface is the same (ARBORA-HOST-R047).
     """
     from arbora.a2a.source_grant import EngineSourceGrants
-    from arbora.agent_host.ecosystem_guide import EcosystemGuide, LateUseCases
+    from arbora.agent_host.ecosystem_guide import EcosystemGuide
     from arbora.api.domain.ingest.source_readers import SourceReaders
     from arbora.fleet.server_registry import packages_of
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
@@ -264,7 +264,6 @@ def _served_invocation(
 
     fleet = LateFleetGateway()
     own_sessions = OwnSessions(host.runs.a2a)
-    use_cases = LateUseCases()
     invocation = served_invocation_from_settings(
         config=host.config,
         keys=host.caches.jwks,
@@ -281,9 +280,8 @@ def _served_invocation(
             "health": host.observability.health,
             "config": host.config,
             "fleet_gateway": fleet,
-            "use_cases": use_cases,
             "ecosystem_guide": EcosystemGuide(
-                use_cases=use_cases,
+                use_cases=host.fleet.use_cases,
                 offered_agents=partial(offered_builtin_agents, host.fleet.declarations),
                 packages_of=packages_of,
             ),
@@ -445,11 +443,10 @@ def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
     )
 
 
-def _tell_use_cases(invocation: Any, usecase_prompts: Any) -> None:
+def _tell_use_cases(fleet: Any, usecase_prompts: Any) -> None:
     """Let the ecosystem operations read the use cases that this door serves (R170)."""
-    if usecase_prompts is not None and invocation is not None:
-        served = invocation.services.runtime.bindings["use_cases"]
-        served.bind(usecase_prompts.served_cases)
+    if usecase_prompts is not None:
+        fleet.use_cases.bind(usecase_prompts.served_cases)
 
 
 def _after_pass(mcp: Any, usecase_prompts: Any, door: Any, *others: Any) -> Any:
@@ -793,7 +790,7 @@ def mcp_server(
     usecase_prompts = _bind_usecase_prompts(
         mcp, fleet_mux, host_context.fleet.declarations
     )
-    _tell_use_cases(invocation, usecase_prompts)
+    _tell_use_cases(host_context.fleet, usecase_prompts)
     # The harness's thin client host fails closed until arbora registers
     # its native toolset, fleet catalog and session keepalive bindings.
     from arbora.mcp_server.harness_ports import bind_host_ports_of

@@ -511,7 +511,7 @@ class ConfigExistsError(ValueError):
 
 def _write_new(path: Path, document: dict[str, Any]) -> None:
     """Create ``path`` holding ``document``; a file or link already there stays."""
-    from arbora.core.settings import write_private_mapping
+    from arbora.core.private_files import write_private_mapping
 
     staged = path.with_name(f"{path.name}.{os.getpid()}.new")
     write_private_mapping(staged, document)
@@ -730,7 +730,8 @@ def migrate_config_file(
 
     Writes a one-time backup and returns a value-free report (key *names* only).
     """
-    from arbora.core.settings import plaintext_secret_keys, write_private_mapping
+    from arbora.core.private_files import write_private_mapping
+    from arbora.core.settings import plaintext_secret_keys
 
     path = Path(config_path)
     loaded = _load_and_migrate_config_mapping(path)

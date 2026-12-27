@@ -12,8 +12,9 @@ from unittest.mock import AsyncMock
 import pytest
 from medulla.generated.models import RunWorkItemView
 
-from arbora.a2a.authority import TaskOutputs, WorkItemA2AAuthority
+from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.run_usage import project_run_usage
+from arbora.a2a.task_outputs import TaskOutputs
 from arbora.a2a.task_projection import TaskProjection
 from arbora.api.contracts.agent_control_contracts import AgentExecutionResult
 from tests.a2a._admitted import admitted_in

@@ -13,7 +13,7 @@ from arbora.api.domain.fleet.approval_meta import (
     checked_approval_ref,
 )
 from arbora.api.domain.fleet.service_child import ServiceChildAdapter
-from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.plan_refusals import approval_id_for
 from arbora.api.ops import fleet
 from arbora.fleet import multiplexer as multiplexer_module
 from arbora.fleet import proxied_calls

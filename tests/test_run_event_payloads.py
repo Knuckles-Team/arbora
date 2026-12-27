@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 
 from arbora import agent_runs
-from arbora.a2a.authority import TaskOutputs, WorkItemA2AAuthority
+from arbora.a2a.authority import WorkItemA2AAuthority
+from arbora.a2a.task_outputs import TaskOutputs
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 

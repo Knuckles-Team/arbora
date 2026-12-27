@@ -16,6 +16,7 @@ from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
 from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
 from arbora.api.domain.fleet.ranking import HostRanking
 from arbora.core.settings import RuntimeConfig
+from arbora.ecosystem.late_use_cases import LateUseCases
 from arbora.fleet.actor_exchange import ActorExchange
 from arbora.fleet.approval_voucher import SessionKeys
 from arbora.fleet.credential_reuse import CredentialReuse
@@ -64,6 +65,7 @@ class FleetState:
     confirming_tools: ConfirmingTools = field(default_factory=ConfirmingTools)
     virtual_catalog: VirtualCatalog = field(default_factory=VirtualCatalog)
     declarations: Declarations = field(default_factory=Declarations)
+    use_cases: LateUseCases = field(default_factory=LateUseCases)
     #: What the packs of this process hold, for the catalog read.
     bodies: KnownBodies = field(default_factory=KnownBodies)
     #: The finished packs that the first handshakes hand on to the onboarding.

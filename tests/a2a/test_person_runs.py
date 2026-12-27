@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from arbora import agent_runs
-from arbora.a2a import run_lifecycle
+from arbora.a2a import run_attempt, run_lifecycle
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.event_log import FAILURE_KEY
 from arbora.a2a.run_delegation import (
@@ -416,7 +416,7 @@ async def test_a_run_that_was_taken_over_writes_nothing_more(
         worker.lose()
         with pytest.raises(RunWorkerRefused) as refused:
             await worker.effect()
-        return run_lifecycle._refused_attempt(refused.value.reason)
+        return run_attempt._refused_attempt(refused.value.reason)
 
     monkeypatch.setattr(run_lifecycle.RunLifecycle, "_kept_attempt", attempt)
     events, _ = await _run(door, Agent(), lambda: ACTIVE)
