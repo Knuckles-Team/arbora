@@ -468,6 +468,13 @@ ENGINE_ERRORS: Mapping[str, tuple[int, bool]] = MappingProxyType(
         # codes with the re-pin that generates the catalog.
         "ANSWER_INVALID": (400, False),
         "DELIVERY_NO_QUESTION": (409, False),
+        # The approval of a decision (ARBORA-OPS-R021.1). Another approval lets the same
+        # commit through, a repeat of the same request does not.
+        "APPROVAL_DIGEST_MISMATCH": (409, False),
+        "APPROVAL_MISSING": (403, False),
+        "APPROVAL_STALE": (403, False),
+        "APPROVAL_USED": (409, False),
+        "APPROVAL_WITHDRAWN": (403, False),
         "ARMING_APPROVAL_MISSING": (403, False),
         "ARMING_HEAD_MISMATCH": (409, False),
         "ASSIGNMENT_ENDED": (409, False),

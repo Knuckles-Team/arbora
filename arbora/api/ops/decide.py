@@ -1,12 +1,11 @@
-"""Decide operations: service-executed commit (ARBORA-OPS-R021.1).
+"""The two acts of a recommendation: another person approves it, who made it commits it.
 
-The commit path runs only under the service executor so no caller can
-materialize an agent decision using only a human-scoped token. The handler
-sends the engine ``DecisionCommit`` method through the composition root's
-client; there is no runner seam. When the pinned policy requires approval the
-request names the approval that a person gave with ``decide.recommendation.approve``.
-The engine checks it, so its ``APPROVAL_MISSING`` and ``APPROVAL_STALE`` pass through
-unchanged.
+A policy can demand an approval of each decision under it (ARBORA-OPS-R021.1, R863). Then
+one person approves the sealed record with ``decide.recommendation.approve``, and the
+caller who asked for the decision commits it with ``decide.commit`` and the reference of
+that approval. Both run with the caller's own rights. The engine writes who approved, takes
+a commit only from who made the decision, and counts an approval for one record, one digest
+and never for the approver's own decision. Its refusals pass through unchanged.
 """
 
 from __future__ import annotations
@@ -24,56 +23,56 @@ from arbora.api.registry import (
     AuditClass,
     Composite,
     Effect,
-    Executor,
     Idempotency,
     OpSpec,
     PrincipalRule,
-    SubjectRef,
-    SubjectSource,
     Verb,
 )
-from arbora.core.claims import params_digest
 
 
 class _Params(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class DecideCommitRequest(_Params):
+    record: dict[str, Any] = Field(
+        min_length=1,
+        description="The sealed record as ``eg.query.Decide`` answered it.",
+    )
+    approval: str | None = Field(
+        default=None,
+        max_length=256,
+        description="The ``approval_ref`` that ``decide.recommendation.approve`` answered.",
+    )
+
+
 class DecideCommitParams(_Params):
-    request: dict[str, Any] = Field(min_length=0)
+    request: DecideCommitRequest
 
 
 class DecideCommitResult(_Params):
     value: dict[str, Any]
-    provenance: dict[str, str]
 
 
 async def handle_decide_commit(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Commit one decision record through the engine as the service executor."""
-    if getattr(context, "client", None) is None:
-        raise OperationRefused("UNAVAILABLE", {"reason": "engine client is not bound"})
-    request = dict(params["request"])
+    """Write the caller's own decision to the decision log, with its approval."""
+    request = params["request"]
+    asked = {"op": "commit", "record": request["record"]}
+    if request.get("approval") is not None:
+        asked["approval"] = request["approval"]
     with caller_body():
-        answer = await engine_send(
-            context, "DecisionCommit", {"request": request}, idempotent=True
-        )
-    value = dict(answer) if isinstance(answer, Mapping) else {"result": answer}
-    value["record_digest"] = params_digest(request.get("record", request))
-    return {
-        "value": value,
-        "provenance": {
-            "op": op.id,
-            "tenant": str(context.caller.tenant),
-            "principal": str(getattr(context.caller, "principal", "")),
-        },
-    }
+        answer = await engine_send(context, "DecisionLog", {"op": asked})
+    committed = record_of(answer)
+    if committed.get("record_id") != request["record"].get("record_id"):
+        raise OperationRefused("UNAVAILABLE", {"reason": "engine result mismatch"})
+    return {"value": committed}
 
 
 class RecommendationApproveParams(_Params):
     record_id: str = Field(min_length=1, max_length=256)
-    record_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    record_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
 
 
 class RecommendationApproveResult(_Params):
@@ -81,6 +80,8 @@ class RecommendationApproveResult(_Params):
 
 
 APPROVE_SCOPE = "approvals:decide"
+#: The right that the engine asks of whoever writes to the decision log.
+COMMIT_SCOPE = "agent:decision-write"
 
 
 async def handle_recommendation_approve(
@@ -129,17 +130,14 @@ def _commit_operations() -> tuple[OpSpec, ...]:
         OpSpec(
             id="decide.commit",
             verb=Verb.ACT,
-            summary="Commit an agent decision through the service executor",
-            examples=("commit this routing decision",),
+            summary="Carry out your own decision, with the approval of another person",
+            examples=("carry out this approved recommendation",),
             params=DecideCommitParams,
             result=DecideCommitResult,
             binding=Composite(handler="arbora.api.ops.decide.handle_decide_commit"),
-            scopes=frozenset({"decide:commit"}),
-            executor_scopes=frozenset({"decide:commit"}),
+            scopes=frozenset({COMMIT_SCOPE}),
             effect=Effect.WRITE,
-            executor=Executor.SERVICE,
-            principals=PrincipalRule.SERVICE_ONLY,
-            subject=SubjectRef(source=SubjectSource.CALLER_TENANT),
+            idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,
         ),
     )
@@ -147,9 +145,10 @@ def _commit_operations() -> tuple[OpSpec, ...]:
 
 specs = operations
 
-#: The approval is one row of the engine's decision log (R863).
+#: The approval and the decision are rows of the engine's decision log (R021.1, R863).
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
+        "decide.commit": "medulla:DecisionLog",
         "decide.recommendation.approve": "medulla:DecisionLog",
     }
 )
@@ -159,6 +158,7 @@ __all__ = [
     "RecommendationApproveParams",
     "handle_recommendation_approve",
     "DecideCommitParams",
+    "DecideCommitRequest",
     "DecideCommitResult",
     "handle_decide_commit",
     "operations",

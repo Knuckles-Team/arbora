@@ -366,7 +366,7 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "identity:read",
     "observe:read",
     # Operations that the service identity executes for a verified caller
-    # (ARBORA-OPS-R918.17): committing a decision. An order on paper runs with the
+    # (ARBORA-OPS-R918.17): the adoption of a harness. An order on paper runs with the
     # person's own rights, and a staged order needs a person and
     # ``finance:approve-live-order``. This list never holds a right to order.
     "decide:commit",

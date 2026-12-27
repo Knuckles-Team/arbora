@@ -74,7 +74,7 @@ tasks:
 - id: decide-commit
   area: decisions
   family: decide.commit
-  prompt: 'Commit an agent decision through the service executor. For example: commit this routing decision.'
+  prompt: 'Carry out your own decision with the approval another person gave. For example: commit this approved recommendation.'
   expect:
     kind: op_call
     op: decide.commit

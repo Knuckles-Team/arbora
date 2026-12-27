@@ -505,7 +505,6 @@ ON_THE_OWN_TENANT = {
     "approvals.receipt.spend",
     "approvals.step.admit",
     "approvals.step.report",
-    "decide.commit",
     "harness.evolution.adopt",
     "order.proposal.confirm",
 }

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- You can carry out a recommendation that needs an approval. Ask with `eg.query.Decide`, let another person approve the record with `decide.recommendation.approve`, and send the record with the `approval_ref` to `decide.commit`. The one who asked commits it. This needs the right `agent:decision-write`, which only the role `administrator` has. Before, `decide.commit` refused every person.
 
 - `finance.receipts.list` has the parameter `everybody`. It is for an administrator, and each such read has an audit entry.
 - You confirm the removal of your own things yourself: a chat, a schedule, the link of a chat account. No operator has to approve it. A sign-in method of yours needs a second factor of the last five minutes, else an operator decides. A rule that an operator wrote still counts. An administrator ends the chat link of somebody else with `messaging.links.revoke`.
@@ -164,6 +165,7 @@
 
 ### Changed
 
+- `decide.commit` takes `request` with `record` and `approval`, and needs `agent:decision-write` in place of `decide:commit`. The answer is the stored record. A commit without a needed approval answers `APPROVAL_MISSING`, and one with the approval of another record `APPROVAL_DIGEST_MISMATCH`.
 - The service identity of arbora no longer needs `finance:read` and `finance:propose-order`. You can take both roles from it.
 - `chats.delete` answers `removed_from_view` in place of `deleted`. The engine keeps the earlier text of a chat for now, and the answer says so.
 - An operator sets an approval rule with `approvals.rules.set` and takes it back with
@@ -305,6 +307,8 @@
 
 ### Fixed
 
+- `eg.query.Decide` answers people. Before, arbora refused each answer with `safety_verdict_absent`. An answer that a safety bound of the policy withholds is still refused, with the code and the reason of the engine.
+- `decide.recommendation.approve` takes the digest of a record as the engine writes it, `sha256:...`. Before, it accepted no digest of a real record.
 - `chats.create` stores a chat. Before, the engine refused each new one. A chat that you do not have answers `NOT_FOUND`.
 - `finance.receipts.list` shows the receipts that arbora wrote for you. Before, they were missing from the list.
 - The finance reads of a venue (`orders.*`, `markets.*`, `events.*`, the ledger, positions and performance) and `orders.change` read the answer of the connector. Before, they took its envelope for the answer and refused every call.
@@ -388,7 +392,7 @@
 - **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. The chart also refuses an identity provider address without https and a client secret in clear. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.
 - These operations failed at each call because arbora sent a request that the engine cannot read. They work now: `code.explanations.get`, `code.explanations.notes`, `config.layers.get`, `design.artifacts.get`, `spec.status`, `source.revert`, `evolution.proposals.decide`, `report.supply_chain_impact` and `audit.operator.read`.
 - `defect.file`, `defect.transition` and `runs.metrics` list the values that the engine knows. Another value is refused as `INVALID_ARGUMENT`.
-- When the engine cannot read a request body that you wrote yourself, for example for `skills.canary.decide`, `decide.commit` or `agents.certify`, the answer is `INVALID_ARGUMENT` and names the field. Before, it was `INTERNAL`.
+- When the engine cannot read a request body that you wrote yourself, for example for `skills.canary.decide` or `agents.certify`, the answer is `INVALID_ARGUMENT` and names the field. Before, it was `INTERNAL`.
 - `loops.status`, `loops.run`, `loops.pause`, `defect.triage`, `revision.promote` and `revision.rollback` are no longer listed. They refused every call. Use the `evolution.loops.*` operations for the evolution loop.
 - `work.items.list`, `work.items.get`, `work.offers.create`, `review.changeset`, `workbench.compatibility.get` and `workbench.extensions.admit` are not offered. Nothing in arbora could carry them out.
 - `identity.mode_transition` and `ops.process.terminate` work. They refused every call. A person confirms them at the console, like every administrative operation.
