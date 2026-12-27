@@ -8,6 +8,7 @@ run's delegation, and ``CancelWorkItem``.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -70,6 +71,12 @@ def install_pinned_models(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def _require_identifier(agent: str) -> None:
+    """The engine takes these characters only."""
+    if not re.fullmatch(r"[a-z0-9._:-]{1,256}", agent):
+        raise OperationRefused("IDENTITY_INVALID", {})
+
+
 class DelegationStore:
     """The engine's delegation records, written by the ``Identity`` delegation op."""
 
@@ -80,6 +87,7 @@ class DelegationStore:
     async def send(self, op: Any) -> Any:
         self.sent.append(dict(op))
         request = op["request"]
+        _require_identifier(request["record"].get("agent", "helper"))
         self.records[request["work_item_id"]] = {
             **request["record"],
             "revoked_at": None,

@@ -15,6 +15,7 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
@@ -448,7 +449,25 @@ def _agent_part(agent: str) -> dict[str, str]:
     """The agent of the run for its record, where the engine keeps it."""
     from arbora.pin_lag.medulla import own_delegation_served
 
-    return {"agent": agent} if agent and own_delegation_served() else {}
+    named = engine_agent_name(agent)
+    return {"agent": named} if named and own_delegation_served() else {}
+
+
+#: What the engine takes in the name of an agent, and how a character outside it is written.
+_OUTSIDE = re.compile(r"[^a-z0-9._:-]")
+_WRITTEN = re.compile(r":[0-9a-f]+:")
+
+
+def engine_agent_name(agent: str) -> str:
+    """The id of an agent as the engine keeps it with a run.
+
+    The id of a connector's agent has a ``/``, which the engine refuses there. Such a
+    character is written as its number between colons, so two agents never share a name.
+    """
+    plain = agent
+    if _WRITTEN.search(agent):
+        plain = agent.replace(":", ":3a:")
+    return _OUTSIDE.sub(lambda found: f":{ord(found[0]):x}:", plain)
 
 
 def _asked_in_turn(

@@ -220,3 +220,31 @@ async def test_an_engine_without_the_delegation_of_a_person_gets_none(
         starter, delegation, person, run_id=TASK, ends_at=9**10, rights_of=_nobody
     )
     assert "delegation_id" not in _claims(again)
+
+
+@pytest.mark.parametrize(
+    ("agent", "kept"),
+    [
+        ("arbora", "arbora"),
+        ("agent:one", "agent:one"),
+        ("server/helper", "server:2f:helper"),
+        ("server:2f:helper", "server:3a:2f:3a:helper"),
+        ("My_Agent", ":4d:y_:41:gent"),
+    ],
+)
+async def test_the_agent_of_a_connector_gets_a_delegation(
+    agent: str, kept: str
+) -> None:
+    """The engine takes few characters in the name, and no two agents share one."""
+    store = DelegationStore()
+    await EngineRunDelegations(store.send, read=store.read).record(
+        tenant="t",
+        principal="person:one",
+        task_id=TASK,
+        run_id=TASK,
+        operations=["kg:read"],
+        ends_at=int(time.time()) + 600,
+        agent=agent,
+    )
+    [record] = store.records.values()
+    assert record["agent"] == kept
