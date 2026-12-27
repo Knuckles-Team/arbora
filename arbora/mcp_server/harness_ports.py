@@ -69,8 +69,10 @@ def build_host_ports(
         read_own_history,
         record_run_event,
         step_gate,
+        watcher_of_run,
     )
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
+    from arbora.core.inside_calls import inside_calls_port
     from arbora.core.run_bounds import configured, said_at_the_start
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
@@ -136,6 +138,7 @@ def build_host_ports(
         "program_workers": ProgramWorkers(),
         "cut_off_calls": CutOff(intent, current_run),
         "call_effect": CallEffects(partial(_fleet_gateway, services), current_run),
+        "durable_run_events": inside_calls_port(watcher_of_run),
         "more_changes": MoreChanges(intent, current_run, limits.program.changes),
         "agent_steps": partial(run_agent_step, lambda: host.runs.a2a.authority),
         **_ecosystem_ports(host, services, emit),

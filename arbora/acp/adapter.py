@@ -349,7 +349,7 @@ class HostedACPAgent(SessionRequests):
         session.model = model_of(kwargs.get("arbora"))
         self._session(session_id)
         session.output_bytes, session.ended = 0, None
-        session.turn = turn = CarriedTurn(self, session_id)
+        session.turn = turn = CarriedTurn(self, session_id, text)
         try:
             return await turn.run(self._run(session_id, session, text))
         except asyncio.CancelledError:

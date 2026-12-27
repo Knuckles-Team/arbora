@@ -170,6 +170,8 @@ class _NativeStreamScope:
     client: ClientSide | None = field(default=None, repr=False)
     #: Keeps the events of a folder run beside the host that shows them.
     kept_by: Callable[[Any], Awaitable[None]] | None = None
+    #: What the harness tells the events of the run to, once the run is bound.
+    bound: Callable[[Any], Awaitable[None]] | None = field(default=None, repr=False)
 
     def watcher(self) -> Callable[[Any], Awaitable[None]] | None:
         """Who gets each event: the host, and whoever keeps it beside the host."""
@@ -412,7 +414,15 @@ def _bind_native_stream(
         session.ensure_authority_current()
         await observer(event)
 
+    scope.bound = observe
     return observe
+
+
+def watcher_of_run(run_id: str) -> Callable[[Any], Awaitable[None]] | None:
+    """Who watches exactly the run ``run_id``; nobody for a run below it."""
+    scope = _NATIVE_STREAM.get()
+    is_it = scope is not None and scope.active and scope.run_id == run_id
+    return scope.bound if scope is not None and is_it else None
 
 
 def _valid_owner_graph(graph: str | None) -> bool:

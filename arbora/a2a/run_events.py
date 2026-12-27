@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from arbora.access.call_words import (
     NOTHING_SAID,
@@ -33,6 +33,10 @@ from arbora.core.call_secrets import current_secrets, hidden
 
 from .live_text import LiveText
 
+if TYPE_CHECKING:
+    # It loads the agent library, which the start of the server does without.
+    from arbora.core.inside_calls import InsideCall
+
 __all__ = ["RunEventObserver", "declared_by"]
 
 #: Text is flushed as one event once this many characters are ready.
@@ -44,6 +48,8 @@ MAX_TOOL_CHARS = 4_000
 _INCOMPLETE = "This answer is incomplete: the run ended before it had a result."
 
 _NO_END: Mapping[str, Any] = MappingProxyType({})
+#: The place of a call that the model made itself.
+_TOP: Mapping[str, Any] = MappingProxyType({})
 
 Publish = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -116,6 +122,13 @@ class RunEventObserver:
         self._flush_chars = flush_chars
         self._pending = ""
         self._live = LiveText(show, task_id, context_id)
+        self._handlers: Mapping[Any, Callable[[Any], Awaitable[None]]] = {
+            "part_start": self._part,
+            "part_delta": self._delta,
+            "function_tool_call": self._call,
+            "function_tool_result": self._result,
+            "inside_call": self._inside,
+        }
         #: Every character already published as an answer chunk.
         self.streamed = ""
         #: Whether an event of the run could not be stored.
@@ -134,27 +147,42 @@ class RunEventObserver:
         return f"{self._task_id}:reply"
 
     async def __call__(self, event: Any) -> None:
-        kind = getattr(event, "event_kind", None)
-        if kind == "part_start":
-            text = getattr(event.part, "content", None)
-            if getattr(event.part, "part_kind", None) == "text" and text:
-                await self._text(text)
-        elif kind == "part_delta":
-            delta = getattr(event.delta, "content_delta", None)
-            if getattr(event.delta, "part_delta_kind", None) == "text" and delta:
-                await self._text(delta)
-        elif kind == "function_tool_call":
-            await self.flush()
-            await self._called(event.part)
-        elif kind == "function_tool_result":
-            await self.flush()
-            await self._answered(event.part)
+        handler = self._handlers.get(getattr(event, "event_kind", None))
+        if handler is not None:
+            await handler(event)
 
-    async def _called(self, part: Any) -> None:
+    async def _part(self, event: Any) -> None:
+        text = getattr(event.part, "content", None)
+        if getattr(event.part, "part_kind", None) == "text" and text:
+            await self._text(text)
+
+    async def _delta(self, event: Any) -> None:
+        delta = getattr(event.delta, "content_delta", None)
+        if getattr(event.delta, "part_delta_kind", None) == "text" and delta:
+            await self._text(delta)
+
+    async def _call(self, event: Any) -> None:
+        await self.flush()
+        await self._called(event.part)
+
+    async def _result(self, event: Any) -> None:
+        await self.flush()
+        await self._answered(event.part)
+
+    async def _inside(self, call: InsideCall) -> None:
+        """A call inside of a program stands below the call of its program."""
+        await self.flush()
+        place = {"parentToolCallId": call.parent, "seq": call.seq}
+        if call.state:
+            await self._answered(call.event.part, state=call.state, place=place)
+        else:
+            await self._called(call.event.part, place)
+
+    async def _called(self, part: Any, place: Mapping[str, Any] = _TOP) -> None:
         shown = await self._shown(part)
         if shown.instead:
             self._unshown[part.tool_call_id] = shown.instead
-        detail = {"args": self._bounded(shown.arguments)}
+        detail = {"args": self._bounded(shown.arguments), **place}
         await self._tool("tool-call", part.tool_call_id, part.tool_name, detail)
 
     async def _shown(self, part: Any) -> ShownCall:
@@ -163,17 +191,27 @@ class RunEventObserver:
             return ShownCall(step)
         return await shown_call(part.tool_name, part.args, self._declared)
 
-    async def _answered(self, part: Any) -> None:
+    async def _answered(
+        self, part: Any, *, state: str = "", place: Mapping[str, Any] = _TOP
+    ) -> None:
         call_id = getattr(part, "tool_call_id", "")
         step = None if self._steps is None else self._steps.ended(call_id, _said(part))
-        if step is not None:
-            text, state = step
-            detail = {"result": self._bounded(text), "ok": state == "done"}
-            detail["state"] = state
-        else:
-            detail = {"result": self._answer(part), "ok": _went_well(part)}
+        detail = self._other(part, state) if step is None else self._step(step, state)
         name = getattr(part, "tool_name", None) or ""
-        await self._tool("tool-result", call_id, name, detail)
+        await self._tool("tool-result", call_id, name, {**detail, **place})
+
+    def _step(self, step: tuple[str, str], state: str) -> dict[str, Any]:
+        """The end of a step in the folder of a person."""
+        text, end = step
+        # A step that raised said nothing itself, and then the harness knows its end.
+        state = end if state in ("", "done") else state
+        return {"result": self._bounded(text), "ok": state == "done", "state": state}
+
+    def _other(self, part: Any, state: str) -> dict[str, Any]:
+        """The end of any other call; ``state`` is empty for a call of the model."""
+        said = {"state": state} if state else {}
+        went_well = _went_well(part) and state in ("", "done")
+        return {"result": self._answer(part), "ok": went_well, **said}
 
     def _answer(self, part: Any) -> str:
         """The answer of a tool, or its size when it holds secrets."""

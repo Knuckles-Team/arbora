@@ -30,8 +30,10 @@ from pydantic_ai.messages import (
 from arbora.a2a.kept_steps import KeptStep
 from arbora.access.call_words import NOTHING_SAID, Declared, DeclaredOf, shown_call
 from arbora.core.call_secrets import CallSecrets, current_secrets, hidden
+from arbora.core.inside_calls import InsideCall
 
 from .effects import Effect
+from .kept_steps import refusal_of, state_of
 
 __all__ = ["RunUpdates", "kept_card", "missing_card", "nothing_said"]
 
@@ -57,10 +59,14 @@ _EFFECT_TOOLS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "fs/apply_patch": ("apply_patch",),
     }
 )
-#: The answer of these is the content of the client's own file; a card names the file.
-_UNSHOWN = frozenset({"read_file"})
+#: The answer of these is the content of the client's own file; a card names the file. A
+#: program can hand on the same content, and each of its calls has a card of its own.
+_UNSHOWN = frozenset({"read_file", "run_code"})
 
 Send = Callable[[Any], Awaitable[None]]
+#: The program around a call and the number of the call there; empty without one.
+Place = Mapping[str, Any]
+_TOP: Place = MappingProxyType({})
 
 
 #: Shows one piece of the text or of the thinking of the model.
@@ -85,16 +91,6 @@ def _title(name: str, args: Mapping[str, Any]) -> str:
     if name == "run_command":
         said = " ".join([str(args.get("command", "")), *(args.get("args") or ())])
     return f"{name} {said}" if said else name
-
-
-def _failed(content: Any) -> bool:
-    """Whether the tool told the model that it did not do its work."""
-    if not (isinstance(content, str) and content.startswith('{"error"')):
-        return False
-    try:
-        return "reason" in json.loads(content)
-    except ValueError:
-        return False
 
 
 def _answer_of(part: Any) -> str:
@@ -135,6 +131,28 @@ def missing_card(turn: int) -> Any:
     return card
 
 
+def _with_end(place: Place, answer: str) -> Place:
+    """How a call inside of a program ended; a refusal of the person says it itself."""
+    refusal = refusal_of(answer) if place else ""
+    return {**place, "state": state_of(refusal)} if refusal else place
+
+
+def _failed(answer: str, place: Place) -> bool:
+    return bool(refusal_of(answer)) or place.get("state", "done") != "done"
+
+
+def _is_about(args: Mapping[str, Any], key: str, asked: Any) -> bool:
+    """Of a call with very long arguments only the start is known here."""
+    return args.get("whole") is False or args.get(key) == asked
+
+
+def _placed(card: Any, place: Place) -> Any:
+    """``card`` with its place below the card of a program, and how the call ended."""
+    if place:
+        card.field_meta = {"arbora": dict(place)}
+    return card
+
+
 class RunUpdates:
     """The updates of one turn, in the order of the run."""
 
@@ -149,6 +167,12 @@ class RunUpdates:
         #: Text that could end inside of a secret, with the way to show it.
         self._held: tuple[Said, str, CallSecrets] | None = None
         self._open: dict[str, tuple[str, dict[str, Any]]] = {}
+        self._handlers: Mapping[type[Any], Send] = {
+            PartStartEvent: self._part,
+            FunctionToolCallEvent: self._call,
+            FunctionToolResultEvent: self._ended,
+            InsideCall: self._inside,
+        }
 
     async def observe(self, event: Any) -> None:
         """Show one event of the run; an event that nobody needs shows nothing."""
@@ -156,12 +180,15 @@ class RunUpdates:
             await self._said(event.delta, getattr(event.delta, "content_delta", None))
             return
         await self.let_out()
-        if isinstance(event, FunctionToolCallEvent):
-            await self._started(event.part)
-        elif isinstance(event, FunctionToolResultEvent):
-            await self._ended(event)
-        elif isinstance(event, PartStartEvent):
-            await self._said(event.part, getattr(event.part, "content", None))
+        handler = self._handlers.get(type(event))
+        if handler is not None:
+            await handler(event)
+
+    async def _part(self, event: PartStartEvent) -> None:
+        await self._said(event.part, getattr(event.part, "content", None))
+
+    async def _call(self, event: FunctionToolCallEvent) -> None:
+        await self._started(event.part)
 
     async def _said(self, part: Any, text: str | None) -> None:
         if isinstance(part, TextPart | TextPartDelta):
@@ -191,7 +218,15 @@ class RunUpdates:
         for offset in range(0, len(text), CHUNK):
             await self._send(update(text[offset : offset + CHUNK]))
 
-    async def _started(self, part: ToolCallPart) -> None:
+    async def _inside(self, call: InsideCall) -> None:
+        """A call inside of a program is a card of its own below that of the program."""
+        event, place = call.event, {"parent": call.parent, "seq": call.seq}
+        if isinstance(event, FunctionToolCallEvent):
+            await self._started(event.part, place)
+        else:
+            await self._ended(event, {**place, "state": call.state})
+
+    async def _started(self, part: ToolCallPart, place: Place = _TOP) -> None:
         try:
             args = part.args_as_dict()
         except ValueError:  # The model wrote no valid arguments; the run tells it so.
@@ -199,17 +234,16 @@ class RunUpdates:
         self._open[part.tool_call_id] = (part.tool_name, args)
         await self._learn(part, args)
         path = args.get("path")
-        await self._send(
-            acp.start_tool_call(
-                part.tool_call_id,
-                _shown(hidden(_title(part.tool_name, args))),
-                kind=_KINDS.get(part.tool_name, "other"),
-                status="in_progress",
-                locations=[schema.ToolCallLocation(path=path)]
-                if isinstance(path, str)
-                else None,
-            )
+        card = acp.start_tool_call(
+            part.tool_call_id,
+            _shown(hidden(_title(part.tool_name, args))),
+            kind=_KINDS.get(part.tool_name, "other"),
+            status="in_progress",
+            locations=[schema.ToolCallLocation(path=path)]
+            if isinstance(path, str)
+            else None,
         )
+        await self._send(_placed(card, place))
 
     async def _learn(self, part: ToolCallPart, args: Mapping[str, Any]) -> None:
         """What a call outside of the folder says about its secrets."""
@@ -217,28 +251,28 @@ class RunUpdates:
             shown = await shown_call(part.tool_name, args, self._declared)
             self._instead[part.tool_call_id] = shown.instead
 
-    async def _ended(self, event: FunctionToolResultEvent) -> None:
+    async def _ended(self, event: FunctionToolResultEvent, place: Place = _TOP) -> None:
         part = event.part
         name, _args = self._open.pop(part.tool_call_id, ("", {}))
         answer = _answer_of(part)
-        failed = isinstance(part, RetryPromptPart) or _failed(answer)
+        place = _with_end(place, answer)
+        failed = isinstance(part, RetryPromptPart) or _failed(answer, place)
         content = self._instead.pop(part.tool_call_id, "") or hidden(answer)
         shown = failed or name not in _UNSHOWN
-        await self._send(
-            acp.update_tool_call(
-                part.tool_call_id,
-                status="failed" if failed else "completed",
-                content=[acp.tool_content(acp.text_block(_shown(content)))]
-                if shown and content
-                else None,
-            )
+        card = acp.update_tool_call(
+            part.tool_call_id,
+            status="failed" if failed else "completed",
+            content=[acp.tool_content(acp.text_block(_shown(content)))]
+            if shown and content
+            else None,
         )
+        await self._send(_placed(card, place))
 
     def call_of(self, effect: Effect, asked: Mapping[str, Any]) -> str | None:
         """The id of the open tool call that ``effect`` belongs to."""
         names = _EFFECT_TOOLS.get(effect.method, ())
         key = "command" if effect.method == "terminal/create" else "path"
         for call_id, (name, args) in self._open.items():
-            if name in names and args.get(key) == asked.get(key):
+            if name in names and _is_about(args, key, asked.get(key)):
                 return call_id
         return None

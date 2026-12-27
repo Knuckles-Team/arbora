@@ -15,8 +15,10 @@ from typing import Any
 
 from .dangers import READS_SECRETS, command_dangers
 
-__all__ = ["FolderSteps"]
+__all__ = ["FolderSteps", "refusal_of", "state_of"]
 
+#: These can have the text of a file in their arguments or in their answer. The program
+#: of a model is one of them.
 _FILE_TOOLS = frozenset(
     {
         "read_file",
@@ -25,12 +27,13 @@ _FILE_TOOLS = frozenset(
         "edit_file",
         "write_file",
         "apply_patch",
+        "run_code",
     }
 )
 _COMMAND = "run_command"
 #: What a step with a file is about; everything else of it is the text of the file.
 _ABOUT = ("path", "pattern", "line", "limit", "replace_all")
-_TEXTS = ("old_text", "new_text", "content", "patch")
+_TEXTS = ("old_text", "new_text", "content", "patch", "code")
 #: The kept part of a command, and of the start and of the end of its output.
 _LINE, _HEAD, _TAIL = 1_000, 1_800, 1_800
 
@@ -47,7 +50,7 @@ def _ends(text: str) -> str:
     return f"{text[:_HEAD]}\n[cut: {left} characters left out here]\n{text[-_TAIL:]}"
 
 
-def _refusal(text: str) -> str:
+def refusal_of(text: str) -> str:
     """Why the step did nothing; empty when it did its work."""
     if not text.startswith('{"error"'):
         return ""
@@ -57,7 +60,8 @@ def _refusal(text: str) -> str:
         return ""
 
 
-def _state(refusal: str) -> str:
+def state_of(refusal: str) -> str:
+    """How a step with this refusal ended."""
     named = {"": "done", "permission_denied": "refused"}
     return named.get(refusal, "failed")
 
@@ -102,9 +106,9 @@ class FolderSteps:
         if call_id not in self._open:
             return None
         self._open.discard(call_id)
-        refusal, prints = _refusal(text), call_id in self._printing
+        refusal, prints = refusal_of(text), call_id in self._printing
         self._printing.discard(call_id)
         if refusal:
-            return refusal, _state(refusal)
+            return refusal, state_of(refusal)
         kept = _ends(text) if prints else f"{len(text)} characters, not kept"
-        return kept, _state("")
+        return kept, state_of("")

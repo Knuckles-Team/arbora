@@ -93,6 +93,23 @@ async def test_the_next_connection_reads_the_whole_turn_and_its_end():
     assert second._sessions["s"].active is None
 
 
+async def test_the_next_connection_reads_what_was_asked():
+    first, second = _Window(), _Window()
+    turn = first._sessions["s"].turn = CarriedTurn(first, "s", "fix it")
+    working = asyncio.create_task(turn.run(asyncio.sleep(60, DONE)))
+    await _until(lambda: turn.task)
+    await turn.send(acp.update_agent_message_text("I look"))
+    assert first.text == "I look", "it sent the message itself"
+    _leave(first, turn)
+    with pytest.raises(acp.RequestError):
+        await working
+    await turn.attach(second)
+    kinds = [one.session_update for one in second.shown]
+    assert kinds == ["user_message_chunk", "agent_message_chunk"]
+    assert second.text == "fix itI look"
+    await turn.let_go("s")
+
+
 async def test_a_question_is_asked_again_and_a_change_is_not():
     first, second = _Window(), _Window()
     turn, asked_at = _turn(first), []

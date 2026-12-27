@@ -724,6 +724,7 @@ HOST_PORT_FIELDS: tuple[str, ...] = (
     "program_workers",
     "cut_off_calls",
     "call_effect",
+    "durable_run_events",
     "more_changes",
     "caller",
     "engine_decision",

@@ -13,6 +13,7 @@ import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
+import acp
 from acp import schema
 from meristem.host_ports import ClientCapabilityRefused, client_away
 
@@ -35,13 +36,17 @@ _BEGINS_IN_S = 5.0
 _CLOSES_IN_S = 5.0
 
 
+def _message(asked: str) -> list[Any]:
+    return [acp.update_user_message_text(asked)] if asked else []
+
+
 class CarriedTurn:
     """What the parts of a turn know of the client side, whoever carries it now.
 
     A session without a ``place`` ends its turn with its connection.
     """
 
-    def __init__(self, agent: HostedACPAgent, session_id: str) -> None:
+    def __init__(self, agent: HostedACPAgent, session_id: str, asked: str = "") -> None:
         self.agent, self.session_id = agent, session_id
         self._session: Any = agent._sessions.get(session_id)
         self.place: str = getattr(self._session, "place", "")
@@ -57,8 +62,9 @@ class CarriedTurn:
         self._back_until = 0.0
         #: How often a run whose client is away is asked whether it may still go on.
         self._look_s = 0.0
-        #: All that was shown, for the next connection; ``ACP_TURN_BYTES`` bounds it.
-        self._shown: list[Any] = []
+        #: All that was shown, for the next connection; ``ACP_TURN_BYTES`` bounds it. The
+        #: message of the person is its start; the client that sent it has it already.
+        self._shown: list[Any] = _message(asked)
         self._moved = False
         self._forget: Callable[[], None] = lambda: None
         self._telling: asyncio.Task[None] | None = None

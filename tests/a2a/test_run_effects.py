@@ -61,7 +61,6 @@ PORTS = {
     "credentials": "unbound",
     "identity": "unbound",
     "caller": "unbound",
-    "durable_run_events": "unbound",
     "active_child_input": "unbound",
     "run_checkpoints": "unbound",
     "media_resolver": "unbound",
@@ -72,6 +71,8 @@ PORTS = {
     # Data of this process, and its closed processes for programs.
     "alternatives": "reads",
     "program_workers": "reads",
+    # Tells the watcher of the run; it stores nothing itself.
+    "durable_run_events": "reads",
     "run_memory": "unbound",
 }
 

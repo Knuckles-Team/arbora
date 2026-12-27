@@ -152,7 +152,12 @@ async def test_text_and_cards_come_while_the_run_works(door, folder):
         await turn
     notes, *cards = me.cards
     assert "AGENTS.md" in notes.title
-    assert [card.status for card in cards] == ["in_progress", "completed"]
+    # The card of the program holds the card of the one call inside of it.
+    begun, ended = ["in_progress"] * 2, ["completed"] * 2
+    assert [card.status for card in cards] == begun + ended
+    program, inside = cards[0].tool_call_id, cards[1]
+    assert inside.title == "read_file a.py"
+    assert inside.field_meta["arbora"] == {"parent": program, "seq": 1}
 
 
 @pytest.mark.spec("ARBORA-ACP-R001.11.5")
@@ -188,7 +193,16 @@ async def test_a_loaded_session_has_its_turns_and_no_standing_yes(door, folder):
     assert refused.value.data == {"reason": "unknown_session"}
 
 
-@pytest.mark.spec("ARBORA-ACP-R001.11.15")
+def _inside_of_programs(cards: Any) -> list[Any]:
+    """The steps of the history; each one is below the card of its program."""
+    kept = [card for card in cards if card.field_meta["arbora"].get("history")]
+    inside = [card for card in kept if card.field_meta["arbora"].get("parent")]
+    programs = {card.tool_call_id for card in kept if card not in inside}
+    assert {card.field_meta["arbora"]["parent"] for card in inside} == programs
+    return inside
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.11.15", "ARBORA-ACP-R001.10.5")
 async def test_the_steps_of_a_turn_come_back_and_the_next_turn_knows_them(door, folder):
     me = FolderPerson(folder, "allow_once", "reject")
     (folder / "a.py").write_text("value = 'the text of the file'\n")
@@ -209,14 +223,14 @@ async def test_the_steps_of_a_turn_come_back_and_the_next_turn_knows_them(door, 
     again = FolderPerson(folder)
     async with window(door["url"], lambda: door["proof"], again) as conn:
         await conn.load_session(cwd=str(folder), session_id=session)
-    cards = [card for card in again.cards if card.field_meta["arbora"].get("history")]
+    cards = _inside_of_programs(again.cards)
     assert [card.field_meta["arbora"]["state"] for card in cards] == [
         "done",
         "done",
         "refused",
     ]
     assert "it works" in cards[1].content[0].content.text
-    assert "the text of the file" not in str(cards)
+    assert "the text of the file" not in str(again.cards)
 
 
 @pytest.mark.spec("ARBORA-ACP-R001.11.6")
