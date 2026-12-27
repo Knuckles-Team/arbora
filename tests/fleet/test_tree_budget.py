@@ -159,7 +159,7 @@ async def test_eighty_parts_end_at_the_budget_and_go_on_when_a_person_raises_it(
         while rows[again]["status"] not in {"succeeded", "failed"}:
             await asyncio.sleep(0.05)
     assert rows[again]["status"] == "succeeded"
-    record = await _read(host, raised["run_id"])
+    record = await _read(host, raised["task_id"])
     assert record["goes_on_from"] == task.id
     names = [name for name, _text in host.told.asked]
     assert len(names) == len({*names}) == PARTS + 1
@@ -181,7 +181,7 @@ async def test_a_tree_that_works_gets_a_higher_budget(host: Any) -> None:
     await until(lambda: len(host.told.asked) == 2)
     run_id = first_item(host).rpartition(":")[2]
     raised = await _raise(host, run_id, tokens=2 * 10**6)
-    assert raised["run_id"] == run_id
+    assert (raised["run_id"], raised["task_id"]) == (run_id, run_id)
     assert raised["budget"]["limit"] == {"tokens": 2 * 10**6}
     with pytest.raises(OperationRefused) as lower:
         await _raise(host, run_id, tokens=10)

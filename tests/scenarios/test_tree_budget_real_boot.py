@@ -240,7 +240,7 @@ def test_a_budget_ends_the_tree_and_only_its_person_goes_on(tmp_path: Path) -> N
         more = {"run_id": run, "budget": {"seconds": 900}}
         raised = person._keyed(person.asks, "agents.tasks.raise_budget", more)["value"]
         assert raised["run_id"] != run
-        second = _ended(person, raised["run_id"])
+        second = _ended(person, raised["task_id"])
         assert second["state"] == "done", json.dumps(second)
         assert (
             second["budget"]["spent"]["seconds"] > first["budget"]["spent"]["seconds"]

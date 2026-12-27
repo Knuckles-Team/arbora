@@ -270,7 +270,8 @@ async def raise_budget(
         authority.limits.raised(now, more)
         if item.get("status") not in _TERMINAL:
             account = await authority.budgets.raise_to(run_id, more)
-            return {"run_id": run_id, "budget": _shown(account)}
+            task_id = str(item["work_item_id"]).removeprefix(work_items.RUN_ITEM)
+            return _raised(run_id, task_id, account)
         return await _go_on(authority, session, item, more, key)
     except ValueError as lower:
         raise _refused(f"{lower} is not higher than the budget now") from None
@@ -306,7 +307,12 @@ async def _go_on(
         goes_on=GoesOn(run_id, before, done),
     )
     now = str(task.metadata["arbora"]["runId"])
-    return {"run_id": now, "budget": _shown(await authority.budgets.read(now))}
+    return _raised(now, task.id, await authority.budgets.read(now))
+
+
+def _raised(run_id: str, task_id: str, account: Account) -> dict[str, Any]:
+    """The run that works now, the task by which its person reads it, and its budget."""
+    return {"run_id": run_id, "task_id": task_id, "budget": _shown(account)}
 
 
 class GoesOn:

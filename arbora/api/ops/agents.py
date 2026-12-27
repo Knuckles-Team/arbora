@@ -296,6 +296,8 @@ class BudgetRaise(Params):
 class BudgetRaised(Params):
     #: The run that works now; a new one when the named one had ended.
     run_id: str = Field(min_length=1, max_length=512)
+    #: Its task, by which ``agents.tasks.get`` reads it.
+    task_id: str = Field(min_length=1, max_length=512)
     budget: BudgetShown
 
 
