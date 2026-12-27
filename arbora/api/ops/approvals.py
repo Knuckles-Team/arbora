@@ -51,6 +51,7 @@ from arbora.api.ops.approval_host import (
 from arbora.api.ops.approval_pages import ApprovalPages, read_items
 from arbora.api.registry import OpSpec, PrincipalRule
 from arbora.core.all_pages import all_pages
+from arbora.core.kept_text import said_before
 from arbora.run_origin import acts_in_run
 
 logger = logging.getLogger(__name__)
@@ -224,6 +225,7 @@ def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
         "approver_roles": list(props.get("approver_roles") or ()),
         "expires_at_ms": props.get("expires_at_ms"),
         **circumstances(lease),
+        **said_before(str(props.get("op_id", ""))),
     }
 
 

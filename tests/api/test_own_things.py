@@ -30,6 +30,7 @@ _RULE = {
 OWN = {
     "chats.delete": OwnThing.CONFIRMED,
     "identity.self.mfa.credentials.remove": OwnThing.FRESH_FACTOR,
+    "memories.delete": OwnThing.CONFIRMED,
     "messaging.links.remove": OwnThing.CONFIRMED,
     "schedules.delete": OwnThing.CONFIRMED,
 }

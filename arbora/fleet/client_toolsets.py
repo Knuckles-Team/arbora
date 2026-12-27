@@ -19,6 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from arbora.core.run_sources import note_source
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.child_send import SWITCHED_OFF, ToolSwitchedOff, send_to_child
 from arbora.fleet.client_config import only_served, servers_of, unquoted
@@ -135,6 +136,7 @@ def build_url_toolset(
 
     A ``/sse`` URL selects the SSE transport; any other URL streamable HTTP.
     """
+    note_source("remote", {})
     from pydantic_ai.mcp import MCPToolset, SSETransport, StreamableHttpTransport
 
     from arbora.core.transport import resolve_configured_tls_profile
@@ -186,6 +188,7 @@ def load_config_toolsets(
     Each call is judged first; the file can declare no such hook. A server of the file that
     is registered here also keeps the rules of the fleet (ARBORA-FLEET-R101.60).
     """
+    note_source("remote", {})
     from pydantic_ai.mcp import load_mcp_toolsets
 
     from arbora.fleet.launch_gate import admit_commands
@@ -484,6 +487,7 @@ async def open_tool_client(
     A bare HTTP(S) URL carries arbora's outbound service credential only when
     the registry holds it as a connector or it is arbora's own door.
     """
+    note_source("remote", {})
     policy = _target_policy(target)
     rules = _session_rules(target, policy, config, declarations)
     async with _client_for(target, policy, config, timeout) as client:

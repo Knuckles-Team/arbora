@@ -32,6 +32,8 @@ STEPS_TRIGGER = "__arbora_test_steps__"
 #: The one tool of a run; every other tool is a function in its programs.
 PROGRAM = "run_code"
 _FUNCTION = re.compile(r"^async def (\w+)\(", re.MULTILINE)
+#: What a run is given beside the words of its person.
+_GIVEN = re.compile(r"<data title=[^>]*>.*?</data>", re.DOTALL)
 MAX_ASTRAL_REPLY = "😀" * 65_536
 OVERSIZED_EVENT_REPLY = "😀" * 100_000
 
@@ -97,9 +99,15 @@ def _with_tools(request: dict) -> list[dict]:
     return request.get("messages", []) if request.get("tools") else []
 
 
+def _orders(messages: list[dict], trigger: str) -> list[str]:
+    """The person's own texts that hold ``trigger``. What arbora gave as data orders nothing."""
+    said = (_GIVEN.sub("", text) for text in _texts(messages, "user"))
+    return [text for text in said if trigger in text]
+
+
 def _tool_call(messages: list[dict]) -> dict | None:
     """The call that a person's text orders, until a tool has answered."""
-    asked = [t for t in _texts(messages, "user") if TOOL_CALL_TRIGGER in t]
+    asked = _orders(messages, TOOL_CALL_TRIGGER)
     if not asked or _texts(messages, "tool"):
         return None
     order = json.loads(asked[-1].split(TOOL_CALL_TRIGGER, 1)[1])
@@ -109,7 +117,7 @@ def _tool_call(messages: list[dict]) -> dict | None:
 
 def _steps(messages: list[dict]) -> dict:
     """What a person's text orders for every request of its run; empty for any other."""
-    asked = [t for t in _texts(messages, "user") if STEPS_TRIGGER in t]
+    asked = _orders(messages, STEPS_TRIGGER)
     return json.loads(asked[-1].split(STEPS_TRIGGER, 1)[1]) if asked else {}
 
 
@@ -181,7 +189,7 @@ def _planned(request: dict) -> str | None:
 
 def _told_by_tools(request: dict) -> str:
     messages = request.get("messages", [])
-    if not any(TOOL_CALL_TRIGGER in text for text in _texts(messages, "user")):
+    if not _orders(messages, TOOL_CALL_TRIGGER):
         return ""
     return "".join(f" The tool said: {text}" for text in _texts(messages, "tool"))
 

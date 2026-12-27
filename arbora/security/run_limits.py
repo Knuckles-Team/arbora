@@ -43,6 +43,8 @@ RUN_STEPS = frozenset(
         "approvals.get",
         "ecosystem.brief",
         "ecosystem.lookup",
+        "memories.recall",
+        "memories.record",
         "runs.envelope.record",
         "runs.result.record",
         "skills.friction.report",

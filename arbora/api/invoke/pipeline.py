@@ -137,6 +137,7 @@ from arbora.core.call_secrets import with_call_secrets
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
 from arbora.core.effect_left import watching
+from arbora.core.run_sources import note_source
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -1479,6 +1480,7 @@ async def _ask_connector(call: _Call) -> OpResult | OpError | None:
 
 async def _run(call: _Call) -> OpResult | OpError:
     """Bind, reserve, dispatch and record a call that passed its gates."""
+    note_source(call.op.id, call.arguments)
     bound = await _bind_caller(call)
     if isinstance(bound, OpError):
         return bound

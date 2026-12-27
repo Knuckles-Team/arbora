@@ -45,6 +45,7 @@ from arbora.api.domain.agent_host.port_services import (
     SummaryService,
     TechniqueMeasureService,
 )
+from arbora.api.ops.memories import RECORD_OP
 from arbora.api.ops.run_records import ENVELOPE_OP, RESULT_OP
 from arbora.core.answer_json import answer_default
 
@@ -64,7 +65,7 @@ def _run_key(op_id: str, params: Mapping[str, Any], run_ref: str) -> str:
 
 
 #: What the host records about a run in the name of its owner; no model reaches them.
-_HOST_RECORDS = frozenset({ENVELOPE_OP, RESULT_OP})
+_HOST_RECORDS = frozenset({ENVELOPE_OP, RECORD_OP, RESULT_OP})
 
 
 def _as_host(op_id: str, caller: Any) -> Any:

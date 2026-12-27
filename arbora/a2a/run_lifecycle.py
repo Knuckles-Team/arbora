@@ -18,6 +18,7 @@ from scion_sdk.privacy import persistence_reference
 from arbora.access.call_words import DeclaredOf
 from arbora.core.call_secrets import call_secrets, hidden
 from arbora.core.caller_line import no_line
+from arbora.core.run_sources import run_sources
 
 logger = logging.getLogger(__name__)
 
@@ -869,6 +870,7 @@ class RunLifecycle:
 
         with (
             call_secrets(),
+            run_sources(agent_name, run_id, known=not resumed, task=task_id),
             self.stops.working(item_id, worker_of(claim), session) as stop,
         ):
             return await self._work(

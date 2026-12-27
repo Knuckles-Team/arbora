@@ -173,13 +173,16 @@ def _ecosystem_ports(host: HostContext, services: Any, emit: Any) -> dict[str, A
         active_run_ref,
         run_principal_call,
     )
-    from arbora.agent_runs import run_tools
+    from arbora.agent_host.memory_port import MemoryOfRuns
+    from arbora.agent_runs import client_of_run, read_own_history, run_tools
+    from arbora.fleet.gated_model import current_run
 
     call = run_principal_call(services)
     intent = harness_host.intent_call(host.caches.tools, emit)
     return {
         "ecosystem_brief": brief_port(call, active_run_ref),
         "ecosystem_look": look_port(call, intent, active_run_ref, run_tools),
+        "run_memory": MemoryOfRuns(call, current_run, client_of_run, read_own_history),
     }
 
 

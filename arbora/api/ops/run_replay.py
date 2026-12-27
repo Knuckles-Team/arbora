@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
 from arbora.api.ops._common import Params
+from arbora.api.refusal_shapes import SENTENCE
 from arbora.run_records import RUN_EVENT_KINDS
 
 SCHEMA: Literal["arbora-run-events-v1"] = "arbora-run-events-v1"
@@ -15,6 +17,8 @@ MAX_PAGE_BYTES = 1_048_576
 MAX_HISTORY_EVENTS = 10_000
 #: A history that holds one kind which its reader does not know would show nothing at all.
 EVENT_KINDS = RUN_EVENT_KINDS
+_MEMORY_ID = re.compile(r"m-[0-9a-f]{32}")
+_MOST_MEMORIES = 50
 TERMINAL_KINDS = frozenset({"graph_complete", "error", "run_cancelled"})
 
 
@@ -102,7 +106,7 @@ def _event_identity(raw: dict[str, Any], run_id: str) -> tuple[int, str, str, st
 
 
 def _public_payload(raw: dict[str, Any]) -> dict[str, Any]:
-    payload: dict[str, Any] = {}
+    payload = _memory_of(raw)
     for key in (
         "status",
         "node",
@@ -125,6 +129,19 @@ def _public_payload(raw: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("invalid public summary")
         payload["summary"] = summary
     return payload
+
+
+def _memory_of(raw: dict[str, Any]) -> dict[str, Any]:
+    """Which memories a run got at its opening, by id and without a text, or why none."""
+    if raw.get("type") != "run_opened":
+        return {}
+    recalled, missing = raw.get("run_memory"), raw.get("missing")
+    if isinstance(recalled, dict):
+        found = recalled.get("memories")
+        named = [one for one in found or () if _MEMORY_ID.fullmatch(str(one))]
+        return {"memories": named[:_MOST_MEMORIES]}
+    why = missing.get("run_memory") if isinstance(missing, dict) else None
+    return {"without_memory": why} if SENTENCE.fullmatch(str(why or "")) else {}
 
 
 def _project_dependencies(raw: dict[str, Any], payload: dict[str, Any]) -> None:
