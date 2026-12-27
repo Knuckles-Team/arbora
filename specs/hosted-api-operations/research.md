@@ -170,7 +170,6 @@ The readiness clauses follow the code. These rows state behaviour that differs f
 - ARBORA-OPS-R018.1: only the schema reads use `owl:read`. SPARQL uses `sparql:read`, and inspection uses `validation:read`.
 - ARBORA-OPS-R019.1: an invisible source raises a lookup error, and the pipeline answers `INTERNAL`.
 - ARBORA-OPS-R020.4: repair approval has no plan step and refuses `PRECONDITION_FAILED`.
-- ARBORA-OPS-R021.1: the recommendation approval path still reads a `decide_runner` service.
 - ARBORA-OPS-R021.4.9: a foreign run reads like an owned run, with every capability false.
 - ARBORA-OPS-R022.1: an unbound work runner and a missing item answer `INTERNAL`, not a typed refusal.
 - ARBORA-OPS-R024.4.3: no code maps `MEMSYNC_NOT_AVAILABLE` to another code.

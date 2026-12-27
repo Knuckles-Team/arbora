@@ -53,8 +53,10 @@ ADMINISTRATOR_ONLY: Mapping[str, str] = MappingProxyType(
         "knowledge:curate": "decides what becomes shared knowledge",
         "query:nl:certify": "certifies a query for everybody",
         "registry:write": "changes which servers and peers are trusted",
+        "request:cancel": "ends an own running request of the engine",
         "security:read": "shows the open security findings of the whole tenant",
-        "service:control": "cancels running requests of the engine",
+        "service:control": "steers the engine for everybody",
+        "service:read": "shows the state and the load of the engine",
         "sessions:read": "shows the sessions of everybody, with times and costs",
         "skills:review": "publishes a skill to a higher tier",
         "webui:maintainer": "maintains the web page for everybody",
@@ -91,6 +93,7 @@ UNDECLARED: Mapping[str, str] = MappingProxyType(
     {
         "admin:fleet-catalog": "changes a server that somebody else registered",
         "kv:shared:write": "writes shared records",
+        "service:control": "ends a running request of somebody else",
     }
 )
 #: What an assistant changes in everyday work.

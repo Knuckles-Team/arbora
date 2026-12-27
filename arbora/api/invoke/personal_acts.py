@@ -139,8 +139,9 @@ FREE_INNER_ACTIONS: Mapping[str, frozenset[str]] = MappingProxyType(
 FREE_VALUES: Mapping[str, tuple[str, frozenset[str]]] = MappingProxyType(
     {"catalog.trust_flag.set": ("flag", _free("warning deprecation"))}
 )
-#: The operations whose body can state the approval of a person, and the field of that body.
-#: ``decide.recommendation.approve`` fills it from the verified caller; nobody else states it.
+#: The operations whose body can name the approval of a person, and the field of that body.
+#: They name the reference that ``decide.recommendation.approve`` answered, which the engine
+#: looks up; nobody states who approved.
 STATES_AN_APPROVAL: Mapping[str, str] = MappingProxyType(
     {
         "eg.coordination.DecisionLog": "op",
@@ -219,12 +220,14 @@ def is_personal(op_id: str, params: Any) -> bool:
 
 
 def _states_an_approval(op_id: str, params: Any) -> bool:
-    """Whether a commit states who approved it, or can not be read."""
+    """Whether a commit says itself who approved it, or can not be read."""
     field = STATES_AN_APPROVAL.get(op_id)
     if field is None:
         return False
     body = params.get(field) if isinstance(params, Mapping) else None
-    return not isinstance(body, Mapping) or body.get("approval") is not None
+    if not isinstance(body, Mapping):
+        return True
+    return not isinstance(body.get("approval"), str | None)
 
 
 def _part(value: Any, name: str) -> Any:

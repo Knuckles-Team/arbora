@@ -241,6 +241,16 @@ def test_no_role_holds_a_right_of_an_approver_or_of_a_service_alone(classes, rig
     assert not {s for s in rights[ASSISTANT] if classes[s] in ("admin", "domain")}
 
 
+@pytest.mark.parametrize("role", ROLES)
+def test_only_the_administrator_reads_the_state_of_the_engine_and_stops_its_work(
+    role, classes, rights
+):
+    """The engine names these rights apart; nobody got one that was refused before."""
+    engine = {"service:control", "service:read", "request:cancel"}
+    assert engine <= set(classes)
+    assert engine & rights[role] == (engine if role == ADMINISTRATOR else set())
+
+
 @pytest.mark.parametrize("role", [PERSON, ASSISTANT])
 def test_somebody_decided_on_each_right_of_a_person_and_an_assistant(role, rights):
     known = REVIEWED_READS | set(OWN_DATA) | ASSISTANT_WORK

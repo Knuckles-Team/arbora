@@ -441,7 +441,7 @@ def _inner_actions(method: str) -> set[str]:
 #: The personal inner actions of each method with one.
 PERSONAL_INSIDE = {
     "eg.cluster.FleetCatalog": "set_override clear_override",
-    "eg.coordination.DecisionLog": "approve_rule harness_adoption learn.move_pointer"
+    "eg.coordination.DecisionLog": "approve approve_rule harness_adoption learn.move_pointer"
     " learn.record_policy_review policy_activation promote_rule review revoke_rule"
     " writeback.approve",
     "eg.coordination.HarnessEdit": "transition",
@@ -761,6 +761,9 @@ def test_a_service_does_not_state_an_approval_either() -> None:
     refusal = content_refusal("decide.commit", stated, ())
     assert refusal is not None and refusal.details["reason"] == "stated_approval"
     assert content_refusal("decide.commit", {"request": {"record": {}}}, ()) is None
+    # The reference of an approval states nothing: the engine looks it up.
+    named = {"request": {"approval": "approval:1"}}
+    assert content_refusal("decide.commit", named, ()) is None
 
 
 @pytest.mark.parametrize(
@@ -771,21 +774,17 @@ def test_only_a_person_endorses_an_asset(flag: str, personal: bool) -> None:
     assert is_personal("catalog.trust_flag.set", {"flag": flag}) is personal
 
 
-def test_every_place_for_a_stated_approval_is_known() -> None:
+def test_no_request_of_the_engine_states_who_approved() -> None:
     """From the engine's contract: a new field of that kind fails here first."""
     holders = {
         name
         for name, model in _contract().items()
         if isinstance(model, type) and issubclass(model, BaseModel)
         for field in model.model_fields.values()
-        if "RecommendationApproval" in str(field.annotation)
+        if "RecordedApproval" in str(field.annotation)
     }
-    # The log entry is what the engine answers; the other two are requests.
-    assert holders == {
-        "DecisionLogEntry",
-        "DecisionCommitRequest",
-        "DecisionLogOpCommit",
-    }
+    # The log entry is what the engine answers.
+    assert holders == {"DecisionLogEntry"}
     assert set(STATES_AN_APPROVAL) == {"decide.commit", *(op_id for op_id, _ in STATED)}
 
 

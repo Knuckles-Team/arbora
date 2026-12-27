@@ -55,11 +55,13 @@ CARRIED: frozenset[str] = frozenset(
 NOT_CARRIED: frozenset[str] = frozenset(
     """
     admin:backup admin:cluster admin:connector-pack admin:decision-eval
-    admin:decision-fit admin:decision-log admin:fleet-catalog admin:ledger admin:outbox
-    admin:policy-evolution-store admin:sqlite-file agent:pack-control analytics:worker
-    approvals:decide approvals:read audit:operator blob:admin broker:ack broker:admin
-    broker:consume broker:publish capacity:admin capacity:lease capacity:read
-    capacity:throttle catalog:access-decide cdc:admin cep:admin channel:admin
+    admin:decision-fit admin:decision-log admin:fleet-catalog admin:ledger
+    admin:model-policy-register admin:outbox admin:policy-capability
+    admin:policy-evaluation-write admin:policy-evolution-store admin:sqlite-file
+    admin:training-run-write agent:pack-control analytics:worker approvals:decide
+    approvals:read audit:operator blob:admin broker:ack broker:admin broker:consume
+    broker:publish capacity:admin capacity:lease capacity:read capacity:throttle
+    catalog:access-decide cdc:admin cep:admin channel:admin connector:catalog-attest
     connector:write-back connector:write-back-read decide:commit events:write
     federation:admin finance:admin finance:approve-live-order fleet:control fleet:events
     governance:approve-schema-repair governance:approve-source-authority graph:admin
@@ -68,13 +70,13 @@ NOT_CARRIED: frozenset[str] = frozenset(
     kv:shared:write lane:cleanup lane:quota lane:reserve lease:read lease:write
     ledger:admin loops:control matview:admin mcp:admin memory:events node:admin
     observe:profile observe:read ops:admin ops:read rbac:approve-elevation
-    rbac:elevation rbac:elevation-read record:retire resource:host resource:reserve
-    retention:run runs:control scheduler:admin security:admin security:audit
-    security:audit-write security:bootstrap security:check security:read
+    rbac:elevation rbac:elevation-read record:retire request:cancel resource:host
+    resource:reserve retention:run runs:control scheduler:admin security:admin
+    security:audit security:audit-write security:bootstrap security:check security:read
     semantic:source-admit semantic:stage-claim semantic:stage-complete service:admin
-    service:control skills:review source:approve-query stream:admin telemetry:derive
-    timeseries:write txn:control udf:admin usage:write webhook:manage webui:admin
-    webui:maintainer webui:reader webui:user work:claim-capability
+    service:control service:read skills:review source:approve-query stream:admin
+    telemetry:derive timeseries:write txn:control udf:admin usage:write webhook:manage
+    webui:admin webui:maintainer webui:reader webui:user work:claim-capability
     """.split()
 )
 

@@ -285,6 +285,9 @@ def test_every_place_that_makes_an_actor_says_who_uses_it() -> None:
     assert makes and [f"{n}:{c.lineno}" for n, c in makes if not _said(c)] == []
     assert {n for n, c in calls if _said(c) == "SessionUse.REQUEST"} == {
         "identity/browser_runtime.py",  # the page's own sign-in
+        # A message of the account that a person connected. It names no client, so it is
+        # never the person's own word for an approval.
+        "mcp_server/chat_door.py",
         "security/anonymous.py",  # the one local person
         "security/request_identity.py",  # a signed delivery of a code host
         "security/system_session.py",  # arbora's own process

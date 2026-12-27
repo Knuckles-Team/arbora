@@ -4,8 +4,9 @@ The commit path runs only under the service executor so no caller can
 materialize an agent decision using only a human-scoped token. The handler
 sends the engine ``DecisionCommit`` method through the composition root's
 client; there is no runner seam. When the pinned policy requires approval the
-request carries the recommendation approval and the engine checks it, so the
-engine's ``APPROVAL_MISSING`` and ``APPROVAL_STALE`` pass through unchanged.
+request names the approval that a person gave with ``decide.recommendation.approve``.
+The engine checks it, so its ``APPROVAL_MISSING`` and ``APPROVAL_STALE`` pass through
+unchanged.
 """
 
 from __future__ import annotations
@@ -17,8 +18,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops._common import bound_service
-from arbora.api.ops._decide import committed_record, record_digest
+from arbora.api.ops._decide import record_of
 from arbora.api.ops.engine_calls import caller_body, engine_send
 from arbora.api.registry import (
     AuditClass,
@@ -86,32 +86,20 @@ APPROVE_SCOPE = "approvals:decide"
 async def handle_recommendation_approve(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Issue the approval receipt of one committed record, bound to its digest.
+    """Store the caller's approval of one decision record in the engine.
 
-    The scope is checked first and a refusal makes no engine call; the reviewer is the
-    verified caller; the receipt is committed by the service-executed ``decide.commit``.
+    The engine writes who approved and when, from the verified caller and its own clock.
+    The commit names the approval that this answers; the engine counts it for this record
+    and this digest only. The scope is checked first and a refusal makes no engine call.
     """
     if APPROVE_SCOPE not in (getattr(context.caller, "effective_scopes", None) or ()):
         raise OperationRefused("SCOPE_REQUIRED", {"missing_scopes": [APPROVE_SCOPE]})
-    record = await committed_record(context, params["record_id"])
-    if record_digest(record) != params["record_digest"]:
-        raise OperationRefused("PLAN_MISMATCH", {"reason": "the record changed"})
-    clock = context.services.get("now_ms")
-    approval = {
-        "record_id": params["record_id"],
-        "record_digest": params["record_digest"],
-        "reviewer_principal": str(context.caller.principal),
-        "approved_at_ms": int(clock()) if clock else 0,
-        "approval_revision": int(record.get("approval_revision", 0)) + 1,
-    }
-    runner = bound_service(
-        context, "decide_runner", reason="decide runner is not composed"
-    )
-    committed = await runner.commit(
-        {"record_id": params["record_id"], "approval": approval},
-        tenant=context.caller.tenant,
-    )
-    return {"value": {"approval": approval, "commit": dict(committed)}}
+    subject = {"approves": "record", **params}
+    asked = {"op": "approve", "subject": subject, "tenant_id": context.caller.tenant}
+    approval = record_of(await engine_send(context, "DecisionLog", {"op": asked}))
+    if approval.get("subject") != subject or not approval.get("approval_ref"):
+        raise OperationRefused("UNAVAILABLE", {"reason": "engine result mismatch"})
+    return {"value": {"approval": approval}}
 
 
 def operations() -> tuple[OpSpec, ...]:
@@ -119,7 +107,7 @@ def operations() -> tuple[OpSpec, ...]:
         OpSpec(
             id="decide.recommendation.approve",
             verb=Verb.ACT,
-            summary="Approve one committed recommendation by its record digest",
+            summary="Approve one recommendation by its record digest",
             examples=("approve this recommendation",),
             params=RecommendationApproveParams,
             result=RecommendationApproveResult,
@@ -159,7 +147,7 @@ def _commit_operations() -> tuple[OpSpec, ...]:
 
 specs = operations
 
-#: The approval commits through the decision log, which replays by the receipt (R863).
+#: The approval is one row of the engine's decision log (R863).
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "decide.recommendation.approve": "medulla:DecisionLog",

@@ -6,9 +6,11 @@ import asyncio
 
 import pytest
 
+from arbora.api.invoke.personal_acts import is_personal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import principal_rule
 from arbora.api.ops import decide
+from arbora.api.registry import PrincipalRule
 from arbora.core.claims import params_digest
 from tests.api._ops_support import service_context
 from tests.api._support import make_verified_caller
@@ -76,55 +78,67 @@ def test_absent_engine_client_refuses_unavailable() -> None:
 # --- recommendation approval (ARBORA-OPS-R863) ---------------------------------------------
 
 
-@pytest.mark.spec("ARBORA-OPS-R863")
-async def test_approval_commits_once_and_scope_refusal_precedes_engine(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.api.ops import _decide
+APPROVED = {"record_id": "r1", "record_digest": "a" * 64}
+
+
+def _approval(**changed: object) -> dict[str, object]:
+    """What the engine answers: it wrote who approved and when."""
+    return {
+        "approval_ref": "approval:" + "b" * 64,
+        "approved_at_ms": 99,
+        "reviewer_principal": "principal:one",
+        "subject": {"approves": "record", **APPROVED},
+        **changed,
+    }
+
+
+async def _approve(
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, object], *scopes: str
+) -> tuple[object, list]:
     from tests.api._engine_double import EngineDouble
     from tests.api._engine_double import context as engine_context
 
-    (approve,) = [
-        o for o in decide.operations() if o.id == "decide.recommendation.approve"
-    ]
-    assert approve.principals.name == "HUMAN" and approve.scopes == {"approvals:decide"}
-
-    stored = {"answer": "go", "approval_revision": 2}
+    ops = {op.id: op for op in decide.operations()}
     engine = EngineDouble(monkeypatch)
-    engine.serve("DecisionLog", lambda p: stored)
-    engine.install(_decide)
-    commits: list[dict] = []
+    engine.serve("DecisionLog", lambda _params: answer)
+    engine.install()
+    context = engine_context(scopes=frozenset(scopes))
+    try:
+        return await decide.handle_recommendation_approve(
+            context, APPROVED, ops["decide.recommendation.approve"]
+        ), engine.sent
+    except OperationRefused as refused:
+        return refused.code, engine.sent
 
-    class _Runner:
-        async def commit(self, request, *, tenant):
-            commits.append(request)
-            return {"committed": True}
 
-    context = engine_context(scopes=frozenset({"approvals:decide"}))
-    context.services = {"decide_runner": _Runner(), "now_ms": lambda: 99}
-    digest = _decide.record_digest(stored)
-    result = await decide.handle_recommendation_approve(
-        context, {"record_id": "r1", "record_digest": digest}, approve
-    )
-    assert commits == [{"record_id": "r1", "approval": result["value"]["approval"]}]
-    assert result["value"]["approval"] == {
-        "record_id": "r1",
-        "record_digest": digest,
-        "reviewer_principal": "principal:one",
-        "approved_at_ms": 99,
-        "approval_revision": 3,
-    }
-    with pytest.raises(OperationRefused) as mismatch:
-        await decide.handle_recommendation_approve(
-            context, {"record_id": "r1", "record_digest": "0" * 64}, approve
-        )
-    assert mismatch.value.code == "PLAN_MISMATCH" and len(commits) == 1
+@pytest.mark.spec("ARBORA-OPS-R863")
+async def test_a_person_approves_one_record_and_the_engine_writes_who(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said, sent = await _approve(monkeypatch, _approval(), "approvals:decide")
+    assert said == {"value": {"approval": _approval()}}
+    ((method, params, *_),) = sent
+    assert method == "DecisionLog"
+    asked = params["op"]
+    # The request names nobody: the approver is the verified caller.
+    assert set(asked) == {"op", "subject", "tenant_id"}
+    assert (asked["op"], asked["subject"]) == ("approve", _approval()["subject"])
 
-    engine.sent.clear()
-    outside = engine_context(scopes=frozenset())
-    outside.services = context.services
-    with pytest.raises(OperationRefused) as scope:
-        await decide.handle_recommendation_approve(
-            outside, {"record_id": "r1", "record_digest": digest}, approve
-        )
-    assert scope.value.code == "SCOPE_REQUIRED" and engine.sent == []
+
+@pytest.mark.spec("ARBORA-OPS-R863")
+async def test_an_approval_needs_the_right_and_counts_for_the_named_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert await _approve(monkeypatch, _approval()) == ("SCOPE_REQUIRED", [])
+    other = _approval(subject={"approves": "record", **APPROVED, "record_id": "r2"})
+    said, _ = await _approve(monkeypatch, other, "approvals:decide")
+    assert said == "UNAVAILABLE"
+
+
+def test_only_a_person_may_call_it_and_never_a_run() -> None:
+    ops = {op.id: op for op in decide.operations()}
+    assert ops["decide.recommendation.approve"].principals is PrincipalRule.HUMAN
+    assert is_personal("decide.recommendation.approve", APPROVED)
+    # The engine's own method does the same act, so it is as personal.
+    direct = {"op": {"op": "approve", "subject": {"approves": "record", **APPROVED}}}
+    assert is_personal("eg.coordination.DecisionLog", direct)

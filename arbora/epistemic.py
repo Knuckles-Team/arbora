@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 PLACEMENT_READ_SCOPE = "cluster:placement-read"
 TOPOLOGY_READ_SCOPE = "cluster:topology-read"
-SERVICE_CONTROL_SCOPE = "service:control"
+SERVICE_READ_SCOPE = "service:read"
 
 
 class AuthorityError(PermissionError):
@@ -621,7 +621,7 @@ class TopologyAdapter:
 
     async def health(self, context: ClientContext, graph: str) -> Mapping[str, Any]:
         async with self._pool.bind(
-            context, graph, required_scope=SERVICE_CONTROL_SCOPE
+            context, graph, required_scope=SERVICE_READ_SCOPE
         ) as client:
             return await client.health()
 

@@ -175,7 +175,7 @@ def test_topology_adapter_enforces_exact_policy_and_propagates_context() -> None
         authority = context(
             adapter.PLACEMENT_READ_SCOPE,
             adapter.TOPOLOGY_READ_SCOPE,
-            adapter.SERVICE_CONTROL_SCOPE,
+            adapter.SERVICE_READ_SCOPE,
         )
         placement = await topology.placement(authority, "tenant:a:graph")
         snapshot = await topology.topology(authority, "tenant:a:graph")
