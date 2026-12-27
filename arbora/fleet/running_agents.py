@@ -221,7 +221,14 @@ class _OwnRuns:
             item_id = self._identity.opaque_work_item_id(run_id)
         except ValueError:  # the id of a plan run stands in its record only
             return None
-        return work_items.get_work_item(self._engine, item_id)
+        return self._record(item_id)
+
+    def _record(self, item_id: str) -> Mapping[str, Any] | None:
+        """The record of a run; the engine shows other people's only to the process."""
+        item = work_items.get_work_item(self._engine, item_id)
+        if item is not None or not controls_every_run(self._session):
+            return item
+        return work_items.get_work_item(work_items.own_runs(self._engine), item_id)
 
     def _pages(self, match: Mapping[str, str]) -> Iterator[Any]:
         def read(cursor: str | None) -> Any:

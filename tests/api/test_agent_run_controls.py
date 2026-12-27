@@ -14,6 +14,7 @@ from arbora.api.ops.ports import OperationPorts
 from arbora.api.registry import Effect, Idempotency
 from arbora.core.run_graph import PARENT_KEY
 from arbora.fleet.running_agents import EngineRunningAgents
+from arbora.security.actor_context import SessionUse
 from tests.api._knowledge_support import NO_OP
 from tests.fleet.test_run_pauses import TENANT, DurableStore
 from tests.fleet.test_running_agents_read import Identity, _item, _noop_session
@@ -111,6 +112,44 @@ async def test_a_foreign_or_ended_run_is_not_found_and_is_never_written() -> Non
             assert refused.value.code == "NOT_FOUND"
             assert refused.value.details == {"resource": "agent"}  # no existence hint
     assert all(work_items.paused_at(r) is None for r in store.rows[TENANT])
+
+
+class _OwnRowsOnly:
+    """The engine before one person: it shows them no run of anybody else."""
+
+    def __init__(self, store: DurableStore, person: str) -> None:
+        self._store, self._person = store, person
+
+    def get(self, **asked: Any) -> Any:
+        row = self._store.get(**asked)
+        return row if work_items.owner_ref_of(row) == f"owner:{self._person}" else None
+
+    def list(self, **asked: Any) -> Any:
+        return self._store.list(**asked)
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.6")
+@pytest.mark.parametrize("scopes", [{"ops:admin"}, set()])
+async def test_only_an_administrator_pauses_a_run_the_engine_hides_from_them(
+    scopes: set[str],
+) -> None:
+    store = DurableStore([_item("w1", "alice", "running")])
+    context = _context(store, "chief")
+    session = context.caller.session
+    session.scopes = frozenset(scopes)
+    session.actor = SimpleNamespace(used_by=SessionUse.REQUEST)
+    context.services["task_plan_work_engine"] = SimpleNamespace(
+        work_items=_OwnRowsOnly(store, "chief"),
+        run_notes=lambda: SimpleNamespace(work_items=store),
+    )
+    if not scopes:
+        with pytest.raises(OperationRefused) as refused:
+            await _call(context, "agents.tasks.pause", "run-w1")
+        assert refused.value.code == "NOT_FOUND"
+        return
+    paused = await _call(context, "agents.tasks.pause", "run-w1")
+    assert paused == {"run_id": "run-w1", "state": "paused"}
+    assert await _states(_context(store)) == {"run-w1": "paused"}
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
