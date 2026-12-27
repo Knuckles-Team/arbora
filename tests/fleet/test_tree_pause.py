@@ -386,7 +386,7 @@ async def test_a_pause_has_no_end_of_its_own_and_reminds_its_person_once(
 @pytest.mark.spec("ARBORA-CAPACITY-R756.3")
 def test_the_pause_is_shown_per_step_and_for_the_tree(store: DurableStore) -> None:
     def shown() -> dict[str, tuple[str, list[str], str]]:
-        agents = project(list(store.rows[TENANT]), [], tenant=TENANT)
+        agents = project(list(store.rows[TENANT]))
         return {
             one.run_id.removeprefix("run-"): (
                 one.state,
