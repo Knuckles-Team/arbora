@@ -35,3 +35,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T029 [US2] ARBORA-ACP-R001.11.15 The history of a session names each step.
 - [x] T030 [US2] ARBORA-ACP-R001.11.16 A planned end of arbora ends its folder runs first.
 - [x] T031 [US2] ARBORA-ACP-R001.11.17 A turn may work longer than one sign-in lasts.
+- [x] T032 [US2] ARBORA-ACP-R001.11.18 A turn works on without its connection.
