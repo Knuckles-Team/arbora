@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import acp
@@ -15,6 +15,7 @@ from arbora.builtin_agents.catalog import FOLDER_TOOLS
 from .bypass_here import NO_BYPASS_HERE, FolderBypass
 from .client_transport import ClientTransport
 from .effect_book import EffectBook
+from .kept_steps import FolderSteps
 from .outgoing import OutgoingCall, Standing, never_stands, sending
 from .run_question import PersonsAnswer, RunQuestions
 
@@ -89,6 +90,8 @@ class FolderRun:
     #: What a yes for the session covers, judged by the admission of the session.
     standing: Standing = never_stands
     bypass: FolderBypass = NO_BYPASS_HERE
+    #: What the history keeps of the steps of this run.
+    steps: FolderSteps = field(default_factory=FolderSteps)
 
     @property
     def after_secrets(self) -> bool:

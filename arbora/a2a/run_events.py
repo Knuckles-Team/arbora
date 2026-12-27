@@ -20,7 +20,13 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-from arbora.access.call_words import NOTHING_SAID, Declared, DeclaredOf, shown_call
+from arbora.access.call_words import (
+    NOTHING_SAID,
+    Declared,
+    DeclaredOf,
+    ShownCall,
+    shown_call,
+)
 from arbora.api.invoke.screening import ScreenSettings, redact_result
 from arbora.core.answer_json import written
 from arbora.core.call_secrets import current_secrets, hidden
@@ -60,6 +66,29 @@ async def nothing_said(_server: str, _tool: str) -> Declared:
     return NOTHING_SAID
 
 
+def _went_well(part: Any) -> bool:
+    returned = getattr(part, "part_kind", "") == "tool-return"
+    return returned and getattr(part, "outcome", None) in (None, "success")
+
+
+def _said(part: Any) -> str:
+    """The answer of a tool as the model reads it."""
+    said = getattr(part, "model_response_str", None)
+    return said() if said else str(getattr(part, "content", ""))
+
+
+def _step_begun(steps: Any, part: Any) -> dict[str, Any] | None:
+    """What is kept of a call when it is a step in the folder of a person."""
+    if steps is None:
+        return None
+    try:
+        args = part.args_as_dict()
+    except ValueError:  # The model wrote no valid arguments; the run tells it so.
+        args = {}
+    begun: dict[str, Any] | None = steps.begun(part.tool_call_id, part.tool_name, args)
+    return begun
+
+
 class RunEventObserver:
     """Publish one run's text deltas, tool calls and tool results."""
 
@@ -71,11 +100,14 @@ class RunEventObserver:
         context_id: str,
         screen: ScreenSettings,
         declared: DeclaredOf = nothing_said,
+        steps: Any = None,
         show: Callable[[dict[str, Any]], None] | None = None,
         flush_chars: int = FLUSH_CHARS,
     ) -> None:
         self._screen = screen
         self._declared = declared
+        #: What stays of a step in the folder of a person; ``None`` for every other run.
+        self._steps = steps
         #: The calls whose answer no event shows, and what stands there instead.
         self._unshown: dict[str, str] = {}
         self._publish = publish
@@ -116,24 +148,32 @@ class RunEventObserver:
             await self._called(event.part)
         elif kind == "function_tool_result":
             await self.flush()
-            part = event.part
-            await self._tool(
-                "tool-result",
-                getattr(part, "tool_call_id", ""),
-                getattr(part, "tool_name", None) or "",
-                {
-                    "result": self._answer(part),
-                    "ok": getattr(part, "part_kind", "") == "tool-return"
-                    and getattr(part, "outcome", None) in (None, "success"),
-                },
-            )
+            await self._answered(event.part)
 
     async def _called(self, part: Any) -> None:
-        shown = await shown_call(part.tool_name, part.args, self._declared)
+        shown = await self._shown(part)
         if shown.instead:
             self._unshown[part.tool_call_id] = shown.instead
         detail = {"args": self._bounded(shown.arguments)}
         await self._tool("tool-call", part.tool_call_id, part.tool_name, detail)
+
+    async def _shown(self, part: Any) -> ShownCall:
+        step = _step_begun(self._steps, part)
+        if step is not None:
+            return ShownCall(step)
+        return await shown_call(part.tool_name, part.args, self._declared)
+
+    async def _answered(self, part: Any) -> None:
+        call_id = getattr(part, "tool_call_id", "")
+        step = None if self._steps is None else self._steps.ended(call_id, _said(part))
+        if step is not None:
+            text, state = step
+            detail = {"result": self._bounded(text), "ok": state == "done"}
+            detail["state"] = state
+        else:
+            detail = {"result": self._answer(part), "ok": _went_well(part)}
+        name = getattr(part, "tool_name", None) or ""
+        await self._tool("tool-result", call_id, name, detail)
 
     def _answer(self, part: Any) -> str:
         """The answer of a tool, or its size when it holds secrets."""

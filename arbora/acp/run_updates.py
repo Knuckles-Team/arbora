@@ -27,12 +27,13 @@ from pydantic_ai.messages import (
     ToolCallPart,
 )
 
+from arbora.a2a.kept_steps import KeptStep
 from arbora.access.call_words import NOTHING_SAID, Declared, DeclaredOf, shown_call
 from arbora.core.call_secrets import CallSecrets, current_secrets, hidden
 
 from .effects import Effect
 
-__all__ = ["RunUpdates", "nothing_said"]
+__all__ = ["RunUpdates", "kept_card", "missing_card", "nothing_said"]
 
 #: The longest piece of text in one update, and the longest shown tool answer.
 CHUNK = 4096
@@ -99,6 +100,39 @@ def _failed(content: Any) -> bool:
 def _answer_of(part: Any) -> str:
     said = getattr(part, "model_response_str", None)
     return said() if said else ""
+
+
+def _args_of(step: KeptStep) -> dict[str, Any]:
+    try:
+        args = json.loads(step.args)
+    except ValueError:  # It was cut, so only the name of the tool is shown.
+        return {}
+    return args if isinstance(args, dict) else {}
+
+
+def kept_card(step: KeptStep, turn: int) -> Any:
+    """One step of an earlier turn as one card that has ended."""
+    about = {"history": True, "state": step.state}
+    if step.parent:
+        about |= {"parent": f"{turn}:{step.parent}", "seq": step.seq}
+    text = [acp.tool_content(acp.text_block(step.result))] if step.result else None
+    card = acp.start_tool_call(
+        f"{turn}:{step.id}",
+        _title(step.tool, _args_of(step)),
+        kind=_KINDS.get(step.tool, "other"),
+        status="completed" if step.state == "done" else "failed",
+        content=text,
+    )
+    card.field_meta = {"arbora": about}
+    return card
+
+
+def missing_card(turn: int) -> Any:
+    """Says that steps of an earlier turn are not shown."""
+    title = "Some steps of this turn are not shown"
+    card = acp.start_tool_call(f"{turn}:missing", title, status="completed")
+    card.field_meta = {"arbora": {"history": True, "state": "left out"}}
+    return card
 
 
 class RunUpdates:

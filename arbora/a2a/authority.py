@@ -376,6 +376,7 @@ class WorkItemA2AAuthority:
                 engine=lambda: self._engine()[0],
                 runs=lambda: self._engine()[1],
                 questions=lambda: self.questions,
+                events=lambda: self.events,
                 config=config,
             ),
             pauses=RunPauses.of(self.work_engine, config, ports),

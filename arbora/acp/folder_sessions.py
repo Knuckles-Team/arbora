@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from arbora.a2a.kept_steps import KeptStep, read_steps
 from arbora.folder_runs import FOLDER_KEY, SECRETS_KEY, SESSION_KEY
 from arbora.run_records import read_run_records
 from arbora.security.session import use_session
@@ -48,8 +49,21 @@ _ENDS_IN_S, _LOOK_S = 10.0, 0.2
 Stop = Callable[[str], Awaitable[None]]
 
 
-#: What the person asked, and what the run answered.
-Turn = tuple[str, str]
+@dataclass(frozen=True)
+class PastTurn:
+    """What the person asked, what the run did in the folder, and what it answered."""
+
+    asked: str
+    answer: str
+    steps: Sequence[KeptStep] = ()
+    #: Whether steps are missing: there was no room for them, or they can not be read.
+    lacks_steps: bool = False
+
+    @property
+    def size(self) -> int:
+        texts = [self.asked, self.answer]
+        texts += [part for one in self.steps for part in (one.args, one.result)]
+        return sum(len(text.encode()) for text in texts)
 
 
 class SessionUnknown(LookupError):
@@ -113,6 +127,13 @@ async def _ask_to_let_go(
 
 def _changed(item: Mapping[str, Any]) -> int:
     return int(item.get("updated_at_ms") or 0)
+
+
+def _that_fits(turn: PastTurn, room: int) -> PastTurn:
+    """The turn, without its steps when only its two texts have room."""
+    if turn.size <= room:
+        return turn
+    return PastTurn(turn.asked, turn.answer, lacks_steps=bool(turn.steps))
 
 
 def _began(item: Mapping[str, Any]) -> int:
@@ -205,17 +226,21 @@ class FolderSessions:
                 return str(item["work_item_id"]).removeprefix(RUN_ITEM)
         return None
 
-    async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
+    async def turns(self, stored: Stored, most: int) -> tuple[list[PastTurn], int]:
         """The newest turns that fit in ``most`` bytes, and how many are left out."""
-        told: list[Turn] = []
+        told: list[PastTurn] = []
         for item in reversed(stored.items):
-            asked = str(item["metadata"].get("description") or "")
-            turn = asked, await self._answer(item)
-            most -= sum(len(text.encode()) for text in turn)
+            turn = _that_fits(await self._turn(item), most)
+            most -= turn.size
             if most < 0:
                 break
             told.append(turn)
         return told[::-1], len(stored.items) - len(told)
+
+    async def _turn(self, item: Mapping[str, Any]) -> PastTurn:
+        asked = str(item["metadata"].get("description") or "")
+        steps, whole = await read_steps(self._authority.events, item)
+        return PastTurn(asked, await self._answer(item), steps, lacks_steps=not whole)
 
     async def _answer(self, item: Mapping[str, Any]) -> str:
         name = str(item["work_item_id"]).removeprefix(RUN_ITEM)
@@ -304,7 +329,7 @@ class CallerSessions:
         with use_session(session := self.caller()):
             await self.sessions.free(session, session_id, stop)
 
-    async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
+    async def turns(self, stored: Stored, most: int) -> tuple[list[PastTurn], int]:
         with use_session(self.caller()):
             return await self.sessions.turns(stored, most)
 

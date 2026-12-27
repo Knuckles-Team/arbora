@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Iterator
 from typing import Any, NoReturn, Protocol
 
 import acp
@@ -12,11 +12,13 @@ from .client_words import validate_session_options, wants_folder_only
 from .folder_sessions import (
     CallerSessions,
     Holder,
+    PastTurn,
     SessionElsewhere,
     SessionUnknown,
     Stop,
     Stored,
 )
+from .run_updates import kept_card, missing_card
 
 __all__ = ["StoredSessions", "session_capabilities"]
 
@@ -52,6 +54,17 @@ async def _found[T](asked: Awaitable[T]) -> T:
         raise acp.RequestError.invalid_params({"reason": "unknown_session"}) from None
     except SessionElsewhere as held:
         raise _refusal(held.reason) from None
+
+
+def _shown_again(turn: PastTurn, number: int) -> Iterator[Any]:
+    """The updates that bring one earlier turn back, in the order of the run."""
+    if turn.asked:
+        yield acp.update_user_message_text(turn.asked)
+    yield from (kept_card(step, number) for step in turn.steps)
+    if turn.lacks_steps:
+        yield missing_card(number)
+    if turn.answer:
+        yield acp.update_agent_message_text(turn.answer)
 
 
 class StoredSessions:
@@ -115,13 +128,9 @@ class StoredSessions:
 
     async def _replay(self, session_id: str, stored: Stored) -> int:
         turns, left_out = await self._sessions.turns(stored, self._most)
-        for asked, answer in turns:
-            for text, update in (
-                (asked, acp.update_user_message_text),
-                (answer, acp.update_agent_message_text),
-            ):
-                if text:
-                    await self._host._send_update(session_id, update(text))
+        for number, turn in enumerate(turns):
+            for update in _shown_again(turn, number):
+                await self._host._send_update(session_id, update)
         return left_out
 
     async def hold(self, session_id: str, *, take: bool = False) -> None:

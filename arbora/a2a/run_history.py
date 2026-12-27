@@ -19,9 +19,11 @@ from arbora.a2a.run_worker import accepted_ms
 from arbora.api.invoke.asked_questions import QuestionState, plan_ref_of
 from arbora.api.invoke.screening import redact_result, screen_settings
 from arbora.core.call_ending import CallEnding
+from arbora.folder_runs import SESSION_KEY
 from arbora.work_items import run_id_of
 
 from .event_log import FAILURE_KEY
+from .kept_steps import as_lines, read_steps
 from .run_questions import calls_of, states_of
 from .run_worker import refusal_text
 
@@ -33,6 +35,9 @@ logger = logging.getLogger(__name__)
 MAX_TURNS = 20
 MAX_TEXT = 8_192
 MAX_TOTAL = 32_768
+#: Of so many of the newest turns in a folder the steps are named, and in how much text.
+STEP_TURNS = 5
+MAX_STEPS = 4_096
 _PAGE = 100
 #: The engine looks through 1,024 rows for a page, whatever they are, and a page can be
 #: empty. So a run follows the pages to their end, and stops only in a very large graph.
@@ -48,6 +53,10 @@ _NOT_ALL = " Arbora stopped before it had looked at everything, so earlier talk 
 _NOTHING_FOUND = "(No earlier talk was found so far.)"
 _NO_TEXT = "(No text.)"
 _UNREADABLE = "(The answer of this run can not be read any more.)"
+_STEPS = (
+    "[arbora: what this run did in the folder of the person, as it ended then{lacks}]"
+)
+_NOT_READ = "; not every step could be read"
 _NOW = "[arbora: the questions of this run to the person, as they stand now]"
 _WORDS: Mapping[QuestionState, str] = MappingProxyType(
     {
@@ -165,12 +174,14 @@ class RunHistory:
         runs: Callable[[], Any],
         questions: Callable[[], Any],
         config: Any,
+        events: Callable[[], Any] = lambda: None,
     ) -> None:
         self._list_page = list_page
         self._reply = reply
         self._engine = engine
         self._runs = runs
         self._questions = questions
+        self._events = events
         self._config = config
 
     @property
@@ -189,10 +200,20 @@ class RunHistory:
         newest = await asyncio.to_thread(self._newest, owner, ended[-MAX_TURNS:])
         if not newest:
             return _NOTHING[whole]
-        turns = _within([await self._turn(owner.session, item) for item in newest])
+        turns = _within(await self._told(owner.session, newest))
         older = len(ended[:-MAX_TURNS])
         lacks = _lacks(older + len(newest) - len(turns), whole)
         return _envelope(turns, lacks, run_id_of(newest[-1]))
+
+    async def _told(
+        self, session: Any, newest: Sequence[Mapping[str, Any]]
+    ) -> list[tuple[str, str]]:
+        """Each turn as its request and its answer, with the steps of the last ones."""
+        told = [await self._turn(session, item) for item in newest[:-STEP_TURNS]]
+        for item in newest[-STEP_TURNS:]:
+            asked, said = await self._turn(session, item)
+            told.append((asked, "\n\n".join([said, *await self._steps(item)])))
+        return told
 
     def _newest(
         self, owner: Any, ended: Sequence[Mapping[str, Any]]
@@ -229,6 +250,18 @@ class RunHistory:
         asked = self._masked(str(said_first or _NO_TEXT))
         said = self._masked(await asyncio.to_thread(self._answer, item))
         return _cut(asked), "\n\n".join([_cut(said), *await self._asked(session, item)])
+
+    async def _steps(self, item: Mapping[str, Any]) -> list[str]:
+        """What a run did in the folder of the person, so that the next one knows it."""
+        log = self._events()
+        if log is None or SESSION_KEY not in (item.get("metadata") or {}):
+            return []
+        steps, whole = await read_steps(log, item)
+        lines = as_lines(steps)
+        if not lines:
+            return []
+        header = _STEPS.format(lacks="" if whole else _NOT_READ)
+        return [_cut(self._masked("\n".join([header, *lines])), MAX_STEPS)]
 
     def _masked(self, text: str) -> str:
         return str(redact_result(text, screen_settings(self._config))[0])
