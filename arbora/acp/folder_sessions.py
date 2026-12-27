@@ -10,9 +10,9 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from arbora.a2a.kept_steps import KeptStep, read_steps
 from arbora.folder_runs import FOLDER_KEY, SECRETS_KEY, SESSION_KEY
@@ -21,6 +21,9 @@ from arbora.security.session import use_session
 from arbora.work_items import RUN_ITEM
 
 from .effect_book import EFFECT_KIND, reads_secrets, states_of
+
+if TYPE_CHECKING:
+    from .carried_turn import CarriedTurn
 
 __all__ = [
     "CallerSessions",
@@ -88,6 +91,9 @@ class Holder(Protocol):
     async def let_go(self, session_id: str) -> None:
         """End the turn of the session here and forget it."""
 
+    def turn_of(self, session_id: str) -> CarriedTurn | None:
+        """The turn that works in the session, when there is one."""
+
 
 @dataclass(frozen=True)
 class Stored:
@@ -107,6 +113,11 @@ class Stored:
     def updated_at(self) -> str:
         moment = max(_changed(item) for item in self.items) / 1000
         return datetime.fromtimestamp(moment, UTC).isoformat()
+
+    def before(self, item_id: str) -> Stored:
+        """The session without the turn that works now."""
+        ended = [one for one in self.items if one["work_item_id"] != item_id]
+        return replace(self, items=ended)
 
 
 #: The one connection of each open session with its loop, by the owner and the session.
@@ -298,6 +309,19 @@ class FolderSessions:
                 raise SessionElsewhere(session_id)
         self._holders[key] = holder, asyncio.get_running_loop()
 
+    def turn(self, session: Any, session_id: str) -> CarriedTurn | None:
+        """The turn that works in the session, when this loop can carry it on."""
+        held = self._holders.get((self._owner(session), session_id))
+        if held is None or held[1] is not asyncio.get_running_loop():
+            return None
+        return held[0].turn_of(session_id)
+
+    def hand_over(self, session_id: str, before: Holder, holder: Holder) -> None:
+        """Make ``holder`` the holder of a session that ``before`` holds."""
+        for key, held in tuple(self._holders.items()):
+            if key[1] == session_id and held[0] is before:
+                self._holders[key] = holder, held[1]
+
     def let_go(self, session_id: str, holder: Holder) -> None:
         """Free a session; a caller whose rights have ended can still do this."""
         for key, held in tuple(self._holders.items()):
@@ -340,6 +364,9 @@ class CallerSessions:
     async def delete(self, session_id: str) -> None:
         with use_session(session := self.caller()):
             await self.sessions.delete(session, session_id)
+
+    def turn(self, session_id: str) -> CarriedTurn | None:
+        return self.sessions.turn(self.caller(), session_id)
 
     async def hold(self, session_id: str, holder: Holder, *, take: bool) -> None:
         await self.sessions.hold(self.caller(), session_id, holder, take=take)

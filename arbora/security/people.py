@@ -311,6 +311,17 @@ def _arrival_of(person: Any) -> Arrival:
     return Arrival(person.principal_id, tuple(sorted(person.roles)))
 
 
+def person_since(reading: PersonReading, started: int) -> Any:
+    """The person of a reading, for work that began at ``started``.
+
+    Raises:
+        PersonRefused: an administrator ended all sessions since then.
+    """
+    if reading.cutoff.ends_run(started):
+        raise PersonRefused("TOKEN_SUPERSEDED")
+    return reading.person
+
+
 class DirectoryPeople:
     """Name the person of a verified provider token by their id in the engine."""
 
@@ -798,10 +809,11 @@ class DirectoryPeople:
         Raises:
             PersonRefused: also when an administrator ended all sessions since then.
         """
-        reading = await self._read(principal)
-        if reading.cutoff.ends_run(started):
-            raise PersonRefused("TOKEN_SUPERSEDED")
-        return reading.person
+        return person_since(await self._read(principal), started)
+
+    async def reading(self, principal: str) -> PersonReading:
+        """The account, its rights and its cutoff, read together now."""
+        return await self._read(principal)
 
     async def sessions_ended(self, principal: str, started: int) -> bool:
         """Whether all sessions of the person were ended after work began at ``started``.

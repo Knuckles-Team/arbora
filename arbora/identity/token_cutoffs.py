@@ -41,6 +41,8 @@ class TokenCutoffs:
         self._connect, self._process = connect, process
         self._graph = graph
         self._records = self.beside(_NAMESPACE)
+        #: Told after each change of a person that this process made.
+        self.changed: Callable[[], None] = lambda: None
 
     def beside(self, namespace: str) -> ProcessRecords:
         """The records of another ``namespace``, kept in the same place by the same process."""
@@ -152,6 +154,7 @@ class CutoffAdmin:
         done = await self._admin.identity(
             client, claims, family, op, request, expect=expect
         )
+        self._cutoffs.changed()
         if not ended:
             raise TokensStillCount
         return done

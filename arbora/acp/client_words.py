@@ -85,6 +85,14 @@ def wants_folder_only(said: Any) -> bool:
     return only
 
 
+def place_of(said: Any) -> str:
+    """The name that a client has for where its person works; it says nothing to arbora."""
+    place = said.get("place", "") if isinstance(said, dict) else ""
+    if not (isinstance(place, str) and len(place) <= 128 and place.isascii()):
+        raise acp.RequestError.invalid_params({"reason": "place_is_a_short_text"})
+    return place
+
+
 def folder_kind(said: Any) -> FolderKind:
     """The kind of folder that a client names; without a word it is one of the server."""
     kind = said.get("folder", "server") if isinstance(said, dict) else "server"

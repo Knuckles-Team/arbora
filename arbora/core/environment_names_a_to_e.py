@@ -152,6 +152,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ACP_PERSON_CHECK_SECONDS",
+        "float",
+        "5",
+        "ARBORA-ACP-R001.11.17",
+        ("arbora.acp.limits",),
+        False,
+    ),
+    (
         "ACP_PERSON_CONNECTIONS",
         "int",
         "16",

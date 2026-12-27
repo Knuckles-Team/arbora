@@ -14,6 +14,7 @@ import logging
 import math
 import time
 from collections import OrderedDict
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -28,6 +29,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.security.anonymous import admitted_actor
 from arbora.security.session import GraphSession, ScopeError, resolve_session
 
+from .carrier_end import last_message, over, person_standing, watched, why_ended
 from .limits import AcpLimits
 from .session_policy import PrincipalContext
 
@@ -125,11 +127,9 @@ class _OutputTransport(asyncio.Transport):
         if self.closed:
             raise ConnectionError("ACP connection closed")
         if len(data) > connection.limits.frame_bytes:
-            self.close()
-            raise ConnectionError("ACP frame limit")
+            raise self._over("frame_bytes", "frame limit")
         if connection.sent >= connection.limits.messages:
-            self.close()
-            raise ConnectionError("ACP outbound message limit")
+            raise self._over("messages", "outbound message limit")
         connection.sent += 1
         message = json.loads(data)
         if "method" in message and "id" in message:
@@ -137,8 +137,13 @@ class _OutputTransport(asyncio.Transport):
         try:
             connection.queue(data)
         except asyncio.QueueFull:
-            self.close()
-            raise ConnectionError("ACP output queue limit") from None
+            raise self._over("queued_bytes", "output queue limit") from None
+
+    def _over(self, limit: str, words: str) -> ConnectionError:
+        """End the connection, whose client reads which limit it was."""
+        self.connection.ended = over(limit)
+        self.close()
+        return ConnectionError(f"ACP {words}")
 
     def is_closing(self) -> bool:
         return self.closed
@@ -188,6 +193,11 @@ class _Connection:
         self.count = 0
         self.sent = 0
         self.subscribed = False
+        #: Why arbora ended the connection; ``None`` when its client did.
+        self.ended: dict[str, str] | None = None
+        #: The connection ends its agent now, which nothing may break off.
+        self.ending = False
+        self.standing = person_standing(config, self.authority)
         self.authorization_profile = _authorization_profile(self.authority, config)
         self.task = asyncio.create_task(self._serve())
 
@@ -212,19 +222,21 @@ class _Connection:
         if len(self.seen) > _REMEMBERED_IDS:
             self.seen.popitem(last=False)
 
-    async def _watch_authority(self) -> None:
-        while True:
-            self.authority.ensure_authority_current()
-            await asyncio.sleep(
-                min(1.0, max(0.01, _lifetime(self.authority, self.limits)))
-            )
+    def _time_left(self) -> float:
+        self.authority.ensure_authority_current()
+        return _lifetime(self.authority, self.limits)
+
+    def _ends(self, end: BaseException, *, lifetime_over: bool = False) -> None:
+        self.ended = self.ended or why_ended(end, lifetime_over=lifetime_over)
+        self.transport.close()
 
     async def _serve(self) -> None:
         import acp
 
         tasks: list[asyncio.Task[Any]] = []
+        lifetime = asyncio.timeout(self.limits.lifetime_seconds)
         try:
-            async with asyncio.timeout(self.limits.lifetime_seconds):
+            async with lifetime:
                 tasks = [
                     asyncio.create_task(
                         acp.run_agent(
@@ -235,14 +247,20 @@ class _Connection:
                             receive_timeout=self.limits.idle_seconds,
                         )
                     ),
-                    asyncio.create_task(self._watch_authority()),
+                    asyncio.create_task(watched(self._time_left, self.standing)),
                 ]
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
                     await task
-        except (ConnectionError, PermissionError, TimeoutError, acp.RequestError):
-            self.transport.close()
+        except (
+            ConnectionError,
+            PermissionError,
+            TimeoutError,
+            acp.RequestError,
+        ) as end:
+            self._ends(end, lifetime_over=lifetime.expired())
         finally:
+            self.ending = True
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
@@ -253,9 +271,11 @@ class _Connection:
                 self.connections.pop(self.id, None)
 
     async def close(self) -> None:
+        """End the connection; an end that has begun runs to its last step."""
         self.transport.close()
-        self.task.cancel()
-        await asyncio.gather(self.task, return_exceptions=True)
+        if not self.ending:
+            self.task.cancel()
+        await asyncio.wait({self.task})
 
     def accept(self, body: bytes) -> None:
         if self.transport.closed:
@@ -280,13 +300,29 @@ class _Connection:
                 raise _CarrierRefusal("unexpected_response")
             self.pending.remove(identifier)
 
+    async def _frames(self) -> AsyncGenerator[bytes]:
+        """What waits for the client, until the connection or its sign-in ends."""
+        while (frame := await self.output.get()) is not None:
+            self.queued -= len(frame)
+            try:
+                self.authority.ensure_authority_current()
+            except PermissionError as end:
+                self._ends(end)
+                return
+            yield b"event: message\ndata: " + frame.rstrip(b"\n") + b"\n\n"
+
+    async def _told(self) -> AsyncGenerator[bytes]:
+        """Every frame, and at last why arbora ended the connection."""
+        async for frame in self._frames():
+            yield frame
+        if self.ended is not None:
+            yield last_message(self.ended)
+
     async def events(self):
         try:
             yield b": connected\n\n"
-            while (frame := await self.output.get()) is not None:
-                self.queued -= len(frame)
-                self.authority.ensure_authority_current()
-                yield b"event: message\ndata: " + frame.rstrip(b"\n") + b"\n\n"
+            async for frame in self._told():
+                yield frame
         finally:
             with anyio.CancelScope(shield=True):
                 await self.close()
@@ -490,6 +526,7 @@ class _Gateway:
 
     async def exchange(self, request: Request, connection: _Connection) -> Response:
         if request.method == "DELETE":
+            connection.agent.said_goodbye = True
             await connection.close()
             return Response(status_code=204)
         connection.authority.ensure_authority_current()

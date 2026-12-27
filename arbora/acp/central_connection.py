@@ -48,6 +48,9 @@ class CentralConnection:
     def current(self) -> Any:
         return self._caller
 
+    async def ask(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
+        return await self._factory.asked_by_person(self._caller, op, params)
+
     def require_sign_in(self) -> None:
         """A connection has a verified person, or it is at an arbora without sign-in."""
         if self._anonymous or security_settings(self._config).auth_jwt_issuer:
@@ -96,8 +99,9 @@ class CentralConnection:
             agent,
             lambda: self._caller.session,
             most=limits.turn_bytes // 2,
-            ask=self._ask,
+            ask=self.ask,
         )
+        agent.connection = self
         self._agent = agent
         return agent
 
@@ -108,8 +112,6 @@ class CentralConnection:
                 session_id,
                 text,
                 updates,
-                current=self.current,
-                ask=self._ask,
             )
         else:
             turn = self._single_turn(session_id, text, updates)
@@ -125,9 +127,6 @@ class CentralConnection:
     async def _closed(self, session_id: str) -> None:
         self._used.discard(session_id)
         self._agent.stored.let_go(session_id)
-
-    async def _ask(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._factory.asked_by_person(self._caller, op, params)
 
     def _require_folder_access(self) -> None:
         ClientFolderAccess(lambda: self._caller.session, self._peer).require()

@@ -25,8 +25,9 @@ class FolderPerson:
     def __init__(self, root: Path, *answers: str) -> None:
         self.root, self.answers = root, list(answers)
         self.updates: list[Any] = []
+        self.notices: list[tuple[str, dict[str, Any]]] = []
         self.questions: list[Any] = []
-        self.ran: dict[str, tuple[str, int]] = {}
+        self.ran: dict[str, asyncio.Task[tuple[str, int]]] = {}
         self.wrote: list[str] = []
         #: Set to hold the answer of a question until a test lets it go.
         self.may_answer = asyncio.Event()
@@ -65,20 +66,25 @@ class FolderPerson:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
-        output, _errors = await ran.communicate()
+
+        async def finished() -> tuple[str, int]:
+            output, _errors = await ran.communicate()
+            return output.decode(), int(ran.returncode or 0)
+
+        # The command goes on when the connection breaks, as in a terminal.
         name = uuid4().hex
-        self.ran[name] = output.decode(), int(ran.returncode or 0)
+        self.ran[name] = asyncio.create_task(finished())
         return schema.CreateTerminalResponse(terminal_id=name)
 
     async def terminal_output(self, terminal_id: str, **_: Any) -> Any:
-        output, code = self.ran[terminal_id]
+        output, code = await self.ran[terminal_id]
         ended = schema.TerminalExitStatus(exit_code=code)
         return schema.TerminalOutputResponse(
             output=output, truncated=False, exit_status=ended
         )
 
     async def wait_for_terminal_exit(self, terminal_id: str, **_: Any) -> Any:
-        code = self.ran[terminal_id][1]
+        _output, code = await asyncio.shield(self.ran[terminal_id])
         return schema.WaitForTerminalExitResponse(exit_code=code)
 
     async def release_terminal(self, terminal_id: str, **_: Any) -> Any:
@@ -91,6 +97,9 @@ class FolderPerson:
             word = params["pattern"]
             names = [n for n in names if word in (self.root / n).read_text()]
         return {"content": "\n".join(names)}
+
+    async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
+        self.notices.append((method, params))
 
     def said(self, kind: str = "agent_message_chunk") -> str:
         shown = [one for one in self.updates if one.session_update == kind]
@@ -114,9 +123,17 @@ def digest_of(folder: Path) -> str:
 async def window(
     url: str, proof: Callable[[], dict[str, str]], person: FolderPerson
 ) -> AsyncIterator[Any]:
-    """One connection of a terminal to a running arbora; yields the ACP connection."""
+    """One connection of a terminal to a running arbora; yields the ACP connection.
+
+    Each request shows the ``proof`` of its moment, so a terminal renews its sign-in.
+    """
+
+    async def signed(request: httpx.Request) -> None:
+        request.headers.update(proof())
+
+    hooks = {"request": [signed]}
     async with httpx.AsyncClient(
-        base_url=url, headers=proof(), timeout=60, trust_env=False
+        base_url=url, event_hooks=hooks, timeout=60, trust_env=False
     ) as http:
         created = await http.post("/api/acp/connections")
         assert created.status_code == 201, (created.status_code, created.text)
@@ -156,8 +173,9 @@ async def _receive(events: Any, reader: asyncio.StreamReader) -> None:
         reader.feed_eof()
 
 
-async def open_folder(conn: Any, folder: Path) -> str:
-    made = await conn.new_session(cwd=str(folder), arbora=FOLDER["arbora"])
+async def open_folder(conn: Any, folder: Path, **more: Any) -> str:
+    said = {**FOLDER["arbora"], **more}
+    made = await conn.new_session(cwd=str(folder), arbora=said)
     return str(made.session_id)
 
 

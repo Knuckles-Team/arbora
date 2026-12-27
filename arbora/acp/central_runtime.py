@@ -25,6 +25,7 @@ from arbora.api.registry import Surface
 from arbora.security.session import use_session
 
 from .adapter import HostedACPAgent
+from .carried_turn import CarriedTurn
 from .central_connection import CentralConnection
 from .folder_door import FolderDoor
 from .session_policy import PrincipalContext
@@ -182,16 +183,29 @@ class CentralACPFactory:
                     (operation, waiting), return_when=asyncio.FIRST_COMPLETED
                 )
                 answer = _committed_answer(await operation, admission.receipt)
-                current().session.ensure_authority_current()
                 if turn.client is None:
+                    current().session.ensure_authority_current()
                     await turn.observe(PartStartEvent(index=0, part=TextPart(answer)))
             except asyncio.CancelledError:
                 admission.stop()
-                await self._stopped(operation, current, turn, admission)
+                await self._ended(operation, current, turn, admission)
                 raise
             finally:
                 waiting.cancel()
                 await asyncio.gather(waiting, return_exceptions=True)
+
+    async def _ended(
+        self,
+        operation: asyncio.Task[Any],
+        current: Callable[[], Any],
+        turn: Turn,
+        admission: Admission,
+    ) -> None:
+        """End the run of a turn, in the name of its person or for one who is away."""
+        if turn.carried is not None and not turn.carried.ready:
+            await self._stop_here(turn.carried)
+        else:
+            await self._stopped(operation, current, turn, admission)
 
     async def _stopped(
         self,
@@ -219,6 +233,10 @@ class CentralACPFactory:
             said = "Central cancellation outcome unknown"
             raise acp.RequestError(-32001, said, admission.unconfirmed()) from None
 
+    async def _stop_here(self, carried: CarriedTurn) -> None:
+        """End the run of a turn that nobody carries; its person asks from elsewhere."""
+        await self.owner.runs.stops.stop(carried.item_id, wait_s=_ENDS_WITHIN_S)
+
     async def _worked(
         self,
         turn: Turn,
@@ -243,29 +261,64 @@ class CentralACPFactory:
         task = _task(started)
         if turn.client is None:
             return task
+        assert turn.carried is not None
         self._note_run(admission.receipt.work_item_id)
-        return await self._end_of(admission.receipt, current)
+        turn.carried.note_run(admission.receipt.work_item_id)
+        return await self._end_of(admission.receipt, turn.carried)
 
     def _note_run(self, item_id: str) -> None:
         works_on = self.owner.runs.stops.works_on
         self.folder_runs = {*filter(works_on, self.folder_runs), item_id}
 
-    async def _end_of(self, receipt: Any, current: Callable[[], Any]) -> dict[str, Any]:
+    def _works_on(self, carried: CarriedTurn) -> bool:
+        return bool(self.owner.runs.stops.works_on(carried.item_id))
+
+    async def _end_of(self, receipt: Any, carried: CarriedTurn) -> dict[str, Any]:
         """The task of a started run once its end is committed."""
         log = self.owner.events
-        signal = log.subscribe(receipt.work_item_id)
+        signal, works = log.subscribe(receipt.work_item_id), True
         try:
             while True:
                 signal.clear()
-                with use_session(current().session):
-                    task = await self.owner.get(receipt.task_id)
-                if task is None:
-                    raise RuntimeError("Central ACP task is gone")
-                if task.status.state in _ENDED:
-                    return dict(task.model_dump(mode="json", by_alias=True))
+                worked, works = works, self._works_on(carried)
+                gone = not (worked or works)
+                if (
+                    task := await self._ended_task(receipt, carried, gone=gone)
+                ) is not None:
+                    return task
                 await log.clock.wait(signal, _LOOK_AGAIN_S)
         finally:
             log.unsubscribe(receipt.work_item_id, signal)
+
+    async def _ended_task(
+        self, receipt: Any, carried: CarriedTurn, *, gone: bool
+    ) -> dict[str, Any] | None:
+        """The task when it has ended.
+
+        Nobody may read it for a person who is away. Then the turn is over as soon as the
+        run is ``gone``, and the person reads its answer in the history.
+        """
+        if carried.ready:
+            task = await self._read(receipt, carried)
+            if task is None or task.status.state not in _ENDED:
+                return None
+            return dict(task.model_dump(mode="json", by_alias=True))
+        if gone:
+            raise acp.RequestError(-32001, "The run ended while nobody was here")
+        return None
+
+    async def _read(self, receipt: Any, carried: CarriedTurn) -> Any:
+        """The task as its person reads it; nothing when they left at this moment."""
+        try:
+            with use_session(carried.caller().session):
+                task = await self.owner.get(receipt.task_id)
+        except PermissionError:
+            if carried.ready:
+                raise
+            return None
+        if task is None:
+            raise RuntimeError("Central ACP task is gone")
+        return task
 
     async def asked_by_person(
         self, caller: Any, op: str, params: dict[str, Any]
