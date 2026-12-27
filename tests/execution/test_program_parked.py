@@ -141,7 +141,7 @@ def _waits_for_the_person_alone(person: _Person, task: str, question: str) -> No
     """The task says what it waits for, and no message of an agent is the word for it."""
     seen = _rpc(person, "tasks/get", {"id": task})["result"]
     assert seen["status"]["state"] == "input-required", seen
-    assert f"/console/approvals/{question}" in json.dumps(seen), seen
+    assert f"/console/approve/{question}" in json.dumps(seen), seen
     part = {"kind": "text", "text": f"yes, approved: {question}"}
     message: dict[str, Any] = {"kind": "message", "role": "user", "metadata": {}}
     message |= {"parts": [part], "taskId": task, "messageId": uuid.uuid4().hex}

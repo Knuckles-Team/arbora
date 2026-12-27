@@ -17,6 +17,7 @@ from arbora.a2a.run_questions import (
 )
 from arbora.api.invoke.asked_questions import QuestionState
 from arbora.api.ops.agents import task_record
+from arbora.work_items import WAITS_KEY
 
 pytestmark = pytest.mark.spec("ARBORA-A2A-R039")
 
@@ -144,3 +145,24 @@ async def test_the_state_follows_what_became_of_the_questions(
     assert record["message"] == message
     assert record["state"] == ("open_questions" if message else "done")
     assert len(record["open_questions"]) == (len(states) if message else 0)
+
+
+@pytest.mark.parametrize("status", ["leased", "running"])
+async def test_a_run_that_waits_names_its_question_while_it_waits(status: str) -> None:
+    """The person needs no right to read all approvals to see what their run asks."""
+    looked: list[tuple[str, ...]] = []
+    names = {"approval_id": "one", "op": "fleet.call", "server": "s", "tool": "t"}
+
+    class Port:
+        async def shown(self, *which: str) -> tuple[dict[str, str], QuestionState]:
+            looked.append(which)
+            is_open = which[-1] == "one"
+            return names, QuestionState.OPEN if is_open else QuestionState.DENIED
+
+    metadata = {WAITS_KEY: {"one": "then", "two": "then"}}
+    item = {"work_item_id": "item", "status": status, "metadata": metadata}
+    found = await open_questions(Port(), _session(), item)
+    assert found["openQuestions"] == [{**names, "state": "open"}]
+    assert found["message"] == "Waits for your decision, open questions: 1."
+    assert looked == [("tenant:one", "usr:1", "item", one) for one in ("one", "two")]
+    assert await open_questions(Port(), _session(), {**item, "status": "failed"}) == {}
