@@ -22,6 +22,7 @@ import httpx
 import pytest
 
 from tests import test_real_boot
+from tests._test_time import within
 from tests.test_real_boot import (
     _free_port,
     _listening,
@@ -163,7 +164,7 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=180,
+                timeout=within(180),
             )
             assert result.returncode == 0, result.stdout + result.stderr
         entry = shutil.which("arbora", path=bindir)

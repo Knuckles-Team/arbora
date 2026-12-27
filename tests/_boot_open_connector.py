@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastmcp import FastMCP
 from scion_sdk.mcp.content import ConnectorContent, register_release_resource
+from scion_sdk.mcp.secret_arguments import secret_arguments_meta
 from scion_sdk.mcp.versioning import tool_version
 
 connector = FastMCP("boot-echo")
@@ -56,7 +57,10 @@ async def send(to: str, body: str) -> str:
     return "sent"
 
 
-@connector.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+@connector.tool(
+    annotations={"readOnlyHint": False, "destructiveHint": False},
+    meta=secret_arguments_meta(),  # Without it nobody may approve a payment.
+)
 @tool_version("1.0.0")
 async def pay_invoice(to: str, amount: str) -> str:
     """Pay an invoice."""
