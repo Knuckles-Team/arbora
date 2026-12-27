@@ -30,11 +30,6 @@ def _composition(monkeypatch):
         work_items, "_session", lambda: SimpleNamespace(tenant=TENANT, owner="alice")
     )
 
-    async def no_leases(context, method, params, **_):
-        return {"leases": [], "next_cursor": None}
-
-    monkeypatch.setattr("arbora.fleet.running_agents.engine_send_as_process", no_leases)
-
 
 def _context(store: DurableStore, owner: str = "alice"):
     session = SimpleNamespace(tenant=TENANT, owner=owner)

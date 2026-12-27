@@ -272,9 +272,7 @@ async def test_a_run_that_waits_shows_its_place_in_the_line() -> None:
         }
         for name in ("holds", "next", "last")
     ]
-    agents = [
-        _with_wait(agent, requests.slots) for agent in project(items, [], tenant="t")
-    ]
+    agents = [_with_wait(agent, requests.slots) for agent in project(items)]
     holds, following, last = (agent.waits_for_model for agent in agents)
     assert holds is None and following is not None and last is not None
     assert (following.endpoint, following.position, last.position) == ("m", 1, 2)

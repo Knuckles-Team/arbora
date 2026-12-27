@@ -1,12 +1,12 @@
 """The typed answer of the one running-agents read (ARBORA-CAPACITY-R755).
 
 Every UI (terminal, web, desktop, phone) consumes this shape. It is additive: a new field
-is optional, an existing field is never renamed or retyped.
+is optional, an existing field is never renamed or retyped. A field without a source goes.
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,16 +19,6 @@ class _Model(BaseModel):
 
 class RunningAgentsParams(_Model):
     """The read takes no parameters: the tenant and the owner are the verified caller."""
-
-
-class BudgetDraw(_Model):
-    """What a running agent draws: held capacity slots and the budget its run declared."""
-
-    slots: int = Field(ge=0, description="capacity slots its held leases hold")
-    cost_budget_micros: int | None = None
-    token_budget: int | None = None
-    declared_budget: dict[str, Any] | None = None
-    declared_usage: dict[str, Any] | None = None
 
 
 class ModelLimit(_Model):
@@ -73,7 +63,6 @@ class RunningAgent(_Model):
         default_factory=list,
         description="the paused runs that hold this one: itself or runs above it",
     )
-    budget_draw: BudgetDraw
     waits_for_model: ModelWait | None = Field(
         default=None, description="none while the run does not wait for a model"
     )
@@ -88,7 +77,6 @@ class RunningAgentsResult(_Model):
 
 __all__ = [
     "SCHEMA_VERSION",
-    "BudgetDraw",
     "ModelLimit",
     "ModelWait",
     "RunControlParams",

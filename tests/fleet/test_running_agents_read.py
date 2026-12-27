@@ -65,36 +65,7 @@ class WorkItemStore:
         return {"items": page, "next_cursor": str(start + limit) if more else None}
 
 
-def _lease(item_id: str, tenant: str, state: str = "running", **kw: Any) -> dict:
-    return {
-        "lease_id": f"lease-{item_id}",
-        "work_item_id": item_id,
-        "tenant_ref": tenant,
-        "state": state,
-        "amount": 1,
-        **kw,
-    }
-
-
-def _context(monkeypatch, *, tenant, owner, rows, leases):
-    sent: list[dict[str, Any]] = []
-
-    async def engine_send(context, method, params, *, scope):
-        # Arbora reads the leases with its own right: no person holds this one.
-        assert scope == "capacity:read"
-        sent.append({"method": method, **params["request"]})
-        return {
-            "leases": [
-                lease
-                for lease in leases
-                if lease["tenant_ref"] == params["request"]["tenant_ref"]
-            ],
-            "next_cursor": None,
-        }
-
-    monkeypatch.setattr(
-        "arbora.fleet.running_agents.engine_send_as_process", engine_send
-    )
+def _context(*, tenant, owner, rows):
     session = SimpleNamespace(tenant=tenant, owner=owner)
     ports = OperationPorts(
         running_agents=EngineRunningAgents(), run_identity=Identity()
@@ -106,7 +77,7 @@ def _context(monkeypatch, *, tenant, owner, rows, leases):
             "operation_ports": ports,
         },
     )
-    return context, sent
+    return context
 
 
 @pytest.fixture(autouse=True)
@@ -135,7 +106,6 @@ ROWS = {
             "alice",
             "running",
             a2a_route={"agent_name": "researcher"},
-            run_budget={"tokens": 9},
         ),
         _item("w2", "alice", "leased"),
         _item("w3", "alice", "succeeded"),
@@ -143,21 +113,11 @@ ROWS = {
     ],
     "t2": [_item("w9", "alice", "running")],
 }
-LEASES = [
-    _lease("w1", "t1", cost_budget_micros=500, token_budget=64),
-    _lease("w2", "t1", state="granted"),
-    _lease("w4", "t1"),
-    _lease("w9", "t2"),
-]
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R755")
-async def test_one_read_lists_every_running_agent_with_run_stage_and_budget(
-    monkeypatch,
-) -> None:
-    context, sent = _context(
-        monkeypatch, tenant="t1", owner="alice", rows=ROWS, leases=LEASES
-    )
+async def test_one_read_lists_every_running_agent_with_its_run_and_stage() -> None:
+    context = _context(tenant="t1", owner="alice", rows=ROWS)
     value = await _read(context)
     assert value["schema_version"] == "1"
     assert value["count"] == 2
@@ -168,45 +128,29 @@ async def test_one_read_lists_every_running_agent_with_run_stage_and_budget(
         "running",
     )
     assert (first["state"], first["controls"]) == ("running", ["pause", "stop"])
-    assert first["budget_draw"] == {
-        "slots": 1,
-        "cost_budget_micros": 500,
-        "token_budget": 64,
-        "declared_budget": {"tokens": 9},
-        "declared_usage": None,
-    }
     assert (second["run_id"], second["stage"], second["agent_id"]) == (
         "run-w2",
         "leased",
         None,
     )
-    assert second["budget_draw"]["slots"] == 1
-    assert [call["tenant_ref"] for call in sent] == ["t1"]
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R755")
-async def test_an_empty_fleet_answers_the_empty_set(monkeypatch) -> None:
-    context, sent = _context(
-        monkeypatch, tenant="t1", owner="carol", rows=ROWS, leases=LEASES
-    )
+async def test_an_empty_fleet_answers_the_empty_set() -> None:
+    context = _context(tenant="t1", owner="carol", rows=ROWS)
     assert await _read(context) == {
         "schema_version": "1",
         "count": 0,
         "agents": [],
         "model_limits": [],
     }
-    assert sent == []
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R755")
-async def test_a_caller_sees_only_the_agents_its_identity_and_tenant_may_see(
-    monkeypatch,
-) -> None:
+async def test_a_caller_sees_only_the_agents_its_identity_and_tenant_may_see() -> None:
     seen: dict[tuple[str, str], list[str]] = {}
     for tenant, owner in (("t1", "alice"), ("t1", "bob"), ("t2", "alice")):
-        context, _ = _context(
-            monkeypatch, tenant=tenant, owner=owner, rows=ROWS, leases=LEASES
-        )
+        context = _context(tenant=tenant, owner=owner, rows=ROWS)
         seen[(tenant, owner)] = [
             a["work_item_id"] for a in (await _read(context))["agents"]
         ]
@@ -223,7 +167,7 @@ async def test_the_list_is_read_to_its_end_however_many_pages_it_has(
 ) -> None:
     monkeypatch.setattr("arbora.fleet.running_agents._PAGE", 1)
     rows = {"t1": [_item(f"w{n}", "alice", "running") for n in range(150)]}
-    context, _ = _context(monkeypatch, tenant="t1", owner="alice", rows=rows, leases=[])
+    context = _context(tenant="t1", owner="alice", rows=rows)
     assert len((await _read(context))["agents"]) == 150
 
 
@@ -238,7 +182,7 @@ def test_the_read_is_registered_and_the_host_composes_its_port() -> None:
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R755")
-async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
+async def test_a_paused_agent_lists_its_state_and_controls() -> None:
     from arbora import work_items
 
     rows = {
@@ -247,7 +191,7 @@ async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
             _item("w2", "alice", "leased", **{work_items.PAUSE_KEY: {"w2": 1234}}),
         ]
     }
-    context, _ = _context(monkeypatch, tenant="t1", owner="alice", rows=rows, leases=[])
+    context = _context(tenant="t1", owner="alice", rows=rows)
     value = await _read(context)
     states = {a["run_id"]: (a["state"], a["controls"]) for a in value["agents"]}
     assert states == {
@@ -264,7 +208,6 @@ async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
             "stage",
             "state",
             "controls",
-            "budget_draw",
             "waits_for_model",
             "parent_run_id",
             "paused_by",
@@ -311,9 +254,7 @@ async def test_the_read_names_each_endpoint_limit_and_its_source(
     slots = ModelSlots(gate, ModelObservations())
     async with slots.slot("local"):
         pass
-    context, _ = _context(
-        monkeypatch, tenant="t1", owner="carol", rows=ROWS, leases=LEASES
-    )
+    context = _context(tenant="t1", owner="carol", rows=ROWS)
     context.services.update({"config": config, "model_slots": slots})
     limits = {m["endpoint"]: m for m in (await _read(context))["model_limits"]}
     idle = {"in_use": 0, "waiting": 0}

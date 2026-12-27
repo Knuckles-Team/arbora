@@ -219,7 +219,7 @@ async def handle_capacity_adjust_apply(
 async def handle_running_agents(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Every agent running for the verified caller, once, with run, stage and budget draw."""
+    """Every agent running for the verified caller, once, with run and stage."""
     from arbora.api.contracts.running_agents import SCHEMA_VERSION
     from arbora.api.ops.ports import port_of
 
@@ -261,7 +261,7 @@ def operations() -> tuple[OpSpec, ...]:
         OpSpec(
             id="capacity.agents.running",
             verb=Verb.ASK,
-            summary="List every agent running for the caller with run, stage and budget draw",
+            summary="List every agent running for the caller with run and stage",
             examples=("show the running agents", "which agents are running now"),
             params=RunningAgentsParams,
             result=RunningAgentsResult,
