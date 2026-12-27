@@ -74,11 +74,6 @@ class MessagingService:
         #: The configuration view this service's senders read their settings through.
         self.config = _config_or_new(config)
         self._backends: dict[str, MessagingBackend] = {}
-        # CONCEPT:MERISTEM-ECO.messaging.elicitation-loop-bridge — elicitation and loop bridge so a blocked loop reaches the user and resumes on reply
-        # Pending awaited replies keyed by "platform:channel_id":
-        # reach_user_and_wait registers a future here; the inbound router resolves it
-        # when the user replies on that channel. In-process (daemon) only.
-        self._pending: dict[str, asyncio.Future[str]] = {}
 
     @classmethod
     def instance(cls, engine: Any = None) -> MessagingService:
@@ -409,62 +404,6 @@ class MessagingService:
                 return str(platform), str(channel_id)
         return None
 
-    # ── Awaited replies (blocked-loop bridge, CONCEPT:MERISTEM-ECO.messaging.elicitation-loop-bridge) ──────
-    async def reach_user_and_wait(
-        self,
-        text: str,
-        *,
-        user_id: str | None = None,
-        timeout: float = 900.0,
-        source: str = "loop",
-        reason: str = "",
-    ) -> str | None:
-        """Send ``text`` to the user and block until they reply (or ``timeout``).
-
-        Used by the goal-loop when a cycle needs human input: the question goes to the
-        user's last-active channel and this coroutine resolves when the inbound router
-        delivers the next message on that channel. Returns the reply text, or None on
-        send failure / timeout.
-        """
-        platform, channel_id = self.resolve_channel(user_id)
-        if not platform or not channel_id:
-            return None
-        key = f"{platform}:{channel_id}"
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future[str] = loop.create_future()
-        self._pending[key] = future
-        result = await self.send(
-            platform,
-            channel_id,
-            text,
-            source=source,
-            reason=reason or "loop needs input",
-        )
-        if not result.success:
-            self._pending.pop(key, None)
-            return None
-        try:
-            return await asyncio.wait_for(future, timeout=timeout)
-        except TimeoutError:
-            return None
-        finally:
-            self._pending.pop(key, None)
-
-    def deliver_reply(self, platform: str, channel_id: str, text: str) -> bool:
-        """Resolve a pending awaited reply for this channel. Returns True if consumed.
-
-        The inbound router calls this first; when it returns True the message was an
-        answer to a question the loop asked, so the router does NOT re-route it to the
-        planner.
-        """
-        future = self._pending.get(f"{platform}:{channel_id}")
-        if future is not None and not future.done():
-            # The inbound router runs on its own loop/thread; resolve the future on the
-            # loop that created it (the loop awaiting the reply) — thread-safe handoff.
-            future.get_loop().call_soon_threadsafe(_safe_set, future, text)
-            return True
-        return False
-
     # ── Reactions: the messaging RENDERER of the core output (CONCEPT:MERISTEM-ECO.messaging.messaging-as-renderer) ──
     async def render_reaction(
         self, platform: str, channel_id: str, reaction: Any
@@ -525,16 +464,10 @@ class MessagingService:
         }
 
 
-def _safe_set(future: asyncio.Future[str], text: str) -> None:
-    """Set a future's result if it is still pending (runs on the future's own loop)."""
-    if not future.done():
-        future.set_result(text)
-
-
 def reach_user_sync(text: str, **kwargs: Any) -> SendResult:
     """Synchronous wrapper around :meth:`MessagingService.reach_user` for sync callers.
 
-    Used by the goal-loop (CONCEPT:MERISTEM-ECO.messaging.elicitation-loop-bridge) which runs outside an event loop.
+    Used by action notifications, which run outside an event loop.
     """
     from arbora.core.event_loop import run_sync_isolated
 

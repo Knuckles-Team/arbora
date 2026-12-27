@@ -6,7 +6,6 @@ bridge, and that the inbound planner handler is no longer the canned-acknowledgm
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 from types import SimpleNamespace
 from typing import Any
@@ -267,26 +266,6 @@ async def test_backend_connect_error_is_sanitized(
     diagnostics = "\n".join(logged)
     assert "secret detail" not in diagnostics
     assert "RuntimeError" in diagnostics
-
-
-@pytest.mark.asyncio
-async def test_deliver_reply_resolves_awaited_reply(svc: MessagingService) -> None:
-    svc.record_inbound(
-        InboundEvent(
-            event_type=EventType.MESSAGE,
-            platform="telegram",
-            channel_id="42",
-            user_id="u1",
-        )
-    )
-
-    async def _answer_later() -> None:
-        await asyncio.sleep(0.05)
-        assert svc.deliver_reply("telegram", "42", "the answer")
-
-    asyncio.create_task(_answer_later())
-    reply = await svc.reach_user_and_wait("question?", user_id="u1", timeout=5.0)
-    assert reply == "the answer"
 
 
 def test_registry_identity_digest_uses_stable_bot_id_without_secret(

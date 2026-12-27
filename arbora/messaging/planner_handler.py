@@ -138,7 +138,7 @@ async def _ends_here(
 ) -> bool:
     """Whether the sender may not write here, or wrote a word about the bypass.
 
-    It comes before a waiting loop takes the text: ending the bypass works everywhere.
+    It comes before everything else: ending the bypass works everywhere.
     """
     if not sender_admitted(event):
         logger.warning(
@@ -192,8 +192,6 @@ async def create_planner_handler(
             content = await _with_attachments(event, backend, content)
             if not content:
                 return
-        if service.deliver_reply(str(event.platform), event.channel_id, content):
-            return
         command_reply = await handle_command(content, service=service)
         if command_reply is not None:
             await _send(backend, event, command_reply)

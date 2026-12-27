@@ -86,13 +86,11 @@ async def test_a_linked_person_sees_and_ends_only_their_own(monkeypatch, timer, 
     assert len(await switch.standing(TENANT, "person:bob")) == 1
 
 
-async def test_off_is_heard_while_a_loop_waits_for_an_answer(
-    monkeypatch, timer, switch
-):
+async def test_off_ends_a_bypass_for_one_session(monkeypatch, timer, switch):
     await _on(switch, "person:ann", "session-1")
-    [shown] = await _said(monkeypatch, timer, "bypass", waiting=True)
+    [shown] = await _said(monkeypatch, timer, "bypass")
     assert "for one session until" in shown
-    await _said(monkeypatch, timer, "bypass off", waiting=True)
+    await _said(monkeypatch, timer, "bypass off")
     assert await switch.standing(TENANT, "person:ann") == ()
 
 

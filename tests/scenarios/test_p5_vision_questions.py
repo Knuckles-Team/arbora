@@ -52,9 +52,6 @@ class _Service:
     def _resolve_engine(self) -> str:
         return "engine"
 
-    def deliver_reply(self, *_args: Any) -> bool:
-        return False
-
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-ACCEPTANCE-R006.8")

@@ -21,14 +21,8 @@ pytestmark = pytest.mark.asyncio
 class _Service:
     config = RuntimeConfig()
 
-    def __init__(self, waiting: bool = False) -> None:
-        self.waiting = waiting
-
     def _resolve_engine(self) -> str:
         return "engine"
-
-    def deliver_reply(self, *_args: Any) -> bool:
-        return self.waiting
 
 
 def _event(text: str, kind: EventType = EventType.MESSAGE) -> InboundEvent:
@@ -55,7 +49,7 @@ def turns(monkeypatch) -> list[tuple[Any, str, str]]:
     return seen
 
 
-async def _handler(monkeypatch, timer, *, waiting: bool = False):
+async def _handler(monkeypatch, timer):
     # The sender of every test event is admitted (ARBORA-MESSAGING-R007).
     monkeypatch.setenv("MESSAGING_ALLOWED_SENDERS", "telegram:7")
     # Each admitted sender runs under its own principal (ARBORA-MESSAGING-R007.1).
@@ -64,9 +58,7 @@ async def _handler(monkeypatch, timer, *, waiting: bool = False):
         "arbora.messaging.sender_identity._exchange_for_principal",
         lambda principal, config, delegation: f"token-for-{principal}",
     )
-    monkeypatch.setattr(
-        MessagingService, "instance", lambda _engine=None: _Service(waiting)
-    )
+    monkeypatch.setattr(MessagingService, "instance", lambda _engine=None: _Service())
     return await planner_handler.create_planner_handler(
         clock=timer.clock, sleep=timer.sleep
     )
@@ -93,19 +85,18 @@ async def test_burst_becomes_one_turn_and_one_threaded_reply(
 
 
 @pytest.mark.parametrize(
-    ("event", "waiting", "replies"),
+    ("event", "replies"),
     [
-        (_event("hi", EventType.REACTION_ADD), False, []),
-        (_event(""), False, []),
-        (_event("an answer"), True, []),
-        (_event("/skill deploy"), False, [("42", "m1", "re: /skill deploy")]),
+        (_event("hi", EventType.REACTION_ADD), []),
+        (_event(""), []),
+        (_event("/skill deploy"), [("42", "m1", "re: /skill deploy")]),
     ],
-    ids=["not-a-message", "empty", "goal-loop-answer", "agent-command-falls-through"],
+    ids=["not-a-message", "empty", "agent-command-falls-through"],
 )
 async def test_events_that_do_not_start_a_turn(
-    monkeypatch, timer, turns, event, waiting, replies
+    monkeypatch, timer, turns, event, replies
 ) -> None:
-    handler = await _handler(monkeypatch, timer, waiting=waiting)
+    handler = await _handler(monkeypatch, timer)
     backend = FakeMessagingBackend()
     await handler(event, backend)
     await timer.advance(3.0)
@@ -168,5 +159,5 @@ async def test_a_burst_of_several_senders_runs_no_turn(turns, monkeypatch) -> No
         {"event": event, "backend": backend, "content": "x"}
         for event in (_event("delete it"), other)
     ]
-    await planner_handler._burst_responder(_Service(False))("k", items)
+    await planner_handler._burst_responder(_Service())("k", items)
     assert turns == [] and backend.replies == [] and backend.sent == []

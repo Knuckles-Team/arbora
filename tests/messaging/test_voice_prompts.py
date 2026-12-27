@@ -33,9 +33,6 @@ class _Service:
     def _resolve_engine(self) -> str:
         return "engine"
 
-    def deliver_reply(self, *_args: Any) -> bool:
-        return False
-
 
 def _voice_event(caption: str = "", **attachment: Any) -> InboundEvent:
     voice = MediaAttachment(
