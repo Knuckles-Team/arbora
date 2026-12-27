@@ -24,6 +24,7 @@ from arbora.api.domain.finance.released_money_tools import (
     moves_nothing,
     orders_or_transfers,
 )
+from arbora.api.domain.fleet.call_class import CallClass, CallFacts, CallKind, class_of
 from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
 from arbora.core.capability_definitions import MONEY_CAPABILITIES
 from arbora.core.payment_facts import holds_payment_facts
@@ -32,6 +33,7 @@ from arbora.core.tool_words import (
     carries_spending,
     changes_by_arguments,
     choices_in,
+    chooses_to_destroy,
     has_other_sense,
     is_open_batch,
     may_name_spending,
@@ -115,6 +117,7 @@ class AskedCalls:
             return declared
         asks = (
             self._listed_asks(server, effect),
+            self._single_by_itself(server, tool, effect, arguments),
             _asks_by_itself(server, tool, arguments),
             self.pays(server, tool, arguments, effect),
             not is_read(tool, arguments, effect)
@@ -126,6 +129,57 @@ class AskedCalls:
         if any(asks):
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
         return declared
+
+    def call_class(
+        self, server: str, tool: str, effect: Effect, arguments: Any
+    ) -> CallClass:
+        """Whether the call reads, changes something or has its own question (R867.24).
+
+        ``effect`` is the declared one. The question, the plan, the bypass and the count of
+        changes in a program all read this answer.
+        """
+        held = self._declarations
+        own = _own_connector(server)
+        return class_of(
+            CallFacts(
+                declared=effect,
+                reads=is_read(tool, arguments, effect),
+                harmless=self._is_reviewed(server, tool, effect, arguments),
+                pays=self.pays(server, tool, arguments, effect),
+                general=self._is_open(server, tool, arguments),
+                destroying_word=chooses_to_destroy(arguments),
+                own=own,
+                proven=own and self._proven(server),
+                stated=held.stated_effect(server, tool) if held else None,
+                consequences=held.consequences_of(server, tool) if held else None,
+            )
+        )
+
+    def _is_reviewed(
+        self, server: str, tool: str, effect: Effect, arguments: Any
+    ) -> bool:
+        """A reviewed stop, or a look or a cancel of an order that a proven pack holds."""
+        known = any(
+            (
+                _is_known_stop(tool, arguments),
+                only_cancels(self._declarations, server, tool),
+            )
+        )
+        stops = self._runs_at_once(server, tool, effect, arguments)
+        return stops or (known and self._proven(server))
+
+    def _single_by_itself(
+        self, server: str, tool: str, effect: Effect, arguments: Any
+    ) -> bool:
+        """Whether the class asks where the declared effect alone would not.
+
+        Another server's plain write is asked about by the operator's own choice for it. A
+        destroying word asks everywhere (R867.25).
+        """
+        if chooses_to_destroy(arguments):
+            return True
+        found = self.call_class(server, tool, effect, arguments)
+        return found.kind is CallKind.SINGLE and "foreign" not in found.why
 
     def _runs_at_once(
         self, server: str, tool: str, effect: Effect, arguments: Any

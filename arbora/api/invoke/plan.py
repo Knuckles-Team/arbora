@@ -48,6 +48,7 @@ from arbora.api.invoke.inner_calls import (
     shown_calls,
 )
 from arbora.api.invoke.open_calls import Earlier, OpenCalls
+from arbora.api.invoke.personal_acts import FREE_INNER_ACTIONS, PERSONAL_OPERATIONS
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
@@ -207,6 +208,8 @@ class PlanBinding:
     #: Which agent asked, for which step of which run; empty outside of a run
     #: (ARBORA-A2A-R043.1).
     asked_as: str = ""
+    #: Why the called tool has a question of its own (ARBORA-OPS-R867.24).
+    asked_because: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -216,6 +219,7 @@ class PlanBinding:
             asked_by_run=str(grant.get("asked_by_run", "")),
             asked_at=str(grant.get("asked_at", "")),
             asked_as=str(grant.get("asked_as", "")),
+            asked_because=str(grant.get("asked_because", "")),
         )
 
     def as_grant(self) -> dict[str, str]:
@@ -263,6 +267,7 @@ def approval_grant(
         "asked_by_run": binding.asked_by_run,
         "asked_at": binding.asked_at,
         "asked_as": binding.asked_as,
+        "asked_because": binding.asked_because,
         "arguments": binding.arguments,
         "pays": _yes(is_payment(binding.as_grant())),
         **gate.as_grant(),
@@ -324,6 +329,7 @@ def bind_plan(
         _yes(op.pays),
         page_port(),
         asking_agent(),
+        op.asked_because,
     )
 
 
@@ -1229,6 +1235,8 @@ def _is_own_act(grant: Mapping[str, Any]) -> bool:
         grant.get("only_a_person") != "",
         needs_a_person(str(grant.get("inner") or "")),
         is_rights_operation(str(grant.get("op_id") or "")),
+        # It approves something or changes what arbora trusts, or can hold such an act.
+        grant.get("op_id") in PERSONAL_OPERATIONS | FREE_INNER_ACTIONS.keys(),
     )
     return any(said)
 

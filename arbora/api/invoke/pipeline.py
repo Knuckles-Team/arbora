@@ -230,6 +230,7 @@ async def _effective_op(
                 "only_a_person": resolved.only_a_person,
                 "pays": resolved.pays,
                 "free_in_run": resolved.free_in_run,
+                "asked_because": resolved.asked_because,
             }
         )
         return updated, resolved
@@ -307,7 +308,7 @@ def _journal_binding(
 ) -> str:
     binding = bind_plan(op, params, caller, services.registry.digest).as_grant()
     # The same call with the same key is one call, whichever run repeats it.
-    del binding["asked_by_run"], binding["asked_as"]
+    del binding["asked_by_run"], binding["asked_as"], binding["asked_because"]
     _bind_browser_origin(binding, op, caller)
     binding["authority"] = params_digest(
         {

@@ -287,6 +287,8 @@ class OpSpec(BaseModel):
     only_a_person: bool = Field(default=False, exclude=True)
     #: A called tool that pays (ARBORA-OPS-R918.72); arbora's own payments are a fixed list.
     pays: bool = Field(default=False, exclude=True)
+    #: Why a called tool has a question of its own (ARBORA-OPS-R867.24): names of reasons.
+    asked_because: str = Field(default="", exclude=True)
 
     @field_validator("tags")
     @classmethod

@@ -200,6 +200,26 @@ def _frozen_nested_arguments():
     )
 
 
+def _states_a_plain_write(monkeypatch):
+    """The judgement over a proven pack whose one tool writes and leads to nothing else."""
+    from arbora.fleet import release_proof
+    from arbora.fleet.asked_calls import AskedCalls
+    from arbora.fleet.declarations import Declarations
+
+    monkeypatch.setattr(release_proof, "proven_evidence", lambda _server: "evidence:1")
+    held = Declarations()
+    held.take_over(
+        "gitlab",
+        deployed=object(),
+        declaration={"connector": "gitlab", "capabilities": []},
+        effects={},
+        consequences={"gitlab_update_issue": ()},
+        stated={"gitlab_update_issue": "write"},
+        evidence="evidence:1",
+    )
+    return AskedCalls(lambda _: "", held)
+
+
 @pytest.mark.asyncio
 async def test_governed_call_hands_children_plain_json_for_nested_objects(
     monkeypatch,
@@ -225,7 +245,7 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
     gateway = object.__new__(gateway_ops.FleetGateway)
     gateway._delegated_call = delegated
     gateway._service_call = None
-    gateway._asked_calls = gateway_ops.UNLISTED
+    gateway._asked_calls = _states_a_plain_write(monkeypatch)
     gateway._confirming_tools = gateway_ops.ConfirmingTools()
 
     async def admitted(_caller, _server, _tool):

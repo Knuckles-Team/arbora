@@ -31,6 +31,7 @@ from arbora.fleet.child_payload_bounds import _child_failure_result
 from arbora.fleet.gateway_ops import ConfirmingTools, FleetGateway
 from arbora.fleet.listed_servers import always_ask
 from arbora.run_origin import agent_run
+from tests._stated_calls import stated_packs
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.28")
 
@@ -221,8 +222,10 @@ def test_which_calls_ask_although_the_tool_declares_less(
     asks: bool,
 ) -> None:
     monkeypatch.setattr(asked_calls, "call_needs_approval", lambda *_: external_write)
+    monkeypatch.setattr(AskedCalls, "_proven", lambda *_: True)
     calls = AskedCalls(
-        lambda name: {"vault": "all", "hosts": "changes"}.get(name, "none"), None
+        lambda name: {"vault": "all", "hosts": "changes"}.get(name, "none"),
+        stated_packs((server, "tool")),
     )
     judged = calls.judged(server, "tool", DECLARED[effect])
     raised = (Effect.DESTRUCTIVE, Confirm.PLAN, PrincipalRule.ANY)

@@ -1129,6 +1129,7 @@ class FleetGateway:
                 server, tool, effect, params.get("arguments")
             ),
             free_in_run=stops,
+            asked_because=self._why_single(server, tool, descriptor, params),
             pays=self._asked_calls.pays(
                 server,
                 tool,
@@ -1142,6 +1143,19 @@ class FleetGateway:
                 params.get("arguments"),
             ),
         )
+
+    def _why_single(
+        self,
+        server: str,
+        tool: str,
+        descriptor: AdmittedTool,
+        params: Mapping[str, Any],
+    ) -> str:
+        """The reasons for a question of its own, as the text that a plan keeps."""
+        arguments = params.get("arguments")
+        declared = self._declared(server, tool, descriptor, arguments)[0]
+        found = self._asked_calls.call_class(server, tool, declared, arguments)
+        return ",".join(found.why)
 
     def _judged(
         self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any

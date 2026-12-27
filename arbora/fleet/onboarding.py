@@ -51,6 +51,7 @@ from arbora.fleet.declarations import (
     pack_declaration,
     tool_consequences,
     tool_effects,
+    tool_statements,
 )
 from arbora.fleet.evidence_first import note_compared
 from arbora.fleet.fleet_import import GroupImport, Prepared
@@ -585,6 +586,7 @@ class FleetOnboarding:
             declaration=pack_declaration(connector, pack),
             effects=tool_effects(pack.archive.entries),
             consequences=tool_consequences(pack.archive),
+            stated=tool_statements(pack.archive),
             evidence=self.read_under.get(connector, ""),
         )
 

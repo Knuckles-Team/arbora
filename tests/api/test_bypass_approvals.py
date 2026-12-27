@@ -172,6 +172,11 @@ def test_a_call_that_only_a_person_approves_waits(mode: Mode) -> None:
         {"pays": "yes"},
         {"inner": '{"only_a_person": true, "pays": false}'},
         {"inner": '{"only_a_person": false, "pays": true}'},
+        # An act that approves something or changes what arbora trusts.
+        {"op_id": "eg.graph.FinanceOrderPromote"},
+        {"op_id": "eg.coordination.DecisionLog"},
+        {"op_id": "skills.tier.promote"},
+        {"op_id": "policy.review.approve"},
     ],
 )
 def test_what_arbora_never_approves_by_itself(grant: dict[str, Any]) -> None:

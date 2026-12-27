@@ -82,6 +82,9 @@ class FleetCallDecision:
     pays: bool = True
     #: A stop that an agent run makes without a question (ARBORA-OPS-R867.14).
     free_in_run: FreeInRun | None = None
+    #: Why the call has a question of its own, for the person who is asked (R867.24). It
+    #: only describes: the effect, the release and the definition are what is compared.
+    asked_because: str = field(default="", compare=False)
 
 
 FleetEffect = Callable[

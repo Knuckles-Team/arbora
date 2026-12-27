@@ -14,6 +14,7 @@ from arbora.access.rights_tools import LISTED
 from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.fleet.asked_calls import UNLISTED
+from tests._stated_calls import stated_calls
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.28")
 
@@ -41,7 +42,8 @@ def test_each_listed_tool_asks_on_every_server(tool: str, effect: Effect) -> Non
     ],
 )
 def test_another_writing_tool_runs_as_it_declares(tool: str) -> None:
-    assert UNLISTED.judged("another-server", tool, PLAIN) == PLAIN
+    calls = stated_calls(("another-server", tool))
+    assert calls.judged("another-server", tool, PLAIN) == PLAIN
 
 
 def test_the_check_names_a_tool_that_each_version_marks(tmp_path: Path) -> None:

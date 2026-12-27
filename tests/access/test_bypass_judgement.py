@@ -71,4 +71,5 @@ def test_every_operation_about_people_and_rights_is_known() -> None:
     ]
     assert found and all(map(is_rights_operation, found)), found
     assert is_rights_operation("ops.config.set")
+    assert is_rights_operation("skills.tier.promote")
     assert not is_rights_operation("workflows.create")

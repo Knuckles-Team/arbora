@@ -98,6 +98,7 @@ def test_what_a_call_says_about_itself_changes_nothing() -> None:
         secret_arguments=(),
         fixed_values=frozenset(),
         definition="",
+        asked_because="",
         only_a_person=False,
         pays=False,
     )
