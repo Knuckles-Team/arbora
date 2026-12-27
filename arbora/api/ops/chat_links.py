@@ -15,7 +15,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import Effect, OpSpec, Verb
 from arbora.core.call_secrets import current_secrets
 
 __all__ = ["NATIVE_IDEMPOTENCY", "operations"]
@@ -177,6 +177,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=LinkRemoved,
             handler="arbora.api.ops.chat_links.handle_remove",
             scope=_OWN,
+            effect=Effect.DESTRUCTIVE,
         ),
     )
 

@@ -38,8 +38,8 @@ def test_a2a_task_state_texts_are_the_protocol_texts() -> None:
         "rejected",
     ]
     assert A2ATaskStatus(state=A2ATaskState("working")).model_dump_json(
-        by_alias=True
-    ) == ('{"state":"working","timestamp":null}')
+        by_alias=True, exclude_none=True
+    ) == ('{"state":"working"}')
     with pytest.raises(ValueError):
         A2ATaskStatus(state=A2ATaskState("done"))
 
