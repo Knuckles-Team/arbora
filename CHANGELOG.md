@@ -302,6 +302,9 @@
 
 ### Fixed
 
+- A server whose address or tools you just approved is asked at once. Before, a failure from before the approval held the next question back for a minute, and its tools were unknown.
+- A run that waits for your word says so in its answer too, with the page to decide on. Before, a client that showed only the answer showed nothing.
+- A secret that a model copies into its list of steps is masked before the list is stored.
 - A question without a named agent no longer goes to the agent that works only in the folder of a person, where its run failed.
 - To promote a skill to a tier and to ship a harness edit need the person at the approval page, also when an agent works under their login.
 - The refusal of a call without an approval rule says what helps, instead of naming an operation that refuses everybody.

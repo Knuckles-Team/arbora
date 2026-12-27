@@ -6,6 +6,7 @@ These are source-contract tests, not installed-engine acceptance.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from meristem.host_ports import PlanItem, PlanState
 
 from arbora import current_plan_publication as publication
 from arbora.a2a.run_worker import HeldClaim
+from arbora.core.call_secrets import MASK, call_secrets
 from arbora.semantic_provisioning import CONTROL_GRAPH
 
 REAL_ADMIT = publication._admit
@@ -167,6 +169,36 @@ async def test_actual_au_revisions_use_exact_claim_and_close(transport: Any) -> 
     )
     with pytest.raises(RuntimeError, match="closed"):
         await publisher.publish(2, ())
+
+
+@pytest.mark.spec("ARBORA-A2A-R026.1")
+@pytest.mark.asyncio
+async def test_a_secret_that_a_model_copies_into_a_step_is_never_kept(
+    transport: Any,
+) -> None:
+    """Also one that the run learned after the step was sent does not end the run."""
+    first, later = "hunter2-of-the-first-call", "hunter2-of-the-next-call"
+    steps = (PlanItem(text=f"use {first} then {later}", status="pending"),)
+    request = SimpleNamespace(run_id="run", metadata={"session": Session()})
+    claimed = publication.bind_admitted_claim(
+        engine(),
+        hosted_invocation=object(),
+        session=request.metadata["session"],
+        run_id="run",
+        work_item_id="work-item:one",
+        claim=claim(),
+    )
+    with call_secrets() as secrets, claimed:
+        async with publication.publication_scope(request) as publisher:
+            assert publisher is not None
+            await publisher.publish(0, ())
+            secrets.learn([first])
+            await publisher.publish(1, steps)
+            secrets.learn([later])
+            await publisher.publish(1, steps)
+    assert first not in json.dumps(transport)
+    [kept] = transport[1]["snapshot"]["items"]
+    assert kept == {"text": f"use {MASK} then {later}", "status": "pending"}
 
 
 @pytest.mark.asyncio

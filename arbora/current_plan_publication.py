@@ -9,10 +9,11 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from arbora.core.call_secrets import hidden
 from arbora.security.anonymous import client_scope, session_context
 from arbora.security.session import SessionRouted, use_session
 from arbora.semantic_provisioning import CONTROL_GRAPH
@@ -28,6 +29,11 @@ def _cause_in_the_log(what: str) -> Iterator[None]:
     except Exception:
         logger.warning(what, exc_info=True)
         raise
+
+
+def _without_secrets(items: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The steps as the engine keeps them: a model can copy a secret into a text."""
+    return [{**item, "text": hidden(item["text"])} for item in items]
 
 
 @dataclass
@@ -95,14 +101,15 @@ class _Binding:
         revision += first - cast(int, self.first_revision)
         now = time.time_ns() // 1_000_000
         expiry = self.lease_expires_at_ms
-        rendered = [item.model_dump(mode="json") for item in items]
+        rendered = _without_secrets(item.model_dump(mode="json") for item in items)
         if (
             self.payload is not None
             and revision <= self.payload["snapshot"]["revision"]
         ):
             if (revision, rendered) != (
                 self.payload["snapshot"]["revision"],
-                self.payload["snapshot"]["items"],
+                # A secret that the run learned since then is hidden on both sides.
+                _without_secrets(self.payload["snapshot"]["items"]),
             ):
                 raise ValueError("current-plan revision conflict")
         else:
