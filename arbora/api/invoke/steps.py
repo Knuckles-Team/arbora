@@ -71,7 +71,8 @@ class _CallerFacts:
     #: say so, never for an agent run, and an inner operation never keeps it.
     own_request: bool = False
     #: How a request without sign-in proved itself (``page`` or ``secret``); only the HTTP
-    #: adapter sets it, from the check of that one request.
+    #: adapter sets it, from the check of that one request. ``chat`` for a message in a
+    #: private chat, which only the host's chat door sets.
     admission: str = ""
     #: How the local person of an installation without sign-in sends exactly this request:
     #: ``page``, ``secret`` or ``stdio``. Empty for a run, for an operation inside another
@@ -113,6 +114,9 @@ class AnonymousCaller(_CallerFacts):
 NOT_IN_A_RUN = "not_carried_by_a_run"
 #: What the check of a request without sign-in records for arbora's own page.
 LOCAL_PAGE = "page"
+#: How the host marks a message that a person wrote in a chat of their own
+#: (ARBORA-MESSAGING-R007.4). It starts, follows and stops runs, and decides nothing.
+CHAT = "chat"
 
 type RequestCaller = VerifiedCaller | AnonymousCaller
 

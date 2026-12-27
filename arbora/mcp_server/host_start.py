@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from arbora.observability.state import Errors
@@ -43,16 +43,21 @@ def run_process_startup(invocation: Any) -> None:
         asyncio.run(invocation.process_startup())
 
 
-def start_background_services(invocation: Any, errors: Errors) -> Any:
+def start_background_services(
+    invocation: Any, errors: Errors, more: Sequence[Any] = ()
+) -> Any:
     """Start the background services of the host.
 
     Returns the started :class:`~arbora.mcp_server.background.BackgroundHost`, or
     ``None`` when the host has no background service.
     """
-    if invocation is None or not invocation.background_services:
+    if invocation is None:
+        return None
+    services = (*invocation.background_services, *more)
+    if not services:
         return None
     from arbora.mcp_server.background import BackgroundHost
 
-    host = BackgroundHost(invocation.background_services, errors)
+    host = BackgroundHost(services, errors)
     host.start()
     return host

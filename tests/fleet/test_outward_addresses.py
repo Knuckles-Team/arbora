@@ -15,7 +15,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.fleet import client_toolsets, oauth_brokers
 from arbora.messaging import media, memory_webhooks
 from arbora.messaging.backends import slack
-from arbora.messaging.models import MediaAttachment
+from arbora.messaging.models import MediaAttachment, MessagingConfig
 from tests.fleet.test_reachable_address import connector as connector
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.57")
@@ -128,8 +128,10 @@ async def test_an_attachment_is_not_read_from_an_address_inside(
 def test_the_token_of_the_bot_goes_only_to_slack(url: str, is_sent: bool) -> None:
     """A person can add a file that lies elsewhere, under an address of their own."""
     message = {"files": [{"url_private": url, "mimetype": "audio/ogg"}]}
-    [found] = slack._slack_attachments(message, "secret")
-    assert ("secret" in str(found.auth_header)) is is_sent
+    [found] = slack._slack_attachments(message)
+    assert "auth_header" not in found.model_fields_set
+    sent = slack.SlackBackend(MessagingConfig(token="secret")).file_headers(found.url)
+    assert ("secret" in str(sent)) is is_sent
 
 
 def _named(connector: Any, monkeypatch: pytest.MonkeyPatch) -> str:

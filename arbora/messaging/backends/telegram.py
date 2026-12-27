@@ -23,8 +23,10 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -40,8 +42,10 @@ from arbora.messaging.models import (
     MessageDirection,
     MessagingConfig,
     PlatformId,
+    SendOutcome,
     SendResult,
 )
+from arbora.modality.models import ModalityRefused
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +60,29 @@ WEBHOOK_AUTH_HEADER = "x-telegram-bot-api-secret-token"
 class TelegramApiError(RuntimeError):
     """The Bot API refused a call, or the call never reached it."""
 
-    def __init__(self, description: str, code: int = 0) -> None:
+    def __init__(self, description: str, code: int = 0, *, sent: bool = True) -> None:
         super().__init__(description)
         self.code = code
+        #: Whether the request may have reached the service.
+        self.sent = sent
 
 
 class TelegramConflict(TelegramApiError):
     """HTTP 409: another ``getUpdates`` poller is active for this bot."""
+
+
+_BAD_REQUEST = 400
+#: No answer, or one of a proxy that heard none: the message may have arrived.
+_NO_ANSWER = frozenset({0, 502, 504})
+
+
+def _outcome_of(failed: TelegramApiError) -> SendOutcome:
+    """What an error says about the message."""
+    if failed.code in (_BAD_REQUEST, 403):
+        return SendOutcome.CLOSED
+    if failed.sent and failed.code in _NO_ANSWER:
+        return SendOutcome.UNKNOWN
+    return SendOutcome.REFUSED
 
 
 def _text(source: Mapping[str, Any], key: str) -> str:
@@ -101,6 +121,75 @@ def _render_telegram_text(
     return text, parse_mode
 
 
+#: What a message calls each kind of file, and what it is here.
+_KINDS = (
+    ("photo", MediaType.IMAGE),
+    ("document", MediaType.FILE),
+    ("voice", MediaType.VOICE_NOTE),
+    ("audio", MediaType.AUDIO),
+    ("video", MediaType.VIDEO),
+    ("video_note", MediaType.VIDEO),
+)
+
+
+def _attachments(msg: Mapping[str, Any]) -> list[MediaAttachment]:
+    """The files of a message by their handles; only :meth:`fetch_attachment` reads one.
+
+    Nothing is asked here, so a file that Telegram does not give loses no message.
+    """
+    found = []
+    for field, media_type in _KINDS:
+        source = msg.get(field)
+        if source:
+            # A photo comes in several sizes, the largest one last.
+            file = source[-1] if isinstance(source, list) else source
+            found.append(
+                MediaAttachment(
+                    media_type=media_type,
+                    handle=_text(file, "file_id"),
+                    filename=_text(file, "file_name"),
+                    mime_type=_text(file, "mime_type"),
+                    size_bytes=_number(file, "file_size"),
+                )
+            )
+    return found
+
+
+def _is_below(path: str) -> bool:
+    """Whether ``path`` stays below the address that it is put behind."""
+    return not path.startswith("/") and ".." not in path.split("/") and "\\" not in path
+
+
+#: The token as it stands in an address of the Bot API.
+_TOKEN_IN_URL = re.compile(r"(/bot)[^/\s\"']+")
+
+
+#: The logs of the HTTP client. A filter works only on the logger that a line is made on.
+_HTTP_LOGS = (
+    "httpx",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+)
+
+
+def _keep_the_token_out_of_logs() -> None:
+    for name in _HTTP_LOGS:
+        logging.getLogger(name).addFilter(_without_token)
+
+
+def _without_token(record: logging.LogRecord) -> bool:
+    """Take the token out of a line that the HTTP client writes."""
+    if "/bot" in (line := record.getMessage()):
+        record.msg, record.args = _TOKEN_IN_URL.sub(r"\1<token>", line), ()
+    return True
+
+
+def _replied_to(msg: Mapping[str, Any]) -> str:
+    return _text(msg.get("reply_to_message") or {}, "message_id")
+
+
 def _telegram_inbound_event(
     msg: Mapping[str, Any], attachments: list[MediaAttachment]
 ) -> InboundEvent:
@@ -128,7 +217,9 @@ def _telegram_inbound_event(
             platform=PlatformId.TELEGRAM,
             direction=MessageDirection.INBOUND,
             attachments=attachments,
+            reply_to_id=_replied_to(msg),
         ),
+        private=_text(chat, "type") == "private",
         raw={"chat_type": _text(chat, "type")},
     )
 
@@ -158,6 +249,8 @@ class TelegramBackend(MessagingBackend):
         self._event_queue: asyncio.Queue[InboundEvent] = asyncio.Queue()
         self._polling = False
         self._offset = 0
+        #: Behind the last update that came; Telegram hears of it when all are handled.
+        self._came = 0
         self._intake_task: asyncio.Task[None] | None = None
         self._webhook_server: asyncio.AbstractServer | None = None
         self._webhook_secret: str | None = None
@@ -196,9 +289,13 @@ class TelegramBackend(MessagingBackend):
             response = await self._http.post(
                 url, json=dict(payload or {}), timeout=timeout
             )
-        except httpx.HTTPError as exc:
-            raise TelegramApiError(f"{method}: {type(exc).__name__}") from None
-        return _unwrap(method, response)
+        except (httpx.HTTPError, httpx.InvalidURL) as failed:
+            kind = type(failed).__name__
+            sent = not isinstance(failed, httpx.ConnectError | httpx.ConnectTimeout)
+        else:
+            return _unwrap(method, response)
+        # Raised out here, because an error keeps the one it was raised beside, with its URL.
+        raise TelegramApiError(f"{method}: {kind}", sent=sent)
 
     async def connect(self) -> None:
         """Connect to the Telegram Bot API — send-ready, no poller. CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction
@@ -212,6 +309,7 @@ class TelegramBackend(MessagingBackend):
             raise ValueError("Set TELEGRAM_BOT_TOKEN or MESSAGING_TELEGRAM_TOKEN.")
         from arbora.messaging.transport import channel_http_client
 
+        _keep_the_token_out_of_logs()
         self._http = channel_http_client("telegram", timeout=REQUEST_TIMEOUT_S)
         self._connected = True
         logger.info(
@@ -272,32 +370,34 @@ class TelegramBackend(MessagingBackend):
             base["reply_parameters"] = {"message_id": int(reply_to_id)}
 
         send_text, parse_mode = _render_telegram_text(text, metadata)
-
+        formatted = {"text": send_text, "parse_mode": parse_mode, **base}
         try:
-            msg = await self._call(
-                "sendMessage", {"text": send_text, "parse_mode": parse_mode, **base}
-            )
+            return self._sent(await self._call("sendMessage", formatted), channel_id)
+        except TelegramApiError as failed:
+            if failed.code != _BAD_REQUEST:
+                return self._not_sent(failed)
+            # Only a refused text is sent again: any other end may have delivered it.
+            logger.warning("Telegram refused a formatted text (%s)", failed)
+        return await self._send_plain(text, base, channel_id)
+
+    async def _send_plain(
+        self, text: str, base: dict[str, Any], channel_id: str
+    ) -> SendResult:
+        try:
+            msg = await self._call("sendMessage", {"text": text, **base})
             return self._sent(msg, channel_id)
-        except Exception as e:
-            # A formatting parse error must never lose the message — resend as plain text.
-            logger.warning(
-                "[CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction] Telegram %s send failed (%s); retrying as plain text.",
-                parse_mode,
-                e,
-                exc_info=True,
-            )
-            try:
-                msg = await self._call("sendMessage", {"text": text, **base})
-                return self._sent(msg, channel_id)
-            except Exception as e2:
-                logger.error(
-                    "[CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction] Telegram send failed: %s",
-                    e2,
-                    exc_info=True,
-                )
-                return SendResult(
-                    success=False, platform=PlatformId.TELEGRAM, error=str(e2)
-                )
+        except TelegramApiError as failed:
+            return self._not_sent(failed)
+
+    @staticmethod
+    def _not_sent(failed: TelegramApiError) -> SendResult:
+        logger.error("Telegram took no message: %s", failed)
+        return SendResult(
+            success=False,
+            platform=PlatformId.TELEGRAM,
+            error=str(failed),
+            failure=_outcome_of(failed),
+        )
 
     @staticmethod
     def _sent(msg: Any, channel_id: str, fallback_id: str = "") -> SendResult:
@@ -433,59 +533,48 @@ class TelegramBackend(MessagingBackend):
 
     # ── inbound ─────────────────────────────────────────────────────
 
-    async def _attachment_from(
-        self, source: Mapping[str, Any], media_type: MediaType, *, filename: str = ""
-    ) -> MediaAttachment:
-        """Resolve one Telegram file handle into a shared :class:`MediaAttachment`."""
-        file = await self._call("getFile", {"file_id": source["file_id"]})
-        return MediaAttachment(
-            media_type=media_type,
-            url=_text(file or {}, "file_path"),
-            filename=filename,
-            mime_type=_text(source, "mime_type"),
-            size_bytes=_number(source, "file_size"),
+    async def fetch_attachment(
+        self, attachment: MediaAttachment, max_bytes: int
+    ) -> bytes:
+        """The bytes of a file; its address holds the bot token and stays in here."""
+        from arbora.messaging.media import download
+
+        refused = ""
+        try:
+            file = await self._call("getFile", {"file_id": attachment.handle})
+        except TelegramApiError as failed:
+            refused = str(failed)
+        if refused:
+            raise ModalityRefused("MEDIA_UNREADABLE", refused)
+        return await download(
+            self._file_url(_text(file or {}, "file_path")),
+            max_bytes,
+            named=self._api_base() != DEFAULT_API_BASE,
         )
 
-    async def _collect_attachments(
-        self, msg: Mapping[str, Any]
-    ) -> list[MediaAttachment]:
-        """Fetch file info for each attachment kind Telegram delivered on this message."""
-        attachments: list[MediaAttachment] = []
-        if msg.get("photo"):
-            attachments.append(
-                await self._attachment_from(msg["photo"][-1], MediaType.IMAGE)
+    def _file_url(self, path: str) -> str:
+        """Where the Bot API serves the file ``path``: below ``/file/bot<token>/``."""
+        base = self._api_base()
+        if not base.endswith("/bot") or not path or not _is_below(path):
+            raise ModalityRefused(
+                "MEDIA_UNREADABLE", "the platform names no usable file"
             )
-        if msg.get("document"):
-            document = msg["document"]
-            attachments.append(
-                await self._attachment_from(
-                    document, MediaType.FILE, filename=document.get("file_name") or ""
-                )
-            )
-        if msg.get(
-            "voice"
-        ):  # CONCEPT:MERISTEM-ECO.messaging.telegram-voice-note — voice note → transcribed downstream
-            attachments.append(
-                await self._attachment_from(msg["voice"], MediaType.VOICE_NOTE)
-            )
-        if msg.get("audio"):
-            audio = msg["audio"]
-            attachments.append(
-                await self._attachment_from(
-                    audio, MediaType.AUDIO, filename=audio.get("file_name") or ""
-                )
-            )
-        return attachments
+        return f"{base[:-3]}file/bot{self.config.token}/{quote(path)}"
 
     async def _accept_update(self, update: Mapping[str, Any]) -> None:
         msg = update.get("message")
         if not msg:
             return
-        attachments = await self._collect_attachments(msg)
-        await self._event_queue.put(_telegram_inbound_event(msg, attachments))
+        await self._event_queue.put(_telegram_inbound_event(msg, _attachments(msg)))
 
     async def _fetch_updates(self, timeout: int) -> None:
-        """One ``getUpdates`` round: queue each message and advance the offset."""
+        """One ``getUpdates`` round.
+
+        The offset tells Telegram to forget what came before it. So it moves only when
+        every message of the last round was handled.
+        """
+        await self._event_queue.join()
+        self._offset = self._came
         updates = await self._call(
             "getUpdates",
             {
@@ -496,8 +585,15 @@ class TelegramBackend(MessagingBackend):
             timeout=timeout + REQUEST_TIMEOUT_S,
         )
         for update in updates or ():
-            self._offset = max(self._offset, int(update["update_id"]) + 1)
+            self._came = max(self._came, int(update["update_id"]) + 1)
+            await self._accept_or_say(update)
+
+    async def _accept_or_say(self, update: Mapping[str, Any]) -> None:
+        """One update that can not be read holds up no other one."""
+        try:
             await self._accept_update(update)
+        except Exception:
+            logger.warning("one Telegram update can not be read", exc_info=True)
 
     async def _poll_loop(self) -> None:
         """Long-poll until cancelled; a 409 ends the loop and surfaces through ``listen``."""
@@ -521,6 +617,8 @@ class TelegramBackend(MessagingBackend):
         """
         if self._polling:
             return
+        # What an earlier listener left behind comes again, because nobody confirmed it.
+        self._event_queue, self._came = asyncio.Queue(), self._offset
 
         base = str(read_env("MESSAGING_WEBHOOK_BASE_URL")).strip()
         if base:
@@ -606,6 +704,8 @@ class TelegramBackend(MessagingBackend):
             else:
                 update = json.loads(await reader.readexactly(length))
                 await self._accept_update(update)
+                # Telegram sends an update again until it hears that all went well.
+                await self._event_queue.join()
                 status = "200 OK"
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError):
             status = "400 Bad Request"
@@ -632,6 +732,7 @@ class TelegramBackend(MessagingBackend):
             self._raise_if_poller_ended()
             try:
                 event = await asyncio.wait_for(self._event_queue.get(), timeout=1.0)
-                yield event
             except TimeoutError:
                 continue
+            yield event
+            self._event_queue.task_done()

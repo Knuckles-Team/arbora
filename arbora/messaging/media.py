@@ -12,15 +12,17 @@ never logged and never becomes the attachment's recorded source.
 from __future__ import annotations
 
 import mimetypes
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
-from arbora.messaging.models import InboundEvent, MediaAttachment, MediaType
-from arbora.modality.models import MediaPart, Modality, ModalityRefused, modality_of
+from arbora.messaging.models import MediaAttachment, MediaType
+from arbora.modality.models import MediaPart, ModalityRefused
 
-__all__ = ["attachment_media_type", "fetch_attachment", "normalize_inbound"]
+__all__ = ["attachment_media_type", "download", "fetch_attachment", "normalize_files"]
 
+#: How long one step of a download may take.
+FILE_TIMEOUT_S = 60.0
 Fetch = Callable[[MediaAttachment, int], Awaitable[bytes]]
 
 _DEFAULT_TYPE = MappingProxyType(
@@ -46,74 +48,89 @@ def attachment_media_type(attachment: MediaAttachment) -> str:
 
 async def fetch_attachment(attachment: MediaAttachment, max_bytes: int) -> bytes:
     """Download one attachment, refusing past ``max_bytes`` without reading on."""
+    if not attachment.url.startswith(("https://", "http://")):
+        raise ModalityRefused("MEDIA_UNREADABLE", "the attachment has no download URL")
+    return await download(
+        attachment.url,
+        max_bytes,
+        headers=attachment.auth_header,
+        named=attachment.of_the_operator,
+        follow_redirects=True,
+    )
+
+
+async def download(
+    url: str,
+    max_bytes: int,
+    *,
+    headers: Mapping[str, str] = MappingProxyType({}),
+    named: bool = False,
+    follow_redirects: bool = False,
+) -> bytes:
+    """The bytes at ``url``. A refusal holds no part of the address, also not as its cause.
+
+    ``named`` says that the operator configured the host, so it may be a private one.
+    """
     import httpx
 
     from arbora.core.transport import create_async_http_client, host_of
 
-    if not attachment.url.startswith(("https://", "http://")):
-        raise ModalityRefused("MEDIA_UNREADABLE", "the attachment has no download URL")
     try:
         async with create_async_http_client(
-            timeout=60.0,
-            follow_redirects=True,
+            timeout=FILE_TIMEOUT_S,
+            follow_redirects=follow_redirects,
             pin_egress=True,
-            allowed_private_hosts=[host_of(attachment.url)]
-            * attachment.of_the_operator,
+            allowed_private_hosts=[host_of(url)] * named,
         ) as client:
-            async with client.stream(
-                "GET", attachment.url, headers=dict(attachment.auth_header)
-            ) as response:
-                if response.status_code != 200:
-                    raise ModalityRefused(
-                        "MEDIA_UNREADABLE",
-                        f"the platform answered HTTP {response.status_code}",
-                    )
-                chunks: list[bytes] = []
-                size = 0
-                async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > max_bytes:
-                        raise ModalityRefused(
-                            "MEDIA_TOO_LARGE",
-                            f"attachment exceeds {max_bytes} bytes",
-                            limit_bytes=max_bytes,
-                        )
-                    chunks.append(chunk)
-    except httpx.HTTPError as exc:
+            async with client.stream("GET", url, headers=dict(headers)) as response:
+                return await _bounded(response, max_bytes)
+    except (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError) as failed:
+        kind = type(failed).__name__
+    # Raised out here, because an error keeps the one it was raised beside, with its URL.
+    raise ModalityRefused("MEDIA_UNREADABLE", f"download failed: {kind}")
+
+
+async def _bounded(response: Any, max_bytes: int) -> bytes:
+    if response.status_code != 200:
         raise ModalityRefused(
-            "MEDIA_UNREADABLE", f"download failed: {type(exc).__name__}"
-        ) from None
+            "MEDIA_UNREADABLE", f"the platform answered HTTP {response.status_code}"
+        )
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > max_bytes:
+            raise ModalityRefused(
+                "MEDIA_TOO_LARGE",
+                f"attachment exceeds {max_bytes} bytes",
+                limit_bytes=max_bytes,
+            )
+        chunks.append(chunk)
     return b"".join(chunks)
 
 
-async def normalize_inbound(
-    event: InboundEvent,
+async def normalize_files(
+    files: Sequence[MediaAttachment],
     normalizer: Any,
     content: str,
     *,
-    fetch: Fetch | None = None,
+    source: str,
+    fetch: Fetch = fetch_attachment,
 ) -> str:
-    """The text one inbound message's turn runs on.
+    """The text that one message with ``files`` stands for; ``source`` names the message.
 
     Raises:
         ModalityRefused: an attachment is too large, unreadable, or audio
             arrived with no transcription capability bound or reachable.
     """
-    attachments = list(event.message.attachments) if event.message else []
-    if not attachments:
+    if not files:
         return content
     if normalizer is None:
-        if any(
-            modality_of(attachment_media_type(a)) is Modality.AUDIO for a in attachments
-        ):
-            raise ModalityRefused(
-                "TRANSCRIPTION_UNAVAILABLE", "no prompt normaliser is bound"
-            )
-        return content
-    fetch = fetch or fetch_attachment
-    message_id = event.message.id if event.message else ""
+        raise ModalityRefused(
+            "TRANSCRIPTION_UNAVAILABLE", "no prompt normaliser is bound"
+        )
     parts: list[MediaPart] = []
-    for index, attachment in enumerate(attachments):
+    for index, attachment in enumerate(files):
         if attachment.size_bytes:
             normalizer.check_size(attachment.size_bytes)
         data = await fetch(attachment, normalizer.max_bytes)
@@ -122,8 +139,8 @@ async def normalize_inbound(
                 media_type=attachment_media_type(attachment),
                 data=data,
                 filename=attachment.filename,
-                source=f"{event.platform}:{event.channel_id}:{message_id}#{index}",
+                source=f"{source}#{index}",
             )
         )
     prompt = await normalizer.normalize(content, parts)
-    return prompt.text
+    return str(prompt.text)

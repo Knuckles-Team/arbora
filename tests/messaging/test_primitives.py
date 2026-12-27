@@ -2,34 +2,20 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 import pytest
 
+from arbora.messaging import chat_runs
 from arbora.messaging.commands import (
     COMMANDS,
+    HELP,
     command_specs,
     describe,
-    handle_command,
 )
 from arbora.messaging.render import markdown_to_telegram_html as render
 
 pytestmark = pytest.mark.spec("ARBORA-MESSAGING-R800")
-
-
-class _Svc:
-    def status(self):
-        return {"configured": ["telegram"], "connected": ["telegram"]}
-
-
-class _KgSvc(_Svc):
-    class _Eng:
-        def query_cypher(self, *_args):
-            raise AssertionError("a channel command read the graph as the process")
-
-    def _resolve_engine(self):
-        return self._Eng()
 
 
 @pytest.mark.parametrize(
@@ -60,30 +46,14 @@ def test_command_specs_match_registry_and_filter_by_surface():
     messaging = {s["command"] for s in command_specs("messaging")}
     assert "model" in {s["command"] for s in command_specs("terminal")}
     assert "model" not in messaging
-    assert {"help", "status", "tools"} <= messaging
+    asked = {"help", "status", "stop", "link", "tools"}
+    assert messaging & asked == asked - {"tools"}
     assert describe("/goal") == describe("goal") and describe("nope") is None
 
 
 # spec: ARBORA-MESSAGING-R800.2
-@pytest.mark.asyncio
-async def test_builtin_commands_answer_locally():
-    help_reply = await handle_command("/help@SomeBot", service=_Svc())
-    assert set(re.findall(r"^/(\w+) ", help_reply, re.M)) == {"help", "status"}
-    status = await handle_command("/status", service=_Svc())
-    assert json.loads(status.split("status: ", 1)[1])["connected"] == ["telegram"]
-
-
-# spec: ARBORA-MESSAGING-R800.2
-@pytest.mark.asyncio
-@pytest.mark.parametrize("command", [f"/{c.name}" for c in COMMANDS])
-async def test_no_command_reads_the_graph_with_the_rights_of_the_process(command):
-    await handle_command(command, service=_KgSvc())
-
-
-# spec: ARBORA-MESSAGING-R800.2, ARBORA-MESSAGING-R800.4
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "text", ["hello", "/claude do x", "/skill foo", "/unknown", ""]
-)
-async def test_non_builtin_text_falls_through_to_the_agent(text):
-    assert await handle_command(text, service=_Svc()) is None
+def test_the_help_of_a_chat_names_exactly_the_commands_that_a_chat_does():
+    told = set(re.findall(r"^/(\w+) ", HELP, re.M))
+    assert told == {s["command"] for s in command_specs("messaging")}
+    done = set(chat_runs._COMMANDS) | {"link", "agent", "usecase", "bypass"}
+    assert told == done

@@ -1,7 +1,7 @@
 """Arbora-owned inbound messaging poll loop and channel orchestration.
 
 The served Arbora host enters here only after the engine-native channel leases
-have admitted intake. Agent command handling and the universal agent stay in AU.
+have admitted intake. What a message asks for is done on the loop of the host.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import asyncio
 import logging
 import sys
 import threading
+from functools import partial
 from typing import Any
 
 from arbora.core.environment import read_env
@@ -42,6 +43,56 @@ def _ensure_messaging_log_visibility() -> None:
         pkg_logger.propagate = False
 
 
+async def _go_on(chats: Any, platform: str, send: Any) -> None:
+    """Take up what the last receiver of ``platform`` left; tried until it works."""
+    rest = 1.0
+    while True:
+        try:
+            await chats.serve(platform, send)
+            return
+        except Exception:
+            logger.warning("the chats of %s wait for the host", platform, exc_info=True)
+            await asyncio.sleep(rest)
+            rest = min(rest * 2, 60.0)
+
+
+def _going_on(chats: Any, platforms: list[str], send: Any) -> list[asyncio.Task[None]]:
+    return [
+        asyncio.create_task(_go_on(chats, pid, send), name=f"messaging-chats-{pid}")
+        for pid in platforms
+    ]
+
+
+def _chats_of_host() -> Any:
+    from arbora.messaging.host_ports import host_ports
+
+    chats = host_ports().chats
+    if chats is None:
+        raise RuntimeError("messaging intake needs the chats of a served host")
+    return chats
+
+
+async def _end(
+    tasks: list[asyncio.Task[Any]], router_box: dict[str, Any], platforms: list[str]
+) -> None:
+    """End the receivers, and leave the chats to who receives next."""
+    for task in (*tasks, *router_box.get("going_on", ())):
+        task.cancel()
+    left = (_leave(router_box, platform) for platform in platforms)
+    await asyncio.gather(*left, return_exceptions=True)
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _leave(router_box: dict[str, Any], platform: str) -> None:
+    """Stop the work of the chats of one platform; the next receiver goes on with it."""
+    for task in router_box.get("going_on", ()):
+        if task.get_name() == f"messaging-chats-{platform}":
+            task.cancel()
+    chats = router_box.get("chats")
+    if chats is not None:
+        await chats.leave(platform)
+
+
 async def _serve(engine: Any, platforms: list[str], router_box: dict[str, Any]) -> None:
     """Connect configured backends and run the InboundRouter (blocks on listeners).
 
@@ -52,15 +103,13 @@ async def _serve(engine: Any, platforms: list[str], router_box: dict[str, Any]) 
     listener task later — without this coroutine needing to know anything
     about leases itself.
     """
+    from arbora.messaging.chat_intake import ChatIntake, send_to_chat
     from arbora.messaging.commands import command_specs
-    from arbora.messaging.host_ports import host_ports
-    from arbora.messaging.planner_handler import (
-        create_planner_handler as default_planner_handler,
-    )
     from arbora.messaging.router import InboundRouter
     from arbora.messaging.service import MessagingService
 
     svc = MessagingService.instance(engine)
+    chats = _chats_of_host()
     router = InboundRouter()
     router_box["router"] = router
     for pid in platforms:
@@ -77,10 +126,10 @@ async def _serve(engine: Any, platforms: list[str], router_box: dict[str, Any]) 
                 "messaging: register_commands(%s) failed: %s", pid, exc, exc_info=True
             )
         router.register_backend(backend)
-    create_planner_handler = (
-        host_ports().planner_handler_factory or default_planner_handler
-    )
-    router.set_default_handler(await create_planner_handler(engine))
+    send = partial(send_to_chat, svc)
+    router.set_default_handler(ChatIntake(chats, send))
+    router_box["chats"] = chats
+    router_box["going_on"] = _going_on(chats, platforms, send)
     logger.info(
         "[CONCEPT:MERISTEM-ECO.messaging.inbound-messaging-router-runs] messaging serving backends %s",
         platforms,
@@ -147,6 +196,7 @@ def run_poll_loop(
                 if platform_stop.is_set() and platform not in dropped:
                     if _drop_platform(platform):
                         dropped.add(platform)
+                        await _leave(router_box, platform)
             await asyncio.sleep(0.25)
 
     tasks = [loop.create_task(_serve(engine, platforms, router_box))]
@@ -165,7 +215,5 @@ def run_poll_loop(
     try:
         loop.run_until_complete(_watch_intake())
     finally:
-        for _t in tasks:
-            _t.cancel()
-        loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+        loop.run_until_complete(_end(tasks, router_box, platforms))
         loop.close()

@@ -292,13 +292,13 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R009.4.2` | `tests/agent_host/test_log_sink_terminal_lifecycle.py::test_terminal_exit_stops_owned_thread_and_keeps_reused_services` | Planned, not yet written |
 | `ARBORA-HOST-R008.1000` | `arbora/mcp_server/server.py::mcp_server` | Exists |
 | `ARBORA-HOST-R008.1000` | `arbora/host_bindings.py::bind_messaging_ports` | Exists |
-| `ARBORA-HOST-R008.1000` | `tests/test_host_bindings.py::test_bind_messaging_ports_starts_no_agent_from_a_channel` | Exists |
+| `ARBORA-HOST-R008.1000` | `tests/test_host_bindings.py::test_the_ports_of_the_channels_are_bound` | Exists |
 | `ARBORA-HOST-R008.1001` | `arbora/host_bindings.py::SendDecision` | Exists |
 | `ARBORA-HOST-R008.1001` | `tests/test_host_bindings.py::test_send_gate_admits_only_a_session_with_a_send_scope` | Exists |
 | `ARBORA-HOST-R008.1002` | `arbora/unique_records.py::create_record` | Exists |
 | `ARBORA-HOST-R008.1002` | `tests/test_host_bindings.py::test_outbound_mirror_records_one_node_per_message` | Exists |
 | `ARBORA-HOST-R008.1003` | `arbora/mcp_server/server.py::mcp_server` | Exists |
-| `ARBORA-HOST-R008.1003` | `tests/test_host_bindings.py::test_bind_messaging_ports_starts_no_agent_from_a_channel` | Exists |
+| `ARBORA-HOST-R008.1003` | `tests/test_host_bindings.py::test_the_ports_of_the_channels_are_bound` | Exists |
 | `ARBORA-HOST-R008.1004` | `tests/observability/test_runtime_health.py::test_unbound_mandatory_probes_make_the_process_not_ready` | Exists |
 | `ARBORA-HOST-R008.1007` | `tests/observability/test_runtime_health.py::test_a_failing_probe_is_unhealthy_with_its_reason` | Exists |
 | `ARBORA-HOST-R008.1007.1` | `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`, plus `::test_a_collection_past_the_route_wall_reports_itself_unhealthy` and `::test_the_readiness_route_answers_within_its_wall_bound`, plus `tests/gateway/test_dashboard_api.py::test_health_answers_within_its_wall_bound` | Exists |

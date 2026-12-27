@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from arbora.messaging import media
 from arbora.messaging.models import SendResult
 
 
@@ -34,6 +35,9 @@ class FakeMessagingBackend:
     async def send_message(self, channel_id: str, text: str, **_: Any) -> SendResult:
         self.sent.append((channel_id, text))
         return SendResult(success=True, platform=self.id, channel_id=channel_id)
+
+    async def fetch_attachment(self, attachment: Any, max_bytes: int) -> bytes:
+        return await media.fetch_attachment(attachment, max_bytes)
 
     async def reply_to(
         self, channel_id: str, message_id: str, text: str, **_: Any

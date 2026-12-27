@@ -78,6 +78,8 @@ PERSONAL_OPERATIONS = frozenset(
         "fleet.tools.toggle",
         "identity.mode_transition",
         "ingest.sources.connections.create",
+        # Whoever sends the code in a chat acts as this person from then on.
+        "messaging.links.code",
         "ontology.portable.import",
         "policy.action_rules.remove",
         "policy.bundle.bind",

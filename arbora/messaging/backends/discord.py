@@ -152,6 +152,7 @@ class DiscordBackend(MessagingBackend):
                         for a in message.attachments
                     ],
                 ),
+                private=message.guild is None,
                 raw={"guild_id": str(message.guild.id) if message.guild else ""},
             )
             await self._event_queue.put(event)

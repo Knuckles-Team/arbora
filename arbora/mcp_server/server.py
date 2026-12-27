@@ -50,6 +50,21 @@ logger = logging.getLogger(__name__)
 CONNECTORS_FIRST_S = 30.0
 
 
+def _chats_of(host: Any, invocation: Any) -> tuple[Any, ...]:
+    """The chats of people as a background service; none without operations to serve."""
+    if invocation is None:
+        return ()
+    from arbora.mcp_server.chat_door import chat_host
+
+    found = chat_host(
+        invocation.services,
+        host.config,
+        host.engine.served,
+        host.authority.door_session,
+    )
+    return (found,)
+
+
 def _changeset_seams(invocation: Any) -> Any:
     """The run ports' changeset seams, only when the host has the engine to stage through."""
     send = getattr(invocation, "engine_send", None)
@@ -714,8 +729,8 @@ def mcp_server(
         host_context.engine.served,
         host_context.caches.tools,
         host_context.observability.signals.runtime,
-        host_context.delegation,
     )
+    chats = _chats_of(host_context, invocation)
     from arbora.agent_host.port_backends import HostSeams
     from arbora.agent_host.sandbox_boundary import boundary_verified
 
@@ -981,7 +996,7 @@ def mcp_server(
         arbora_start.fire(StartEvent.SERVE)
         content.begin()
         background_host = start_background_services(
-            invocation, host_context.observability.errors
+            invocation, host_context.observability.errors, chats
         )
         # ARBORA-FLEET-R078: the catalog authorities compose on a
         # background thread, so arbora binds and serves at once; a slow or

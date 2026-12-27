@@ -26,8 +26,11 @@ import threading
 import time
 from typing import Any
 
+import pytest
+
 from arbora.messaging import commands, polling
 from arbora.messaging import router as arbora_router
+from arbora.messaging.chat_intake import ChatIntake
 from arbora.messaging.host_ports import bind_host_ports
 from arbora.messaging.service import MessagingService
 
@@ -61,19 +64,19 @@ def test_arbora_poller_connects_backend_and_bound_handler(monkeypatch) -> None:
             seen.append(("registered", connected))
 
         def set_default_handler(self, handler: Any) -> None:
-            seen.append(("handler", handler))
+            seen.append(("handler", type(handler)))
 
         async def start(self) -> None:
             seen.append("started")
+            await asyncio.sleep(0.01)
 
-    handler = object()
-
-    async def make_handler(_engine: Any) -> Any:
-        return handler
+    class Chats:
+        async def serve(self, platform: str, _send: Any) -> None:
+            seen.append(("goes on", platform))
 
     monkeypatch.setattr(MessagingService, "instance", lambda _engine: Service())
     monkeypatch.setattr(arbora_router, "InboundRouter", FakeRouter)
-    bind_host_ports(planner_handler_factory=make_handler)
+    bind_host_ports(chats=Chats())
     monkeypatch.setattr(commands, "command_specs", lambda _kind: ["help"])
 
     box: dict[str, Any] = {}
@@ -85,8 +88,9 @@ def test_arbora_poller_connects_backend_and_bound_handler(monkeypatch) -> None:
         ("connected", fake_backend),
         ("commands", ["help"]),
         ("registered", fake_backend),
-        ("handler", handler),
+        ("handler", ChatIntake),
         "started",
+        ("goes on", "telegram"),
     ]
 
 
@@ -155,3 +159,10 @@ def test_dropping_one_platform_leaves_the_other_listener_running(monkeypatch) ->
         stop_event.set()
         thread.join(timeout=2.0)
         assert not thread.is_alive()
+
+
+def test_without_the_chats_of_a_host_no_channel_is_received(monkeypatch) -> None:
+    monkeypatch.setattr(MessagingService, "instance", lambda _engine: object())
+    bind_host_ports(chats=None)
+    with pytest.raises(RuntimeError, match="the chats of a served host"):
+        asyncio.run(polling._serve(object(), ["telegram"], {}))

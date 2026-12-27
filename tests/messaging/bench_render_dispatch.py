@@ -8,13 +8,12 @@ nightly job runs it by path.
 
 from __future__ import annotations
 
-import asyncio
 import time
 import tracemalloc
 
 import pytest
 
-from arbora.messaging.commands import handle_command
+from arbora.messaging.chat_text import asked_for, is_at_once
 from arbora.messaging.render import markdown_to_telegram_html
 
 _MESSAGES = (
@@ -36,8 +35,7 @@ def _percentile(samples: list[float], fraction: float) -> float:
 
 
 @pytest.mark.spec("ARBORA-MESSAGING-R800.6")
-async def test_ten_thousand_messages() -> None:
-    service = type("Service", (), {})()
+def test_ten_thousand_messages() -> None:
     tracemalloc.start()
     before, _ = tracemalloc.get_traced_memory()
     render_s: list[float] = []
@@ -48,10 +46,8 @@ async def test_ten_thousand_messages() -> None:
         markdown_to_telegram_html(text)
         render_s.append(time.perf_counter() - started)
         started = time.perf_counter()
-        try:
-            await asyncio.wait_for(handle_command(text, service=service), timeout=1)
-        except TimeoutError:  # a dispatch past the 1 s cap still times the call
-            pass
+        is_at_once(text)
+        asked_for(text)
         dispatch_s.append(time.perf_counter() - started)
     after, _ = tracemalloc.get_traced_memory()
     tracemalloc.stop()

@@ -795,7 +795,7 @@ def _bound_bypass(
     return bypass
 
 
-def _bind_chat_bypass(bypass: Any, authority: Any, config: Any) -> None:
+def _bind_chat_bypass(bypass: Any, config: Any) -> None:
     """Let a linked chat show and end the mode of its person (ARBORA-OPS-R918.29.7)."""
     if bypass is None:
         return
@@ -804,7 +804,7 @@ def _bind_chat_bypass(bypass: Any, authority: Any, config: Any) -> None:
     from arbora.messaging.host_ports import bind_host_ports
 
     origin = str(web_page(config)["console_origin"])
-    bind_host_ports(bypass=LinkedBypass(bypass, authority, origin))
+    bind_host_ports(bypass=LinkedBypass(bypass, origin))
 
 
 def _with_approval_check(
@@ -1270,7 +1270,7 @@ def compose_served_invocation(
         config, bindings, runtime, service_claims, graph, key=plan_seal_key
     )
     bypass = _bypass_of(authority, bindings, runtime, graph, key=plan_seal_key)
-    _bind_chat_bypass(bypass, authority, config)
+    _bind_chat_bypass(bypass, config)
     seeds = TenantSeeds(gate_send, registry)
     services = build_invoke_services(
         gate_send=gate_send,

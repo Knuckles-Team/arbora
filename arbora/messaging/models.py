@@ -141,6 +141,8 @@ class MediaAttachment(BaseModel):
     alt_text: str = ""
     thumbnail_url: str = ""
     auth_header: dict[str, str] = Field(default_factory=dict)
+    #: The platform's own name of a file that only its adapter can read.
+    handle: str = ""
     #: The address is one that the operator configured, so it may be a private one.
     of_the_operator: bool = False
 
@@ -274,6 +276,20 @@ class InboundEvent(BaseModel):
     target_message_id: str = ""
     timestamp: datetime | None = None
     raw: dict[str, Any] = Field(default_factory=dict)
+    #: Whether only the sender and the bot read this chat; ``None`` when nobody said so.
+    private: bool | None = None
+
+
+class SendOutcome(enum.StrEnum):
+    """What became of one message."""
+
+    ARRIVED = "arrived"
+    #: It was surely not delivered, so it can be offered again.
+    REFUSED = "refused"
+    #: The platform takes no message from arbora in this chat.
+    CLOSED = "closed"
+    #: Nobody knows whether it arrived, so it is not sent again.
+    UNKNOWN = "unknown"
 
 
 class SendResult(BaseModel):
@@ -296,6 +312,12 @@ class SendResult(BaseModel):
     channel_id: str = ""
     error: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
+    #: What the adapter knows about a message that failed; most of them know nothing.
+    failure: SendOutcome = SendOutcome.UNKNOWN
+
+    @property
+    def outcome(self) -> SendOutcome:
+        return SendOutcome.ARRIVED if self.success else self.failure
 
 
 class MessagingConfig(BaseModel):

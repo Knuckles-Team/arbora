@@ -17,6 +17,7 @@ from arbora.messaging import service as service_module
 from arbora.messaging.models import (
     EventType,
     InboundEvent,
+    SendOutcome,
     SendResult,
 )
 from arbora.messaging.service import MessagingService
@@ -24,53 +25,6 @@ from arbora.messaging.service import MessagingService
 from ._fakes import FakeMessagingBackend
 
 _FakeBackend: Any = FakeMessagingBackend
-
-
-def test_inbound_inbox_uses_only_bound_host_engine() -> None:
-    class Engine:
-        def __init__(self) -> None:
-            self.nodes: dict[str, dict[str, object]] = {}
-
-        def create_node(
-            self, node_id: str, label: str, properties: dict[str, object]
-        ) -> bool:
-            # The served engine's shape (EG CreateNodeIfAbsent).
-            created = node_id not in self.nodes
-            self.nodes.setdefault(node_id, properties)
-            return created
-
-        def add_node(
-            self, node_id: str, label: str, properties: dict[str, object]
-        ) -> None:
-            # An in-place status update (EG AddNode).
-            self.nodes[node_id] = properties
-
-    bound = Engine()
-    other = Engine()
-    service = service_module.MessagingService(bound)
-    with pytest.raises(PermissionError, match="bound host engine"):
-        service.persist_inbound(
-            other,
-            platform="telegram",
-            channel_id="42",
-            message_id="1",
-            text="hello",
-            session="messaging:telegram:42",
-        )
-    inbox_id = service.persist_inbound(
-        bound,
-        platform="telegram",
-        channel_id="42",
-        message_id="1",
-        text="hello",
-        session="messaging:telegram:42",
-    )
-    assert inbox_id in bound.nodes
-    assert not other.nodes
-    with pytest.raises(PermissionError, match="bound host engine"):
-        service.mark_inbound_answered(other, inbox_id)
-    service.mark_inbound_answered(bound, inbox_id)
-    assert bound.nodes[inbox_id]["status"] == "answered"
 
 
 async def _immediate_policy(operation: Any) -> Any:
@@ -202,6 +156,7 @@ async def test_send_refuses_when_action_gate_is_unavailable(
         platform="telegram",
         channel_id="1",
         error="action policy unavailable",
+        failure=SendOutcome.REFUSED,
     )
     assert "sensitive" not in result.model_dump_json()
     assert "sensitive" not in caplog.text

@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+import uuid
+from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
+
+from arbora.core.all_pages import all_pages
 
 __all__ = ["ProcessKv"]
 
@@ -46,6 +49,12 @@ class ProcessKv:
     async def cas(
         self, key: str, expected_version: int, record: dict[str, Any]
     ) -> bool:
+        return await self.swap(key, expected_version, record) is not None
+
+    async def swap(
+        self, key: str, expected_version: int, record: dict[str, Any]
+    ) -> int | None:
+        """The version that ``record`` got, or ``None`` when another one stands there."""
         raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
         receipt = await self._send(
             "KvCas",
@@ -58,20 +67,50 @@ class ProcessKv:
             },
             self._write_key(key, expected_version, raw),
         )
-        return bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
+        if not isinstance(receipt, Mapping) or not receipt.get("swapped"):
+            return None
+        return int(receipt["version"])
 
-    async def first(self, limit: int) -> list[tuple[str, int]]:
+    async def _page(self, prefix: str, limit: int, cursor: str | None = None) -> Any:
+        asked = {"namespace": self._namespace, "prefix": prefix, "limit": limit}
+        place = {} if cursor is None else {"cursor": cursor}
+        return await self._send("KvScan", {**asked, **place, "shared": False})
+
+    async def first(self, limit: int, prefix: str = "") -> list[tuple[str, int]]:
         """The key and the version of the first ``limit`` records, in the order of the keys."""
-        page = await self._send(
-            "KvScan",
+        page = await self._page(prefix, limit)
+        return [(str(row["key"]), int(row["version"])) for row in page["entries"]]
+
+    async def under(
+        self, prefix: str, limit: int
+    ) -> AsyncIterator[tuple[str, dict[str, Any], int]]:
+        """Every record whose key begins with ``prefix``, read ``limit`` at a time."""
+        async for page in all_pages(lambda at: self._page(prefix, limit, at)):
+            for row in page["entries"]:
+                record = json.loads(bytes(row["value"]))
+                yield str(row["key"]), record, int(row["version"])
+
+    async def taken(self, key: str, version: int) -> bool:
+        """Remove ``key`` as it was read; only one of several callers gets ``True``."""
+        receipt = await self._send(
+            "KvCas",
             {
                 "namespace": self._namespace,
-                "prefix": "",
-                "limit": limit,
+                "key": key,
                 "shared": False,
+                "expected_version": version,
+                "new": None,
             },
+            # The engine answers a repeated key as before, so each caller has one of its own.
+            f"{self._namespace}:{key}:{version}:{uuid.uuid4().hex}",
         )
-        return [(str(row["key"]), int(row["version"])) for row in page["entries"]]
+        return bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
+
+    async def drop(self, key: str) -> None:
+        """Remove ``key`` whatever stands there."""
+        found = await self.get(key)
+        if found is not None:
+            await self.remove(key, found[1])
 
     async def remove(self, key: str, version: int) -> None:
         """Remove ``key`` as it was read; one that changed since stays."""

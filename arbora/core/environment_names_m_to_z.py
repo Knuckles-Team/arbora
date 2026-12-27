@@ -268,15 +268,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         "",
         "ARBORA-MESSAGING-R007",
-        ("arbora.messaging.planner_handler",),
-        False,
-    ),
-    (
-        "MESSAGING_BURST_MAX_S",
-        "string",
-        "12",
-        "ARBORA-MESSAGING-R007",
-        ("arbora.messaging.planner_handler",),
+        ("arbora.messaging.chat_intake",),
         False,
     ),
     (
@@ -284,7 +276,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         "2.5",
         "ARBORA-MESSAGING-R007",
-        ("arbora.messaging.planner_handler",),
+        ("arbora.mcp_server.chat_door",),
         False,
     ),
     (
@@ -387,14 +379,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "INFO",
         "ARBORA-MESSAGING-R001",
         ("arbora.messaging.polling",),
-        False,
-    ),
-    (
-        "MESSAGING_SENDER_PRINCIPALS",
-        "string",
-        "",
-        "ARBORA-MESSAGING-R007.1",
-        ("arbora.messaging.sender_identity",),
         False,
     ),
     (

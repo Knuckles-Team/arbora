@@ -2,8 +2,7 @@
 
 The composition root calls these once while it builds the server:
 
-* :func:`bind_messaging_ports` binds the messaging host ports. No turn
-  handler is bound, so no channel message starts an agent. The action gate is the Arbora
+* :func:`bind_messaging_ports` binds the messaging host ports. The action gate is the Arbora
   admission decision for one outbound send, the outbound mirror records a sent
   message in the knowledge engine, and the runtime signal goes to the bounded
   signal buffer.
@@ -116,9 +115,8 @@ def bind_messaging_ports(
     engine_provider: Callable[[], Any],
     tools: HostTools,
     signals: RuntimeSignalBuffer,
-    delegation: Mapping[str, Any],
 ) -> None:
-    """Bind the messaging host ports at startup; no agent runs from a channel."""
+    """Bind the messaging host ports at startup."""
     from arbora.messaging.host_ports import bind_host_ports
     from arbora.observability.runtime_signals import record_runtime_signal
 
@@ -130,7 +128,6 @@ def bind_messaging_ports(
         outbound_mirror=outbound_mirror,
         runtime_signal=runtime_signal,
         prompt_normalizer=prompt_normalizer(engine_provider, tools.verbs),
-        delegation=delegation,
     )
 
 

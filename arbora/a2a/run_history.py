@@ -1,8 +1,8 @@
 """What was said before in the conversation of a run (ARBORA-A2A-R040).
 
 A run that goes on with a conversation begins with an empty model. So it gets the earlier
-turns: what the person asked the same agent, what it answered, and what became of its
-questions. Only runs of the same person count, read with that person's own rights. The
+turns: what the person asked, what the agents answered, and what became of their
+questions. A person who chose another agent goes on with the same conversation. Only runs of the same person count, read with that person's own rights. The
 text is masked like the transcript of a run and has a bound.
 """
 
@@ -67,6 +67,7 @@ _WORDS: Mapping[QuestionState, str] = MappingProxyType(
     }
 )
 _SENT = "was sent and ended: {ending}. Do not send it again."
+_ANOTHERS = "approved for another agent, not sent. Do not send it. It needs a question of its own."
 _SEND = (
     "approved, not yet sent. To send it, call {tool} with {call}. The plan has the "
     "arguments, so leave them out."
@@ -90,6 +91,11 @@ def _how_to_send(question: Mapping[str, str]) -> str:
     return _SEND.format(tool="act", call=json.dumps(call))
 
 
+def _approved(question: Mapping[str, str], *, is_own: bool) -> str:
+    """A yes belongs to the agent that asked for it."""
+    return _how_to_send(question) if is_own else _ANOTHERS
+
+
 def _ending(question: Mapping[str, str], calls: Sequence[Mapping[str, Any]]) -> str:
     """How the call of a used approval ended, by the last record that names it."""
     ends = [c for c in calls if c.get("answers") == question["approval_id"]]
@@ -100,11 +106,13 @@ def _line(
     question: Mapping[str, str],
     state: QuestionState,
     calls: Sequence[Mapping[str, Any]],
+    *,
+    is_own: bool,
 ) -> str:
     if state is QuestionState.SENT:
         words = _SENT.format(ending=_ending(question, calls))
     elif state is QuestionState.APPROVED:
-        words = _how_to_send(question)
+        words = _approved(question, is_own=is_own)
     else:
         words = _WORDS[state]
     named = "/".join(filter(None, (question.get("server"), question.get("tool"))))
@@ -122,15 +130,13 @@ def _changed(item: Mapping[str, Any]) -> int:
 
 
 def ended_runs(
-    items: Sequence[Mapping[str, Any]], *, own: str, agent: str
+    items: Sequence[Mapping[str, Any]], *, own: str
 ) -> list[Mapping[str, Any]]:
-    """The ended runs of this agent beside the run ``own``, the last ended one last."""
+    """The ended runs beside the run ``own``, the last ended one last."""
     ended = [
         one
         for one in items
-        if one.get("work_item_id") != own
-        and str(one.get("status")) in _ENDED
-        and _agent_of(one) == agent
+        if one.get("work_item_id") != own and str(one.get("status")) in _ENDED
     ]
     return sorted(ended, key=_changed)
 
@@ -197,22 +203,22 @@ class RunHistory:
         items, whole = await asyncio.to_thread(
             self._items, owner.session, owner.context_id
         )
-        ended = ended_runs(items, own=owner.work_item_id, agent=owner.definition.name)
+        ended = ended_runs(items, own=owner.work_item_id)
         newest = await asyncio.to_thread(self._newest, owner, ended[-MAX_TURNS:])
         if not newest:
             return _NOTHING[whole]
-        turns = _within(await self._told(owner.session, newest))
+        turns = _within(await self._told(owner, newest))
         older = len(ended[:-MAX_TURNS])
         lacks = _lacks(older + len(newest) - len(turns), whole)
         return _envelope(turns, lacks, run_id_of(newest[-1]))
 
     async def _told(
-        self, session: Any, newest: Sequence[Mapping[str, Any]]
+        self, owner: Any, newest: Sequence[Mapping[str, Any]]
     ) -> list[tuple[str, str]]:
         """Each turn as its request and its answer, with the steps of the last ones."""
-        told = [await self._turn(session, item) for item in newest[:-STEP_TURNS]]
+        told = [await self._turn(owner, item) for item in newest[:-STEP_TURNS]]
         for item in newest[-STEP_TURNS:]:
-            asked, said = await self._turn(session, item)
+            asked, said = await self._turn(owner, item)
             told.append((asked, "\n\n".join([said, *await self._steps(item)])))
         return told
 
@@ -246,11 +252,11 @@ class RunHistory:
         logger.warning("the runs of a conversation were not all looked at")
         return items, False
 
-    async def _turn(self, session: Any, item: Mapping[str, Any]) -> tuple[str, str]:
+    async def _turn(self, owner: Any, item: Mapping[str, Any]) -> tuple[str, str]:
         said_first = (item.get("metadata") or {}).get("description")
         asked = self._masked(str(said_first or _NO_TEXT))
         said = self._masked(await asyncio.to_thread(self._answer, item))
-        return _cut(asked), "\n\n".join([_cut(said), *await self._asked(session, item)])
+        return _cut(asked), "\n\n".join([_cut(said), *await self._asked(owner, item)])
 
     async def _steps(self, item: Mapping[str, Any]) -> list[str]:
         """What a run did in the folder of the person, so that the next one knows it."""
@@ -291,14 +297,16 @@ class RunHistory:
             logger.warning("the calls of run %s are not known", run_id, exc_info=True)
             return []
 
-    async def _asked(self, session: Any, item: Mapping[str, Any]) -> list[str]:
-        states = await states_of(self.questions, session, item)
+    async def _asked(self, owner: Any, item: Mapping[str, Any]) -> list[str]:
+        states = await states_of(self.questions, owner.session, item)
         if not states:
             return []
         calls: list[dict[str, Any]] = []
         if any(state is QuestionState.SENT for _one, state in states):
             calls = await self._calls(item)
-        return ["\n".join([_NOW, *(_line(one, state, calls) for one, state in states)])]
+        is_own = _agent_of(item) == owner.definition.name
+        lines = [_line(one, state, calls, is_own=is_own) for one, state in states]
+        return ["\n".join([_NOW, *lines])]
 
 
 def _lacks(left: int, whole: bool) -> str:

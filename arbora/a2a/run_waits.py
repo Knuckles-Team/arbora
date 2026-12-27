@@ -59,7 +59,7 @@ class RunPutAside(RuntimeError):
 def pages_of(approval_ids: Iterable[str]) -> list[dict[str, str]]:
     """Each question with the page of arbora where its person decides."""
     return [
-        {"approvalId": one, "page": f"/console/approvals/{one}"}
+        {"approvalId": one, "page": f"/console/approve/{one}"}
         for one in sorted(approval_ids)
     ]
 

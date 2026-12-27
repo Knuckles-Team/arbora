@@ -391,6 +391,23 @@ class MessagingBackend(ABC):
         """Put a verified inbound event on the queue that ``listen`` drains."""
         raise InboundSignatureInvalid(f"{self.id} accepts no inbound webhook")
 
+    async def fetch_attachment(
+        self, attachment: MediaAttachment, max_bytes: int
+    ) -> bytes:
+        """The bytes of a file that came with a message, at most ``max_bytes``."""
+        from arbora.messaging import media
+
+        # The header holds the bot's token, so it is made here and never stored.
+        own = {"auth_header": self.file_headers(attachment.url)}
+        return await media.fetch_attachment(
+            attachment.model_copy(update=own), max_bytes
+        )
+
+    def file_headers(self, url: str) -> dict[str, str]:
+        """What the platform wants to see from whoever reads the file at ``url``."""
+        del url
+        return {}
+
     # ── Directory ────────────────────────────────────────────────────
 
     async def list_channels(self) -> list[Channel]:

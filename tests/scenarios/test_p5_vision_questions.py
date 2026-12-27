@@ -1,8 +1,8 @@
 """Final program scenario: the web route and a messaging channel agree (ARBORA-ACCEPTANCE-R006.8).
 
 The browser route asks the served ``eg.query.CrossSourceQuestion`` operation over HTTP.
-The channel runs the real inbound handler of the supervised messaging router: its bound
-turn handler asks the same served operation and the reply goes back through the backend.
+The chat runs the real worker of the chats with a door that answers what the same served
+operation says, and the answer goes back in its parts.
 The scenario compares text, citations and coverage field by field.
 """
 
@@ -14,11 +14,6 @@ from typing import Any
 
 import pytest
 
-from arbora.core.settings import RuntimeConfig
-from arbora.messaging import planner_handler
-from arbora.messaging.host_ports import bind_host_ports, reset_host_ports
-from arbora.messaging.models import EventType, InboundEvent, Message
-from arbora.messaging.service import MessagingService
 from arbora.testing.scenario_stack import (
     CHANNEL_ANSWER_DIFFERS,
     ScenarioRefused,
@@ -26,31 +21,19 @@ from arbora.testing.scenario_stack import (
     ScenarioStack,
     check_same_answer,
 )
-from tests.messaging._fakes import FakeMessagingBackend
-from tests.messaging.conftest import FakeTimer
+from tests.messaging._chats import Door, Rows, message, serving
 from tests.scenarios.conftest import scenario_stack  # noqa: F401
 from tests.scenarios.test_p5_cross_source import QUESTION, ask, route_cross_source
 
 QUESTIONS = (QUESTION,)
 
 
-def _event(text: str) -> InboundEvent:
-    message = Message(id="m1", content=text, channel_id="42", platform="telegram")
-    return InboundEvent(
-        event_type=EventType.MESSAGE,
-        platform="telegram",
-        channel_id="42",
-        user_id="7",
-        message=message,
-        content=text,
-    )
-
-
-class _Service:
-    config = RuntimeConfig()
-
-    def _resolve_engine(self) -> str:
-        return "engine"
+async def _answered(chats: Any, question: str) -> str:
+    """What the chat brings for one question, its parts put together."""
+    chats.sent.clear()
+    assert await chats.take(message(question))
+    await chats.idle()
+    return "".join(text for _chat, text in chats.sent)
 
 
 @pytest.mark.asyncio
@@ -59,50 +42,20 @@ async def test_web_and_messaging_return_the_same_cited_answer(
     scenario_stack: ScenarioStack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The chat starts the same run as the page, and hands its answer on unchanged."""
     stack = scenario_stack
     route_cross_source(stack, monkeypatch)
-    monkeypatch.setenv("MESSAGING_ALLOWED_SENDERS", "telegram:7")
-    monkeypatch.setenv("MESSAGING_SENDER_PRINCIPALS", '{"telegram:7": "principal-7"}')
-    monkeypatch.setattr(
-        "arbora.messaging.sender_identity._exchange_for_principal",
-        lambda principal, config, delegation: f"token-for-{principal}",
-    )
-    monkeypatch.setattr(MessagingService, "instance", lambda _engine=None: _Service())
-
-    async def turn(_engine: Any, text: str, *, session: Any) -> str:
-        # The channel asks the served operation; it never runs the question itself.
-        answer = await asyncio.to_thread(ask, stack)
-        return json.dumps(answer, sort_keys=True)
-
-    reset_host_ports()
-    bind_host_ports(turn_handler=turn)
-    timer = FakeTimer()
-    handler = await planner_handler.create_planner_handler(
-        clock=timer.clock, sleep=timer.sleep
-    )
-    replied = asyncio.Event()
-
-    class Backend(FakeMessagingBackend):
-        async def reply_to(self, *args: Any, **kwargs: Any) -> Any:
-            result = await super().reply_to(*args, **kwargs)
-            replied.set()
-            return result
-
-    backend: Any = Backend()
-    try:
-        for question in QUESTIONS:
-            await handler(_event(question), backend)
-            replied.clear()
-            await timer.advance(3.0)
-            # The turn asks the served operation on a worker thread; wait for the reply.
-            await asyncio.wait_for(replied.wait(), timeout=30)
-            web = await asyncio.to_thread(ask, stack)
-            channel = json.loads(backend.replies[-1][2])
-            check_same_answer(web, channel)
-            assert web["citations"] and web["coverage"] == {"excluded": []}
-    finally:
-        reset_host_ports()
-    assert len(backend.replies) == len(QUESTIONS)
+    rows, door = Rows(), Door()
+    chats = await serving(rows, door)
+    await chats.link()
+    # The run of the chat asks the served operation; the chat never asks it itself.
+    told = json.dumps(await asyncio.to_thread(ask, stack), sort_keys=True)
+    door.answer = lambda _question: told
+    for question in QUESTIONS:
+        channel = json.loads(await _answered(chats, question))
+        web = await asyncio.to_thread(ask, stack)
+        check_same_answer(web, channel)
+        assert web["citations"] and web["coverage"] == {"excluded": []}
     run = ScenarioRun(
         scenario_id="p5-vision-questions",
         phase="P5",

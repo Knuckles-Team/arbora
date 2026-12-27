@@ -4,6 +4,9 @@
 
 ### Added
 
+- You can work with arbora in a private chat, for example on Telegram. Ask for a code on arbora's page and send it to the bot as `/link CODE`. From then on each message starts a run as you, with the rights that you have at that moment, and the answer comes back whole and once. The next message goes on with the conversation; `/new` begins another one, `/stop` ends the run, and `/agent` and `/usecase` name who works. A restart loses no message. New operations: `messaging.links.code`, `messaging.links.list` and `messaging.links.remove`.
+- When a run of a chat needs your word, the chat shows what waits and a link to arbora's page. No message in a chat approves anything.
+- A conversation goes on also when you choose another agent for the next message. A yes stays with the agent that asked for it.
 - `deploy/compose/local.yaml` starts arbora with its page on your own computer from one file, without a sign-in. It is reachable from this computer only.
 - An agent can work in a folder on your computer over arbora's own door (`/acp`), with the rights that you have at that moment. Your client shows each change with its difference and each command with its text, and one yes counts for exactly that step, once. "Yes, in this session" covers changes inside the folder and reads at one connector only. After a restart or on another computer you load the session again and see what became of each step. `ACP_FOLDER_ONLY` limits an installation to the tools of the folder.
 - Arbora says for each connector whether its system is an own one of the installation, an outside one or unknown. In a folder session a read at an outside or unknown system shows you what would leave. An administrator sets the mark; a connector that says nothing counts as unknown.
@@ -268,6 +271,7 @@
 
 ### Removed
 
+- `MESSAGING_SENDER_PRINCIPALS` and `MESSAGING_BURST_MAX_S`. Each person connects their own chat account with a code. Where people sign in, `MESSAGING_ALLOWED_SENDERS` has no effect any more, and arbora says so at the start.
 - `agents.plan_run`, with which a client handed in a plan of its own. Start agents with `agents.run`: name the use case in `workflow`, or ask in your own words and the engine finds the agents. `agents.plan` shows the plan before a start. With it go the codes `USECASE_APPROVAL_UNBOUND`, `USECASE_APPROVAL_OPEN`, `USECASE_APPROVAL_DENIED`, `USECASE_PHASE_OUT_OF_ORDER` `USECASE_RUN_TRANSITION_ILLEGAL` and `USECASE_RUN_UNAVAILABLE`, and the five prompts `delegation-*`.
 - `phases` in the data of a use-case prompt. It names the `workflow` with its inputs instead, and the text of the prompt starts `agents.run` with it. The run holds the order and asks before each change.
 - The second A2A address `/a2a/agent` and the A2A server that a connector started itself. Agents run in arbora and are reached at `/a2a`. `ARBORA_AGENT_MODEL` has no effect any more.

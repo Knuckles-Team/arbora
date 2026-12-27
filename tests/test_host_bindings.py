@@ -55,11 +55,10 @@ def test_decision_is_a_frozen_record():
 
 @pytest.mark.spec("ARBORA-HOST-R008.1000")
 @pytest.mark.spec("ARBORA-HOST-R008.1003")
-def test_bind_messaging_ports_starts_no_agent_from_a_channel():
+def test_the_ports_of_the_channels_are_bound():
     tools = ToolTable(ProcessAuthority(config=RuntimeConfig()))
-    hb.bind_messaging_ports(lambda: None, tools, RuntimeSignalBuffer(), {})
+    hb.bind_messaging_ports(lambda: None, tools, RuntimeSignalBuffer())
     ports = host_ports()
-    assert ports.turn_handler is None
     assert ports.action_gate is hb.action_gate
     assert ports.outbound_mirror is hb.outbound_mirror
     assert ports.runtime_signal is not None

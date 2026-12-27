@@ -55,6 +55,7 @@ from arbora.messaging.models import (
     SendResult,
     Thread,
 )
+from arbora.messaging.transport import token_for
 
 logger = logging.getLogger(__name__)
 
@@ -296,6 +297,10 @@ class MattermostBackend(MessagingBackend):
                 )
         return channels
 
+    def file_headers(self, url: str) -> dict[str, str]:
+        """The bot's token, only for a file of the operator's own server."""
+        return token_for(url, self.config.token, own=self._files_base_url)
+
     def _post_attachments(self, post: dict[str, Any]) -> list[MediaAttachment]:
         """Turn a Mattermost post's ``metadata.files`` into :class:`MediaAttachment`\\s.
 
@@ -306,8 +311,8 @@ class MattermostBackend(MessagingBackend):
         (``messaging/voice.py`` via ``router._transcribe_attachments``). Classifies by
         ``mime_type`` (``audio/*`` -> :attr:`MediaType.AUDIO`); Mattermost's voice-message
         recorder posts an ordinary audio file, there is no separate voice-note object.
-        File content is served from an authenticated endpoint, so each attachment carries
-        the bot token as its ``auth_header``.
+        File content is served from an authenticated endpoint, so :meth:`file_headers`
+        adds the bot token when somebody reads one.
         """
         attachments: list[MediaAttachment] = []
         files = ((post.get("metadata") or {}).get("files")) or []
@@ -326,9 +331,6 @@ class MattermostBackend(MessagingBackend):
                     mime_type=mime_type,
                     size_bytes=int(f.get("size", 0) or 0),
                     of_the_operator=True,
-                    auth_header={"Authorization": f"Bearer {self.config.token}"}
-                    if self.config.token
-                    else {},
                 )
             )
         return attachments
@@ -382,6 +384,7 @@ class MattermostBackend(MessagingBackend):
                 direction=MessageDirection.INBOUND,
                 attachments=self._post_attachments(post),
             ),
+            private=data.get("channel_type") == "D",
             raw={"channel_type": data.get("channel_type", "")},
         )
 

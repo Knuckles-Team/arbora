@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -244,7 +244,7 @@ def test_the_served_network_host_owns_intake_only_on_an_explicit_true(
 
 @pytest.mark.spec("ARBORA-MESSAGING-R007")
 def test_only_listed_senders_are_admitted(monkeypatch: pytest.MonkeyPatch) -> None:
-    from arbora.messaging.planner_handler import sender_admitted
+    from arbora.messaging.chat_intake import sender_admitted
 
     event = InboundEvent(platform="telegram", channel_id="5", user_id="5", content="hi")
     monkeypatch.delenv("MESSAGING_ALLOWED_SENDERS", raising=False)
@@ -253,36 +253,6 @@ def test_only_listed_senders_are_admitted(monkeypatch: pytest.MonkeyPatch) -> No
     assert sender_admitted(event) is True
     assert sender_admitted(event.model_copy(update={"user_id": "6"})) is False
     assert sender_admitted(event.model_copy(update={"user_id": ""})) is False
-
-
-@pytest.mark.spec("ARBORA-MESSAGING-R007")
-async def test_an_unlisted_sender_gets_no_turn_and_no_reply(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.messaging.host_ports import bind_host_ports, reset_host_ports
-    from arbora.messaging.planner_handler import create_planner_handler
-
-    turns: list[str] = []
-
-    async def turn(engine: Any, text: str, *, session: Any = "") -> str:
-        turns.append(text)
-        return "reply"
-
-    bind_host_ports(turn_handler=turn)
-    monkeypatch.setenv("MESSAGING_ALLOWED_SENDERS", "telegram:1")
-    backend = _Backend()
-    try:
-        handler = await create_planner_handler(None)
-        await handler(
-            InboundEvent(
-                platform="telegram", channel_id="9", user_id="9", content="/help"
-            ),
-            cast(Any, backend),
-        )
-    finally:
-        reset_host_ports()
-    assert turns == []
-    assert backend.sent == []
 
 
 @pytest.mark.spec("ARBORA-MESSAGING-R800.1")

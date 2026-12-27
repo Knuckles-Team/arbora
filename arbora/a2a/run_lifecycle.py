@@ -224,6 +224,30 @@ def _ended_attempt(reason: str, usage: Any = None) -> _Attempt:
     return _refused_attempt(reason, usage)
 
 
+def _sign_in_of(session: Any) -> str:
+    """The sign-in behind a session, for example the link of a chat."""
+    return str(getattr(session.actor, "person_sign_in", "") or "")
+
+
+def _named_in(item: _Mapping[str, Any]) -> tuple[str, str]:
+    """The run and the sign-in that the record of a run names."""
+    metadata = item.get("metadata") or {}
+    names = ("a2a_run_id", "a2a_client_session_id")
+    run_id, sign_in = (str(metadata.get(name) or "") for name in names)
+    return run_id, sign_in
+
+
+def _ends_of(people: Any, sign_in: str, accepted: list[int]) -> Any:
+    """Whether the person ended all sessions, or the chat link that started the run."""
+
+    async def ended(principal: str) -> bool:
+        return await people.chat_ended(sign_in) or await people.sessions_ended(
+            principal, *accepted
+        )
+
+    return ended
+
+
 class RunLifecycle:
     """Runs one claimed WorkItem and publishes what it produced.
 
@@ -472,7 +496,11 @@ class RunLifecycle:
         worker = None
         try:
             worker = await self._worker_of_caller(
-                work_engine, session, item_id, run_id or task_id
+                work_engine,
+                session,
+                item_id,
+                run_id or task_id,
+                sign_in=_sign_in_of(session),
             )
             return held_claim(await self._claim(worker or work_engine, item_id), worker)
         except Exception as failed:
@@ -580,19 +608,30 @@ class RunLifecycle:
             )
         except RunWorkerRefused as refused:
             worker = await self._worker_of_caller(
-                work_engine, session, item_id, run_id or task_id
+                work_engine,
+                session,
+                item_id,
+                run_id or task_id,
+                sign_in=_sign_in_of(session),
             )
             reason = refused.reason
             await self._end_unclaimed(work_engine, worker, item_id, reason, **names)
             return None
 
     async def _worker_of_caller(
-        self, work_engine: Any, session: Any, item_id: str, run_id: str, **person: str
+        self,
+        work_engine: Any,
+        session: Any,
+        item_id: str,
+        run_id: str,
+        *,
+        sign_in: str,
+        **person: str,
     ) -> Any:
         """Arbora's process as the worker of the caller's run; ``None`` for its own run.
 
         The end of all sessions ends each run accepted before it, however long the run
-        waited for its worker.
+        waited for its worker. The end of a chat link ends the runs that it started.
         """
         from .run_delegation import run_standing
         from .run_worker import accepted_at
@@ -606,9 +645,7 @@ class RunLifecycle:
             self._get_standing_reader(),
             tenant=tenant,
             run_id=run_id,
-            sessions_ended=lambda principal: self._people.sessions_ended(
-                principal, *accepted
-            ),
+            sessions_ended=_ends_of(self._people, sign_in, accepted),
         )
 
         def standing(principal: str) -> str | None:
@@ -635,12 +672,13 @@ class RunLifecycle:
             return None
         submitter = _submitter_of(item)
         item_id = str(item["work_item_id"])
-        run_id = str((item.get("metadata") or {}).get("a2a_run_id") or "")
+        run_id, sign_in = _named_in(item)
         return await self._worker_of_caller(
             work_engine,
             session,
             item_id,
             run_id or item_id.removeprefix(_WORK_ITEM_PREFIX),
+            sign_in=sign_in,
             submitter=submitter,
         )
 

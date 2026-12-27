@@ -203,7 +203,10 @@ def test_normalize_posted_frame_with_audio_attachment() -> None:
     assert att.media_type == MediaType.AUDIO
     assert att.url == "https://mm.example.com/api/v4/files/file1"
     assert att.mime_type == "audio/webm"
-    assert att.auth_header == {"Authorization": "Bearer bot-token"}
+    # The token of the bot is added when somebody reads the file, and never kept with it.
+    assert att.auth_header == {}
+    assert b.file_headers(att.url) == {"Authorization": "Bearer bot-token"}
+    assert b.file_headers("https://files.example/a") == {}
 
 
 def test_drops_bot_own_post_no_echo_loop() -> None:
@@ -285,7 +288,7 @@ async def test_inbound_frame_reaches_router_and_reply_renders(
     await b.connect()
 
     # Fake the default handler to stand in for the universal orchestrator: it renders a reply
-    # back through the SAME backend (what create_planner_handler does after a graph run).
+    # back through the SAME backend (what the chat does after a run).
     replies: list[tuple[str, str]] = []
 
     async def _handler(event: Any, backend: Any) -> None:

@@ -25,7 +25,6 @@ from typing import Any
 
 from arbora.core.environment import read_env
 from arbora.core.messaging_capabilities import CAPABILITY_MATRIX, MessagingCapabilities
-from arbora.core.transport import host_of
 from arbora.messaging.base import MessagingBackend
 from arbora.messaging.models import (
     Channel,
@@ -40,13 +39,16 @@ from arbora.messaging.models import (
     SendResult,
     Thread,
 )
+from arbora.messaging.transport import token_for
 
 logger = logging.getLogger(__name__)
 
 
-def _slack_attachments(
-    message: dict[str, Any], bot_token: str
-) -> list[MediaAttachment]:
+#: Where the platform keeps the files of its own; a person can add a file from elsewhere.
+_FILES = "https://*.slack.com"
+
+
+def _slack_attachments(message: dict[str, Any]) -> list[MediaAttachment]:
     """Turn a Slack message event's ``files`` array into :class:`MediaAttachment`\\s.
 
     CONCEPT:MERISTEM-ECO.messaging.voice-attachment-fallback — Slack file uploads (including
@@ -58,8 +60,7 @@ def _slack_attachments(
     -> :attr:`MediaType.FILE``), never by filename/extension guessing.
 
     Slack serves file bytes from an authenticated endpoint (``url_private_download``),
-    unlike Telegram's pre-signed Bot-API URL — so each attachment carries the bot's
-    bearer token as its ``auth_header`` for the core transcription path to forward.
+    so :meth:`SlackBackend.file_headers` adds the bot's token when somebody reads one.
     """
     attachments: list[MediaAttachment] = []
     for f in message.get("files") or []:
@@ -79,20 +80,9 @@ def _slack_attachments(
                 filename=str(f.get("name", "")),
                 mime_type=mime_type,
                 size_bytes=int(f.get("size", 0) or 0),
-                auth_header=_token_for(url, bot_token),
             )
         )
     return attachments
-
-
-def _token_for(url: str, bot_token: str) -> dict[str, str]:
-    """The header with the bot's token, only for a file that Slack itself serves.
-
-    A person can add a file that lies elsewhere, and its address is then their own.
-    """
-    host = host_of(url)
-    is_slack = url.startswith("https://") and f".{host}".endswith(".slack.com")
-    return {"Authorization": f"Bearer {bot_token}"} if bot_token and is_slack else {}
 
 
 class SlackBackend(MessagingBackend):
@@ -155,8 +145,9 @@ class SlackBackend(MessagingBackend):
                     author_id=message.get("user", ""),
                     platform=PlatformId.SLACK,
                     direction=MessageDirection.INBOUND,
-                    attachments=_slack_attachments(message, self.config.token),
+                    attachments=_slack_attachments(message),
                 ),
+                private=message.get("channel_type") == "im",
                 raw=message,
             )
             await self._event_queue.put(event)
@@ -182,6 +173,10 @@ class SlackBackend(MessagingBackend):
         logger.info(
             "[CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction] Slack backend connected."
         )
+
+    def file_headers(self, url: str) -> dict[str, str]:
+        """The bot's token, only for a file that Slack itself serves."""
+        return token_for(url, self.config.token, own=_FILES)
 
     async def disconnect(self) -> None:
         """Disconnect from Slack. CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction"""

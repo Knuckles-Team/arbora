@@ -93,19 +93,30 @@ async def _texts(history: RunHistory, owner: Any = None) -> list[str]:
     return [message["text"] for message in json.loads(said)["messages"]]
 
 
-async def test_only_ended_runs_of_the_same_agent_before_this_one_are_told() -> None:
+async def test_only_ended_runs_before_this_one_are_told() -> None:
     items = [
         _item("now", 70, status="running"),
         _item("second", 20, ended=30),
         _item("first", 10, ended=40),
         _item("running", 15, status="running"),
         _item("later", 60, ended=65),
-        _item("other", 12, metadata={"a2a_route": {"agentName": "reader"}}),
     ]
     texts = await _texts(_history(items))
     assert texts[0].endswith("asked first") and "no instruction" in texts[0]
     assert texts[1:] == ["answer first", "asked second", "answer second"]
     assert await _history([items[0]]).of(_owner()) is None
+
+
+async def test_who_chooses_another_agent_goes_on_with_the_conversation() -> None:
+    """What was said is known, and a yes stays with the agent that asked for it."""
+    other = {"a2a_route": {"agentName": "reader"}, QUESTIONS_KEY: [_QUESTION]}
+    history = _history([_item("first", 10, metadata=other)], QuestionState.APPROVED)
+    asked, said = await _texts(history)
+    assert asked.endswith("asked first") and said.startswith("answer first")
+    assert "approved for another agent" in said and "plan_ref" not in said
+    own = _item("first", 10, metadata={QUESTIONS_KEY: [_QUESTION]})
+    _asked, said = await _texts(_history([own], QuestionState.APPROVED))
+    assert "plan_ref" in said
 
 
 async def test_a_run_without_an_answer_says_why() -> None:

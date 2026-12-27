@@ -17,7 +17,7 @@ CONCEPT:MERISTEM-ECO.messaging.messaging-reach-service-governed — Messaging re
 CONCEPT:MERISTEM-ECO.messaging.last-active-channel-routing — Last-active channel routing state for the messaging reach service
 
 See Also:
-    - ``arbora/messaging/router.py`` for inbound transport that feeds ``record_inbound``.
+    - ``arbora/messaging/router.py`` for inbound transport.
     - ``docs/architecture/messaging_reach.md`` for the end-to-end flow + diagram.
 """
 
@@ -38,7 +38,12 @@ from arbora.messaging.governed_send import (
     mirror_outbound_if_enabled,
     run_action_policy,
 )
-from arbora.messaging.models import InboundEvent, MediaAttachment, SendResult
+from arbora.messaging.models import (
+    InboundEvent,
+    MediaAttachment,
+    SendOutcome,
+    SendResult,
+)
 
 if TYPE_CHECKING:
     from arbora.messaging.base import MessagingBackend
@@ -159,42 +164,6 @@ class MessagingService:
         ]
         return {"configured": configured, "connected": connected}
 
-    def persist_inbound(
-        self,
-        engine: Any,
-        *,
-        platform: Any,
-        channel_id: Any,
-        message_id: Any,
-        text: str,
-        session: str,
-        status: str = "pending",
-        received_at: str | None = None,
-    ) -> str | None:
-        """Record a transport inbox row before AU begins reply generation."""
-        from arbora.messaging.inbox import record_inbound
-
-        if engine is None or engine is not self._resolve_engine():
-            raise PermissionError("messaging inbox requires the bound host engine")
-        return record_inbound(
-            engine,
-            platform=platform,
-            channel_id=channel_id,
-            message_id=message_id,
-            text=text,
-            session=session,
-            status=status,
-            received_at=received_at,
-        )
-
-    def mark_inbound_answered(self, engine: Any, inbox_id: str | None) -> None:
-        """Close a transport inbox row only after the reply is delivered."""
-        from arbora.messaging.inbox import mark_answered
-
-        if engine is None or engine is not self._resolve_engine():
-            raise PermissionError("messaging inbox requires the bound host engine")
-        mark_answered(engine, inbox_id)
-
     # ── Outbound (governed) ──────────────────────────────────────────
     async def send(
         self,
@@ -228,6 +197,7 @@ class MessagingService:
                 platform=platform,
                 channel_id=channel_id,
                 error="action policy unavailable",
+                failure=SendOutcome.REFUSED,
             )
         if not decision.allowed:
             return SendResult(
@@ -235,6 +205,7 @@ class MessagingService:
                 platform=platform,
                 channel_id=channel_id,
                 error=f"policy {decision.decision}: {decision.reason}",
+                failure=SendOutcome.REFUSED,
             )
 
         backend = await self.get_backend(platform)
@@ -244,6 +215,7 @@ class MessagingService:
                 platform=platform,
                 channel_id=channel_id,
                 error=f"backend '{platform}' unavailable",
+                failure=SendOutcome.REFUSED,
             )
 
         if media is not None:

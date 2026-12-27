@@ -19,7 +19,7 @@ from arbora.access.approval_clients import approval_clients, way_refusal
 from arbora.access.approval_decision import Way
 from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION
 from arbora.api.invoke.personal_acts import is_personal
-from arbora.api.invoke.steps import LOCAL_PAGE, AnonymousCaller
+from arbora.api.invoke.steps import CHAT, LOCAL_PAGE, AnonymousCaller
 from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError
 
@@ -190,16 +190,20 @@ def person_confirms(op_id: str, arguments: Any, caller: Any, config: Any) -> boo
     )
 
 
+def _by_a_person(caller: Any, clients: frozenset[str]) -> bool:
+    return caller.admission == CHAT or caller.client in clients
+
+
 def _own_door(caller: Any, clients: frozenset[str]) -> bool:
     """Whether the call came through a program in which a person writes the message.
 
-    Both facts come from the door, none from the request: the signed client of the token,
-    and the check of a request without sign-in. The MCP door sets neither, because a model
-    writes the calls there.
+    Every fact comes from the door, none from the request: the signed client of the token,
+    the check of a request without sign-in, and the linked chat of a person. The MCP door
+    sets none, because a model writes the calls there.
     """
     if isinstance(caller, AnonymousCaller):
         return bool(caller.admission)
-    return caller.client in clients
+    return _by_a_person(caller, clients)
 
 
 def _is_person(caller: Any) -> bool:

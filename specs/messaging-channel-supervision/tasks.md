@@ -20,11 +20,11 @@ See [design](plan.md) and [tests](test-spec.md). Generated delivery evidence is 
 - [x] T016 ARBORA-MESSAGING-R002 Expose the health-gated start result through the per-backend state read.
 - [x] T017 ARBORA-MESSAGING-R004 Prove graceful stop drains through the stopping state, including cancellation during backoff.
 - [x] T018 ARBORA-MESSAGING-R005.1.1 Consume connector component states on the health endpoint.
-- [x] T019 ARBORA-MESSAGING-R007.1 Per-sender identity for inbound turns.
-- [ ] T9705 ARBORA-MESSAGING-R007.3 A person links their chat account with a code that works once. Bound to tests/messaging/test_chat_link.py::test_a_code_links_one_account_to_one_person_once. Size: M, 1 PR, 8 hours.
-- [ ] T9706 ARBORA-MESSAGING-R007.4 A chat message starts the same run as every other door. Bound to tests/messaging/test_chat_run.py::test_a_message_starts_one_run_as_its_linked_person. Size: M, 2 PRs, 12 hours.
-- [ ] T9707 ARBORA-MESSAGING-R007.5 The chat shows a question, and the person decides on arbora's page. Bound to tests/messaging/test_chat_run.py::test_a_question_comes_with_a_link_and_no_word_in_the_chat_decides. Size: S, 1 PR, 4 hours.
-- [ ] T9708 ARBORA-MESSAGING-R007.6 The answer of a run reaches the chat once and whole. Bound to tests/messaging/test_chat_run.py::test_the_answer_arrives_once_in_parts_after_a_failed_send. Size: S, 1 PR, 6 hours.
+- [x] T019 ARBORA-MESSAGING-R007.1 A message runs with the rights of its sender.
+- [x] T9705 ARBORA-MESSAGING-R007.3 A person links their chat account with a code that works once. Bound to tests/messaging/test_chat_link.py::test_a_code_links_one_account_to_one_person_once. Size: M, 1 PR, 8 hours.
+- [x] T9706 ARBORA-MESSAGING-R007.4 A chat message starts the same run as every other door. Bound to tests/messaging/test_chat_run.py::test_a_message_starts_one_run_as_its_linked_person. Size: M, 2 PRs, 12 hours.
+- [x] T9707 ARBORA-MESSAGING-R007.5 The chat shows a question, and the person decides on arbora's page. Bound to tests/messaging/test_chat_run.py::test_a_question_comes_with_a_link_and_no_word_in_the_chat_decides. Size: S, 1 PR, 4 hours.
+- [x] T9708 ARBORA-MESSAGING-R007.6 The answer of a run reaches the chat once and whole. Bound to tests/messaging/test_chat_run.py::test_the_answer_arrives_once_in_parts_after_a_failed_send. Size: S, 1 PR, 6 hours.
 - [x] T020 ARBORA-MESSAGING-R008.1 Shared signed inbound webhook ingress for webhook based adapters.
 - [x] T021 ARBORA-MESSAGING-R009.1 BlueBubbles iMessage relay channel (`bluebubbles`).
 - [x] T022 ARBORA-MESSAGING-R009.2 Buzz community relay channel (`buzz`).
@@ -65,3 +65,5 @@ See [design](plan.md) and [tests](test-spec.md). Generated delivery evidence is 
   - Outcome: The test must list the channels, send to a stand-in channel, refuse the approval, name a channel that is not configured, repeat the call, cut the answer of the channel, and try to send from a plan, a schedule and an agent run.
   - Refusal triggers: CHANNEL_NOT_CONFIGURED.
   - Accept: `pytest tests/integration/test_channel_message.py::test_one_approved_message_reaches_the_chosen_channel -q`.
+- [x] T056 ARBORA-MESSAGING-R800.8 A file that comes with a Telegram message is read, and the bot token stays inside. Bound to tests/messaging/test_telegram_files.py. Size: M.
+- [x] T057 ARBORA-MESSAGING-R800.9 A platform is said to do only what its adapter does. Bound to tests/messaging/test_capability_claims.py. Size: S.

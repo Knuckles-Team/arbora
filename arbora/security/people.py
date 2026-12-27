@@ -954,10 +954,16 @@ def _said(
     return scopes, tuple(role for role in actor.roles if role not in scopes)
 
 
+#: How the record of a run names the linked chat that started it (ARBORA-MESSAGING-R007.4).
+CHAT_SIGN_IN = "chat:"
+
+
 class PeopleSlot:
     """Where the host puts its :class:`DirectoryPeople` once the engine is composed."""
 
     def __init__(self) -> None:
+        #: Whether the chat link with this id stands; bound by the host of the chats.
+        self.chat_stands: Callable[[str], Awaitable[bool]] | None = None
         self._people: DirectoryPeople | None = None
 
     def bind(self, people: DirectoryPeople) -> None:
@@ -1018,6 +1024,14 @@ class PeopleSlot:
         return self._people is not None and await self._people.sessions_ended(
             principal, started
         )
+
+    async def chat_ended(self, sign_in: str) -> bool:
+        """Whether ``sign_in`` names a chat whose link was ended; its runs end with it."""
+        if not sign_in.startswith(CHAT_SIGN_IN):
+            return False
+        stands = self.chat_stands
+        link_id = sign_in.removeprefix(CHAT_SIGN_IN)
+        return stands is None or not await stands(link_id)
 
     async def admit(self, idp_id: str, subject: str) -> Arrival:
         """:meth:`DirectoryPeople.admit` for a sign-in in the browser."""

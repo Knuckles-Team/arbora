@@ -11,7 +11,7 @@ an ``InboundEvent``. The base owns the three inbound shapes the spec names:
   with a bounded exponential backoff (``ARBORA-MESSAGING-R003``).
 * ``poll``: ``listen`` polls on ``MESSAGING_<ID>_POLL_INTERVAL_S`` and yields
   only items newer than the cursor. A restart replays at most one poll window;
-  ``arbora/messaging/inbox.py`` derives its row id from the platform message
+  ``arbora/messaging/chat_turns.py`` derives its key from the platform message
   id, so a replayed item never opens a second turn.
 
 Credentials come from ``MESSAGING_<ID>_TOKEN`` (the secrets backend

@@ -191,7 +191,9 @@ async def test_polling_yields_a_message_with_its_attachment(
     assert event.content == "look" and event.raw == {"chat_type": "private"}
     attachment = event.message.attachments[0]
     assert attachment.media_type == MediaType.IMAGE
-    assert attachment.url == "photos/1.jpg" and attachment.size_bytes == 99
+    assert attachment.handle == "big" and attachment.size_bytes == 99
+    # Nothing is asked about the file before somebody reads it.
+    assert "getFile" not in dict(api.calls)
     assert ("deleteWebhook", {}) in api.calls
 
 
@@ -235,8 +237,13 @@ async def test_the_webhook_accepts_only_the_secret(
 
     assert "403" in await post("wrong")
     assert backend._event_queue.empty()
-    assert "200" in await post("s3cret")
+    # Telegram hears that all went well only after the message was taken.
+    answered = asyncio.create_task(post("s3cret"))
     assert (await backend._event_queue.get()).content == "hi"
+    await asyncio.sleep(0.05)
+    assert not answered.done()
+    backend._event_queue.task_done()
+    assert "200" in await answered
     set_webhook = dict(api.calls)["setWebhook"]
     assert set_webhook["url"] == "https://edge.test/messaging/webhook/telegram"
     assert set_webhook["secret_token"] == "s3cret"

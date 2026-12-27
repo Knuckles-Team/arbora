@@ -1,8 +1,8 @@
 """What a chat says and does about the approval bypass (ARBORA-OPS-R918.29.7).
 
 The words show the mode and end it. No word of a chat switches it on: the answer names
-arbora's page, where the person signs in again. Only a sender whom the operator linked to a
-person counts, and only for their own mode.
+arbora's page, where the person signs in again. Only a sender who linked their account
+counts, and only for their own mode.
 """
 
 from __future__ import annotations
@@ -12,9 +12,7 @@ import re
 from datetime import UTC, datetime
 from typing import Protocol
 
-from arbora.messaging.sender_identity import linked_principal
-
-__all__ = ["ChatBypass", "bypass_reply"]
+__all__ = ["ChatBypass", "bypass_reply", "is_bypass_word"]
 
 logger = logging.getLogger(__name__)
 
@@ -48,14 +46,20 @@ class ChatBypass(Protocol):
         """End everything of this person."""
 
 
+def is_bypass_word(text: str) -> bool:
+    return _WORDS.fullmatch(text.strip()) is not None
+
+
 async def bypass_reply(
-    platform: str, user_id: str, text: str, bypass: ChatBypass | None
+    principal: str, text: str, bypass: ChatBypass | None
 ) -> str | None:
-    """The answer to one of the words, or ``None`` when the message is none of them."""
+    """The answer to one of the words, or ``None`` when the message is none of them.
+
+    ``principal`` is the linked person, or empty where nobody signs in.
+    """
     found = _WORDS.fullmatch(text.strip())
     if found is None:
         return None
-    principal = linked_principal(platform, user_id)
     if not principal or bypass is None:
         return _NOT_LINKED
     word = (found[1] or "").lower()

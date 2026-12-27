@@ -3818,3 +3818,87 @@ arbora:CapacityAdmissionMachine_Running-release-Released a owl:Class ;
     :fromState arbora:CapacityAdmissionRunning ;
     :toState arbora:CapacityAdmissionReleased ;
     :firedBy arbora:CapacityAdmissionMachine_Event_release .
+
+# ---------------------------------------------------------------------------
+# One message of a chat (ARBORA-MESSAGING-R007.4).
+# Python: TurnState, TurnEvent, TURN_EDGES in arbora/messaging/chat_turns.py.
+# ---------------------------------------------------------------------------
+
+arbora:ChatTurnMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Chat message" ;
+    rdfs:comment "What arbora does with one message of a chat: it is stored, its run works, its answer goes out in parts, and it is done." ;
+    :initialState arbora:ChatTurnStored ;
+    :hasState arbora:ChatTurnStored ,
+        arbora:ChatTurnRunning ,
+        arbora:ChatTurnAnswering ,
+        arbora:ChatTurnDone .
+
+arbora:ChatTurnState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Chat message state" .
+
+arbora:ChatTurnTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Chat message transition" .
+
+arbora:ChatTurnEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Chat message event" .
+
+arbora:ChatTurnTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Chat message transition refused" ;
+    rdfs:comment "IllegalTurn, code CHAT_TURN_TRANSITION_ILLEGAL, fields state and event. The record does not change." .
+
+arbora:ChatTurnStored a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnState ;
+    :storedForm "stored" .
+
+arbora:ChatTurnRunning a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnState ;
+    :storedForm "running" .
+
+arbora:ChatTurnAnswering a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnState ;
+    :storedForm "answering" .
+
+arbora:ChatTurnDone a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnState, :TerminalState ;
+    :storedForm "done" .
+
+arbora:ChatTurnMachine_Event_started a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnEvent ;
+    :storedForm "started" .
+
+arbora:ChatTurnMachine_Event_answered a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnEvent ;
+    :storedForm "answered" .
+
+arbora:ChatTurnMachine_Event_sent a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnEvent ;
+    :storedForm "sent" .
+
+arbora:ChatTurnMachine_stored-started-running a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnTransition ;
+    :fromState arbora:ChatTurnStored ;
+    :toState arbora:ChatTurnRunning ;
+    :firedBy arbora:ChatTurnMachine_Event_started .
+
+arbora:ChatTurnMachine_stored-answered-answering a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnTransition ;
+    :fromState arbora:ChatTurnStored ;
+    :toState arbora:ChatTurnAnswering ;
+    :firedBy arbora:ChatTurnMachine_Event_answered .
+
+arbora:ChatTurnMachine_running-answered-answering a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnTransition ;
+    :fromState arbora:ChatTurnRunning ;
+    :toState arbora:ChatTurnAnswering ;
+    :firedBy arbora:ChatTurnMachine_Event_answered .
+
+arbora:ChatTurnMachine_answering-sent-done a owl:Class ;
+    rdfs:subClassOf arbora:ChatTurnTransition ;
+    :fromState arbora:ChatTurnAnswering ;
+    :toState arbora:ChatTurnDone ;
+    :firedBy arbora:ChatTurnMachine_Event_sent .
