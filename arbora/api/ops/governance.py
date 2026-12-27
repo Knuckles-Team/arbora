@@ -90,12 +90,12 @@ class WorkspaceQueryPutParams(Params):
     materialize: bool = False
     refresh: dict[str, Any] = Field(default_factory=lambda: {"kind": "on_change"})
     share: Share = "private"
-    version: int = Field(default=0, ge=0)
+    version: int = Field(default=1, ge=1)
 
 
 class WorkspaceQueryGetParams(Params):
     name: str = Field(min_length=1, max_length=256)
-    version: int | None = Field(default=None, ge=0)
+    version: int | None = Field(default=None, ge=1)
 
 
 class WorkspaceQueryListParams(Params):

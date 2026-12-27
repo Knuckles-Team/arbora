@@ -303,6 +303,7 @@
 
 ### Fixed
 
+- A query can be saved without naming a version. The first version is 1; arbora sent 0, which was always refused.
 - A server whose address or tools you just approved is asked at once. Before, a failure from before the approval held the next question back for a minute, and its tools were unknown.
 - A run that waits for your word says so in its answer too, with the page to decide on. Before, a client that showed only the answer showed nothing.
 - A secret that a model copies into its list of steps is masked before the list is stored.
