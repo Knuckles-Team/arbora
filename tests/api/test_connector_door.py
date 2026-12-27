@@ -171,7 +171,7 @@ SENDERS = {
     "fleet/multiplexer.py::MCPMultiplexer.call_proxied_tool": "the transport under the gateway",
     "fleet/multiplexer.py::MCPMultiplexer.delegate_server_tool": "the transport under the gateway",
     "fleet/proxied_calls.py::ProxiedCalls._send_proxied_call": "the transport under the gateway",
-    "fleet/proxied_calls.py::ProxiedCalls._invoke_oauth_tool": "the transport under the gateway",
+    "fleet/proxied_calls.py::ProxiedCalls._invoke_oauth_tool.send": "the transport under the gateway",
     "fleet/gateway_ops.py::FleetGateway.prompts_get": "asks the engine, then at each read",
     "fleet/gateway_ops.py::FleetGateway.resources_read": "asks the engine, then at each read",
     "fleet/child_mounts.py::ChildMounts.get_server_prompt": "the transport under the gateway",

@@ -16,3 +16,8 @@ search = "## [Unreleased]"
 replace = """## [Unreleased]
 
 ## [{new_version}] - {now:%Y-%m-%d}"""
+
+[[tool.bumpversion.files]]
+filename = "deploy/compose/local.yaml"
+search = "arbora-unified:{current_version}"
+replace = "arbora-unified:{new_version}"

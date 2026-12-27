@@ -45,6 +45,7 @@ from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
     EVENT_LABEL,
+    HOLD_NEW_ENDPOINT,
     REGISTRATION_LABEL,
     DeclaredAuth,
     Desired,
@@ -690,7 +691,13 @@ def _kept_effects(
     if named.kind != "connector":
         return {}
     pack = stored.model_dump(include={"origin", "effects", "has_pack", "pack_scopes"})
-    return pack | _confirmation(stored, named)
+    return pack | _confirmation(stored, named) | _kept_hold(stored, named)
+
+
+def _kept_hold(stored: ServerRegistration, named: ServerRegistration) -> dict[str, Any]:
+    """The hold on its own judgement, which a restart or a new address never ends (R867.6)."""
+    moved = stored.endpoint_fields() != named.endpoint_fields()
+    return {"by_call_hold": stored.by_call_hold or (HOLD_NEW_ENDPOINT if moved else "")}
 
 
 def _confirmation(

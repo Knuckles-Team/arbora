@@ -15,6 +15,7 @@ from arbora.builtin_agents.catalog import FOLDER_TOOLS
 
 __all__ = [
     "FOLDER_KEY",
+    "SECRETS_KEY",
     "SESSION_KEY",
     "ClientSide",
     "FolderNeeded",
@@ -25,6 +26,8 @@ __all__ = [
 #: Where the durable item of a folder run keeps its session and its folder label. The
 #: label is a path of a person: only the owner of the session reads it.
 SESSION_KEY, FOLDER_KEY = "a2a_folder_session", "a2a_folder_label"
+#: Stands on a run whose session had read a file with secrets before (R918.29.5).
+SECRETS_KEY = "a2a_folder_secrets"  # sanitizer:ignore - the name of a metadata field, not a secret
 
 
 class FolderNeeded(RuntimeError):
@@ -46,11 +49,14 @@ class ClientSide(Protocol):
     @property
     def label(self) -> str: ...
 
+    @property
+    def after_secrets(self) -> bool: ...
+
     async def show_question(self, approval_id: str, call: Mapping[str, Any]) -> None:
         """Show the person a call of the run that arbora holds for their decision."""
 
     def sending(
-        self, call: Mapping[str, Any], reason: tuple[str, str]
+        self, call: Mapping[str, Any], reason: tuple[str, str, bool, bool]
     ) -> AbstractAsyncContextManager[bool]:
         """Whether the person lets this call of the run leave; around the call itself."""
         ...
@@ -64,7 +70,12 @@ def folder_metadata(client: ClientSide | None) -> dict[str, str]:
     """What the durable item of a folder run says about it; never the client itself."""
     if client is None:
         return {}
-    return {SESSION_KEY: client.session, FOLDER_KEY: client.label}
+    told = {SESSION_KEY: client.session, FOLDER_KEY: client.label}
+    return told | _after_secrets(client)
+
+
+def _after_secrets(client: ClientSide) -> dict[str, str]:
+    return {SECRETS_KEY: "read"} if client.after_secrets else {}
 
 
 def folder_plan(request: Any, plan: Any, client: ClientSide | None) -> Any:

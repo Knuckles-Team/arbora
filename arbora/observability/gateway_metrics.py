@@ -76,6 +76,7 @@ __all__ = [
     "ENGINE_SHARD_REQUESTS",
     "ENGINE_SHARD_UP",
     "KG_INGEST_CONSUMER_LAG",
+    "LATENCY_EVIDENCE_LOST",
     "KG_INGEST_CONSUMER_LAG_OBSERVED_AT",
     "record_kg_ingest_consumer_lag_observation",
     "KG_INGEST_QUEUE_DEPTH",
@@ -450,6 +451,10 @@ MODEL_WAIT_SECONDS = _histogram(
     "arbora_model_wait_seconds",
     "Seconds that a model request waited for a place, by endpoint.",
     ("endpoint",),
+)
+LATENCY_EVIDENCE_LOST = _counter(
+    "arbora_gateway_latency_evidence_lost_total",
+    "Anomalous gateway latency windows that were not stored as evidence.",
 )
 GATEWAY_RATE_LIMITED = _counter(
     "arbora_gateway_rate_limited_total",

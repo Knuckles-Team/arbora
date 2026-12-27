@@ -34,6 +34,33 @@ def otel_endpoint() -> str:
     return ""
 
 
+def _signed_in_exporter(exporter: Any, endpoint: str) -> Any:
+    """The OTLP exporter for ``endpoint``, signed in and reporting a refusal once.
+
+    An explicit header wins; else the configured references, else the Langfuse pair when
+    the collector is that Langfuse (ARBORA-HOST-R008.1009).
+    """
+    from arbora.observability.custom_observability import (
+        _resolve_otel_headers,
+        parse_otlp_headers,
+    )
+    from arbora.observability.export_refusals import RefusalReport, quiet_exporter_log
+
+    explicit = str(read_env("OTEL_EXPORTER_OTLP_HEADERS") or "").strip()
+    resolved, _reused = _resolve_otel_headers(
+        endpoint=endpoint, headers=explicit or None, public_key=None, secret_key=None
+    )
+    report = RefusalReport(endpoint)
+    quiet_exporter_log()
+    return report.wrap(
+        exporter(
+            endpoint=endpoint,
+            headers=parse_otlp_headers(resolved),
+            session=report.session(),
+        )
+    )
+
+
 def _build_provider(service_name: str, endpoint: str) -> Any:
     """Build and install the tracer provider, or ``None`` when the SDK is absent."""
     try:
@@ -50,18 +77,16 @@ def _build_provider(service_name: str, endpoint: str) -> Any:
     from arbora.observability.custom_observability import (
         _MetadataOnlySpanExporter,
         _service_topology_label,
-        parse_otlp_headers,
     )
 
     service_ref = _service_topology_label(
         str(read_env("OTEL_SERVICE_NAME") or service_name)
     )
-    headers = parse_otlp_headers(str(read_env("OTEL_EXPORTER_OTLP_HEADERS")))
     traces = endpoint.rstrip("/")
     if not traces.endswith("/v1/traces"):
         traces = f"{traces}/v1/traces"
     exporter = _MetadataOnlySpanExporter(
-        OTLPSpanExporter(endpoint=traces, headers=headers),
+        _signed_in_exporter(OTLPSpanExporter, traces),
         service_ref=service_ref,
     )
     provider = TracerProvider(resource=Resource.create({"service.name": service_ref}))

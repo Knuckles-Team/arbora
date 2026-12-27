@@ -19,6 +19,11 @@ from arbora.security.people import PersonRefused
 def test_mcp_tool_call_verifies_the_bearer_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    logged: list[str] = []
+    monkeypatch.setattr(
+        "arbora.mcp_server.backing.middlewares.logger.warning",
+        lambda message, *args: logged.append(message % args),
+    )
     order: list[str] = []
 
     async def precheck(token: str, **_):
@@ -55,6 +60,10 @@ def test_mcp_tool_call_verifies_the_bearer_first(
         assert ("engine" in order) == (
             token == "good"
         )  # a refused bearer reaches nothing
+    # The host's log names the reason of the one refusal, and never the token.
+    assert logged == [
+        f"Bearer refused at the MCP door: {BearerRefusal.SIGNATURE_INVALID.value}"
+    ]
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R017.5")

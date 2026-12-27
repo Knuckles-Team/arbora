@@ -221,6 +221,8 @@ class ActorContextMiddleware(Middleware):
         try:
             await precheck_bearer(token, key_cache=self._keys)
         except BearerRefused as refused:
+            # The reason code for the host's log; never the token.
+            logger.warning("Bearer refused at the MCP door: %s", refused.refusal.value)
             raise _precheck_refusal(refused.sentence) from None
 
     async def _person(self, claims: Any) -> Any:

@@ -331,6 +331,8 @@ async def verify_local_bearer_request(
         await precheck_bearer(token, key_cache=keys)
         return await verify_local_bearer_token(token, keys=keys, scope=request.scope)
     except BearerRefused as refused:
+        # The reason code for the host's log; never the token.
+        logger.warning("Bearer refused at the HTTP door: %s", refused.refusal.value)
         error = HTTPAuthenticationError("Verified local bearer required")
         error.code = refused.code
         #: 401 for every credential refusal, 503 while the authority is unreadable.

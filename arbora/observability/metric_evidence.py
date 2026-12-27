@@ -1,29 +1,50 @@
-"""The engine-backed store for anomalous gateway metric windows (ARBORA-HOST-R039.4).
+"""The engine-backed store for anomalous gateway metric windows (ARBORA-HOST-R039.4.1).
 
 The gateway's latency trend keeps an anomalous window as evidence. This store writes
-that window to the engine as one content-addressed media blob under the process
-session's graph. The host composition binds it into ``GatewayTrend``; nothing
-reaches it through a module name.
+that window to the engine as one content-addressed media blob. The write is the host's
+own, so it goes through the host's service caller and carries ``blob:write`` only; it
+never uses the identity of a request. The host composition binds the store into
+``GatewayTrend``; nothing reaches it through a module name.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
 
-__all__ = ["EngineMetricEvidence"]
+__all__ = ["EVIDENCE_SCOPES", "EngineMetricEvidence"]
+
+#: The one right the evidence write needs.
+EVIDENCE_SCOPES = frozenset({"blob:write"})
+
+
+class HostWriter(Protocol):
+    """The part of the host's service caller that this store uses."""
+
+    async def tenants(self) -> Sequence[str]: ...
+
+    async def send(
+        self,
+        tenant: str,
+        method: str,
+        params: Mapping[str, Any],
+        *,
+        scopes: frozenset[str],
+        key: str | None = None,
+    ) -> Any: ...
 
 
 class EngineMetricEvidence:
     """Stores one metric window as engine media, keyed by the window's own digest."""
 
-    def __init__(
-        self, engine_provider: Callable[[], Any], process_session: Callable[[], Any]
-    ) -> None:
-        self._engine_provider = engine_provider
-        self._process_session = process_session
+    def __init__(self) -> None:
+        self._callers: HostWriter | None = None
+
+    def bind(self, callers: HostWriter) -> None:
+        """Bind the host's service caller, once the served invocation exists."""
+        self._callers = callers
 
     async def store_metric_window_evidence(
         self,
@@ -35,12 +56,9 @@ class EngineMetricEvidence:
         mime_type: str,
         source: str,
     ) -> str:
-        """Write the window and return its engine digest; refuse without a session."""
-        from medulla.generated import storage
-
-        session = self._process_session()
-        if session is None or not session.graph:
-            raise RuntimeError("no process session to store metric evidence under")
+        """Write the window and return its engine digest; refuse without a caller."""
+        if self._callers is None:
+            raise RuntimeError("no service caller to store metric evidence with")
         envelope = json.dumps(
             {
                 "metric": metric,
@@ -52,11 +70,13 @@ class EngineMetricEvidence:
             },
             sort_keys=True,
         ).encode("utf-8")
-        graph = str(session.graph)
-        client = self._engine_provider().graph_compute.for_graph(graph).async_client
-        return await storage.send_media_put(
-            client,
-            {"media_type": "application/json", "data": envelope},
-            graph,
-            idempotency_key=f"metric-window:{hashlib.sha256(envelope).hexdigest()}",
+        (tenant,) = await self._callers.tenants()
+        return str(
+            await self._callers.send(
+                tenant,
+                "MediaPut",
+                {"media_type": "application/json", "data": envelope},
+                scopes=EVIDENCE_SCOPES,
+                key=f"metric-window:{hashlib.sha256(envelope).hexdigest()}",
+            )
         )

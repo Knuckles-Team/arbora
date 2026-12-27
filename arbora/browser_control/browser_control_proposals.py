@@ -7,11 +7,13 @@ import contextvars
 import hashlib
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from scion_sdk.privacy import persistence_reference
 
+from arbora.access.bypass_judgement import Act
+from arbora.agent_runs import conversation
 from arbora.api.domain.browser_control.browser_control_api import (
     BrowserCallReceipt,
     BrowserCallRequest,
@@ -38,6 +40,11 @@ from arbora.security.session import resolve_session
 logger = logging.getLogger(__name__)
 
 
+async def _nobody() -> bool:
+    """Without the mode only the person accepts."""
+    return False
+
+
 @dataclass(slots=True)
 class PendingBrowserProposal:
     proposal_id: str
@@ -52,9 +59,21 @@ class PendingBrowserProposal:
     closed: bool = False
     task: asyncio.Task[None] | None = None
     unsubscribe: Callable[[], None] | None = None
+    #: Whether the bypass of the person covers this call now; asked anew for each step.
+    covered: Callable[[], Awaitable[bool]] = _nobody
+    #: Arbora accepted it in the place of the person.
+    by_bypass: bool = False
 
     def live(self) -> bool:
         return not self.closed and self.origin.is_live()
+
+    def shown_on_the_page(self) -> bool:
+        """The page never heard of a proposal that the bypass accepted."""
+        return not (self.channel.closed or self.by_bypass)
+
+    def mode(self) -> Callable[[], Awaitable[bool]] | None:
+        """How to ask again whether the bypass covers it, when the bypass accepted it."""
+        return self.covered if self.by_bypass else None
 
 
 _ACCEPTED: contextvars.ContextVar[PendingBrowserProposal | None] = (
@@ -100,12 +119,37 @@ class BrowserProposalMixin(BrowserControlMixinState):
         pending.unsubscribe = origin.subscribe_close(revoked)
         try:
             self._assert_proposal_live(pending)
-            await channel.send(self._proposal_message(pending))
+            await self._accept_or_ask(pending)
             return await asyncio.wait_for(
                 asyncio.shield(pending.result), timeout=request.timeout_seconds
             )
         finally:
             await self._withdraw_proposal(pending, "request_finished")
+
+    async def _accept_or_ask(self, pending: PendingBrowserProposal) -> None:
+        """Start the call while the bypass covers it, else show it to the person."""
+        if not await pending.covered():
+            await pending.channel.send(self._proposal_message(pending))
+            return
+        async with self._lock:
+            self._assert_proposal_live(pending)
+            pending.accepted = pending.by_bypass = True
+            pending.task = asyncio.create_task(self._execute_proposal(pending))
+
+    def _covering(self, origin: NativeCallOrigin) -> Callable[[], Awaitable[bool]]:
+        """The mode of the person of a run, for the session in which it works.
+
+        A tool of the page reads or changes the page itself. One that leads to an
+        operation of arbora opens a review there, which only the person confirms.
+        """
+        bypass, place = self._browser.bypass, conversation()
+        if bypass is None:
+            return _nobody
+
+        async def covered() -> bool:
+            return await bypass.lets(origin.session, Act(), place) is not None
+
+        return covered
 
     def _new_proposal(
         self,
@@ -147,6 +191,7 @@ class BrowserProposalMixin(BrowserControlMixinState):
             run_ref,
             deadline,
             asyncio.get_running_loop().create_future(),
+            covered=self._covering(origin),
         )
 
     def _assert_proposal_live(self, pending: PendingBrowserProposal) -> None:
@@ -284,7 +329,7 @@ class BrowserProposalMixin(BrowserControlMixinState):
             await asyncio.gather(task, return_exceptions=True)
         if not first:
             return
-        if not pending.channel.closed:
+        if pending.shown_on_the_page():
             try:
                 await pending.channel.send(
                     ProposalWithdrawnMessage(

@@ -67,7 +67,6 @@ logger = logging.getLogger(__name__)
 EUNOMIA_BULK_CHECK_MAX = 100
 _MAX_POLICY_BYTES = 1024 * 1024
 _MAX_AUDIT_VALUE = 256
-_MAX_COMPONENTS_PER_LIST = 10_000
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_.:/-]{1,256}$")
 
 
@@ -619,9 +618,6 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
     ) -> list[_ComponentT]:
         selected = list(components)
         if not selected:
-            return []
-        if len(selected) > _MAX_COMPONENTS_PER_LIST:
-            logger.warning("MCP component listing exceeded authorization bound")
             return []
         principal = self._extract_principal()
         selected, resources = self._listable(context, selected)

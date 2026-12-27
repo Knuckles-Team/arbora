@@ -104,6 +104,10 @@ BUILT_IN = GateResolution("production_qa", ("operator",), MAX_EXPIRY_MS, "builti
 
 #: An explicit engine ``none`` is the graph's own answer: no approval item.
 NO_APPROVAL = GateResolution("", (), DEFAULT_EXPIRY_MS, "none")
+#: Root of the host approved this for named people already, and each of them confirms it
+#: with a new sign-in (ARBORA-OPS-R918.29.1). No second approver is asked for it, unless
+#: the tenant stores a rule of its own.
+ALLOWED_BY_THE_HOST = frozenset({"approvals.bypass.on"})
 
 
 async def no_engine_answer(_op_id: str, _tenant: str) -> Mapping[str, Any] | None:
@@ -294,6 +298,10 @@ async def _read_or_raise(reader: GateReader, name: str, tenant: str) -> Any:
         raise GateUnreadable(name) from error
 
 
+def _without_a_rule(name: str) -> GateResolution:
+    return NO_APPROVAL if name in ALLOWED_BY_THE_HOST else STRICT_DEFAULT
+
+
 async def _resolved(reader: GateReader, name: str, tenant: str) -> GateResolution:
     """The gate of one class; an unreadable answer raises.
 
@@ -302,7 +310,7 @@ async def _resolved(reader: GateReader, name: str, tenant: str) -> GateResolutio
     """
     answer = await _read_or_raise(reader, name, tenant)
     if answer is None:
-        return STRICT_DEFAULT
+        return _without_a_rule(name)
     gate = _parse(answer) if isinstance(answer, Mapping) else None
     if gate is None:
         raise GateUnreadable(name)

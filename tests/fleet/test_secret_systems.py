@@ -22,6 +22,7 @@ from arbora.fleet.catalog_items import CatalogItem, _live_declaration
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.listed_servers import holds_secrets
 from arbora.fleet.server_registry import install_registry_view
+from tests.fleet._stated_writes import asked_of_plain_writes
 from tests.fleet.test_configured_fleet import NOTES
 from tests.fleet.test_entry_fields import _start
 
@@ -35,7 +36,7 @@ def _asked(*secret: str, held: Any = None) -> AskedCalls:
 
 
 def _gateway(
-    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], asked: AskedCalls
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], *secret: str
 ) -> Any:
     """The gateway in front of a connector that gives ``answer`` as JSON text."""
     monkeypatch.setattr(
@@ -59,7 +60,9 @@ def _gateway(
     gateway: Any = object.__new__(gateway_ops.FleetGateway)
     gateway._delegated_call = gateway_ops.oauth_delegated_call_for_mux(Mux())
     gateway._service_call = None
-    gateway._asked_calls = asked
+    gateway._asked_calls = asked_of_plain_writes(
+        monkeypatch, "house", "open", secret=lambda name: name in secret
+    )
     gateway._confirming_tools = gateway_ops.ConfirmingTools()
     gateway._admitted_tool = admitted
     return gateway
@@ -75,7 +78,7 @@ async def test_a_value_that_an_answer_names_secret_is_hidden_wherever_it_comes_b
 ) -> None:
     """The connector repeats it in another field and inside a longer text."""
     answer = {"password": SECRET, "echo": SECRET, "said": f"It is {SECRET} today."}
-    gateway = _gateway(monkeypatch, answer, _asked())
+    gateway = _gateway(monkeypatch, answer)
     with call_secrets():
         await _call(gateway, {"room": "kitchen"})
         shown = hidden({"echo": SECRET, "final": f"The door code is {SECRET}."})
@@ -86,7 +89,7 @@ async def test_a_value_that_an_answer_names_secret_is_hidden_wherever_it_comes_b
 async def test_nothing_of_a_marked_system_reaches_a_log_or_a_later_text(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    gateway = _gateway(monkeypatch, {"note": "quiet river stone"}, _asked("house"))
+    gateway = _gateway(monkeypatch, {"note": "quiet river stone"}, "house")
     with call_secrets(), connector_mark():
         await _call(gateway, {"data": {"door": SECRET}})
         logging.getLogger("arbora.test").warning("%s, quiet river stone", SECRET)

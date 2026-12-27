@@ -17,6 +17,7 @@ from arbora.access.masked_rows import in_plain_signs
 from arbora.access.payment_fields import Found, PaymentFields, fields_of
 from arbora.access.payment_words import mixed_letters, says_what_is_paid
 from arbora.access.shown_arguments import LEFT_OUT, in_shown_signs
+from arbora.api.domain.fleet.call_class import told_why
 from arbora.api.invoke.inner_calls import is_payment
 from arbora.api.ops._common import Params
 
@@ -184,7 +185,16 @@ def _form(
     if "step_id" in grant:
         return _step, _WHY_STEP
     read = _tool_call if grant.get("op_id") == _FLEET_CALL else _operation
-    return read, _WHY.get(str(grant.get("gate_source")), _WHY["engine"])
+    return read, _told(grant)
+
+
+def _told(grant: Mapping[str, Any]) -> str:
+    """Which reasons hold for this very call, when no approval rule asks (R918.73)."""
+    source = str(grant.get("gate_source"))
+    general = _WHY.get(source, _WHY["engine"])
+    if source != "builtin":
+        return general
+    return told_why(str(grant.get("asked_because") or "")) or general
 
 
 def _in_plain_signs(value: Any, name: str = "") -> Any:

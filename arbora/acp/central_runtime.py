@@ -123,7 +123,11 @@ class CentralACPFactory:
         self.capacity = max_operations
         self.operations: set[asyncio.Task[Any]] = set()
         self.closing = False
-        self.folders = FolderDoor(owner, invocation.session_holders)
+        self.folders = FolderDoor(
+            owner,
+            invocation.session_holders,
+            getattr(invocation.services, "approvals", None),
+        )
 
     def _start(self, operation: Any) -> asyncio.Task[Any]:
         if self.closing or len(self.operations) >= self.capacity:

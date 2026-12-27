@@ -6,31 +6,61 @@ has something to show, and names the place to go on from whenever more may follo
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.core.all_pages import PagesDoNotEnd
 
-__all__ = ["ApprovalPages"]
+__all__ = ["ApprovalPages", "read_items"]
 
 Found = list[tuple[Mapping[str, Any], dict[str, Any]]]
+#: What the reading of a damaged record raises: a missing or foreign field, an absurd time.
+_DAMAGED = (AttributeError, LookupError, OverflowError, TypeError, ValueError)
 #: The statuses of a list without a state, in the order that a person reads them.
 _ALL = ("active", "consumed", "revoked")
 #: After so many pages with at least one item a list answers, with the place to go on.
 _ENOUGH_PAGES = 16
 
 
+def _read_item(
+    lease: Any, read: Callable[[Any], dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The item of ``lease``. A damaged record is named in the log and hides no other."""
+    try:
+        return read(lease)
+    except _DAMAGED:
+        name = lease.get("lease_id") if isinstance(lease, Mapping) else None
+        logging.getLogger(__name__).warning(
+            "the approval item %r can not be read", str(name)[:200], exc_info=True
+        )
+        return None
+
+
+def read_items(leases: Any, read: Callable[[Any], dict[str, Any]]) -> Found:
+    """The leases that can be read, each with its item."""
+    rows = ((lease, _read_item(lease, read)) for lease in leases)
+    return [(lease, item) for lease, item in rows if item is not None]
+
+
 class ApprovalPages:
     """Reads items of the approval list.
 
-    ``shown`` gives what the caller sees of a lease, or ``None`` when it is not asked for.
+    ``read`` gives the item of a lease, and ``shown`` says whether the caller asked for
+    the item and may see it. ``not_readable`` counts the damaged records on the way.
     """
 
     def __init__(
-        self, leases: Any, tenant: str, shown: Callable[[Any], dict[str, Any] | None]
+        self,
+        leases: Any,
+        tenant: str,
+        read: Callable[[Any], dict[str, Any]],
+        shown: Callable[[dict[str, Any]], bool],
     ) -> None:
-        self._leases, self._tenant, self._shown = leases, tenant, shown
+        self._leases, self._tenant = leases, tenant
+        self._read, self._shown = read, shown
+        self.not_readable = 0
 
     async def of_status(
         self, status: str, cursor: str | None, limit: int
@@ -74,8 +104,9 @@ class ApprovalPages:
         )
 
     def _asked_for(self, leases: Any) -> Found:
-        rows = ((lease, self._shown(lease)) for lease in leases)
-        return [(lease, item) for lease, item in rows if item is not None]
+        found = read_items(leases, self._read)
+        self.not_readable += len(leases) - len(found)
+        return [row for row in found if self._shown(row[1])]
 
 
 def _is_enough(found: int, limit: int, pages: int) -> bool:

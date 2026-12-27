@@ -229,12 +229,6 @@ def _declared_read_routes() -> frozenset[str]:
     return frozenset(exported_anonymous_read_routes())
 
 
-def _loopback_listener(host: str) -> bool:
-    from arbora.security.anonymous import listener_admitted
-
-    return listener_admitted(host)
-
-
 def identity_factory_kwargs(
     mode: str,
     boundary: WebUISessionBoundary | None,
@@ -248,8 +242,9 @@ def identity_factory_kwargs(
     In explicit no-auth mode, when the listener is named, the read routes the
     web UI package declares are passed as its anonymous read policy
     (ARBORA-IDENTITY-R004.7.3). Arbora hard-codes no route list, passes no
-    policy in any other mode, and refuses a non-loopback listener or a package
-    that declares no read routes.
+    policy in any other mode, and refuses a package that declares no read
+    routes. Beyond loopback the page needs what every door needs there: the operator's
+    list of Host names and the local secret on each request.
     """
     if mode not in {"required", "none", "eg", "oidc"}:
         raise IdentityUnavailable("unknown WebUI identity mode")
@@ -266,7 +261,9 @@ def identity_factory_kwargs(
     if boundary is not None:
         kwargs["session_boundary"] = boundary
     if mode == "none" and listener_host is not None:
-        if not _loopback_listener(listener_host):
+        from arbora.security.anonymous import listener_admitted
+
+        if not listener_admitted(listener_host):
             raise IdentityUnavailable("no-auth read routes require a loopback listener")
         routes = read_routes()
         if not routes:

@@ -683,6 +683,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9504 [US1] ARBORA-FLEET-R101.48 A connector that demands a listener key gets it from arbora, and no other server does. Size: M, 1 PR, 6 hours.
 - [x] T9522 [US1] ARBORA-FLEET-R101.49 Rule: a server that arbora may not reach is refused where a person sees it. Size: S, 1 PR, 4 hours.
 - [x] T9523 [US1] ARBORA-FLEET-R101.50 Behavior: arbora shows which tools a connector leaves out, and why. Size: XS, 1 PR, 1 hour.
+- [ ] T9566 [US1] ARBORA-FLEET-R101.53 No list of a connector has a bound on how many items it holds. Size: M, 1 PR, 6 hours.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.

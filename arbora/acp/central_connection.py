@@ -91,6 +91,7 @@ class CentralConnection:
             client_folders=self._require_folder_access,
             show_thinking=show_thinking,
         )
+        agent.declared = self._factory.owner.runs.declared
         agent.stored = self._factory.folders.stored(
             agent,
             lambda: self._caller.session,

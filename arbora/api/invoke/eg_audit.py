@@ -160,6 +160,8 @@ class EgAuditAdapter:
         "release",
         #: Why an act was refused that never began (ARBORA-OPS-R036.5).
         "refusal",
+        #: ``absent`` for a call that its connector judged by itself (ARBORA-OPS-R867.6).
+        "approval",
     )
     #: What an event holds beside its evidence: the fields of the entry itself, and what
     #: other records keep. Any other key refuses the entry, so no evidence is lost unseen.

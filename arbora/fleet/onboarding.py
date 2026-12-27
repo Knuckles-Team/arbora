@@ -50,8 +50,7 @@ from arbora.fleet.declarations import (
     KnownBodies,
     holds_secrets,
     pack_declaration,
-    tool_consequences,
-    tool_effects,
+    tool_facts,
 )
 from arbora.fleet.evidence_first import note_compared
 from arbora.fleet.fleet_import import GroupImport, Prepared
@@ -584,8 +583,7 @@ class FleetOnboarding:
                 tool_fingerprints=live_tool_fingerprints(pack.archive.entries),
             ),
             declaration=pack_declaration(connector, pack),
-            effects=tool_effects(pack.archive.entries),
-            consequences=tool_consequences(pack.archive),
+            **tool_facts(pack.archive),
             sealed=holds_secrets(pack.archive),
             evidence=self.read_under.get(connector, ""),
         )

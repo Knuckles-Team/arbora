@@ -28,6 +28,7 @@ OP: Any = SimpleNamespace(
     only_a_person=False,
     pays=False,
     definition="",
+    asked_because="",
     id="op",
     effect=SimpleNamespace(value="destructive"),
     confirm=SimpleNamespace(value="console"),

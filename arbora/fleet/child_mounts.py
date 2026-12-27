@@ -16,13 +16,13 @@ if _typing.TYPE_CHECKING:
     from mcp_types import Tool as MCPTool
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
+from arbora.fleet.child_lists import list_all_tools
 from arbora.fleet.child_payload_bounds import (
     _MAX_DELEGATED_NODES,
     _MAX_DELEGATED_VALUE_BYTES,
     _assert_bounded_json_value,
     _bounded_tool_catalog,
     _child_tool_admitted,
-    _list_all_tools,
     _live_tool_entry,
     _stage_forwarder_components,
     _tool_catalog_digest,
@@ -857,7 +857,7 @@ class ChildMounts:
     async def _relist_live_child(self, server_name: str) -> None:
         """Re-read a mounted child's whole tool list on its live session."""
         session = self._live_primary_session(server_name)
-        tools = await _list_all_tools(session)
+        tools = await list_all_tools(session)
         _bounded_tool_catalog(tools)
         await self._publish_live_tools(server_name, tools)
         await self._announce_handshake(server_name, session, tools)

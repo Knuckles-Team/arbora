@@ -24,6 +24,8 @@ __all__ = ["StoredSessions", "session_capabilities"]
 class _Host(Holder, Protocol):
     """What the agent of a connection does for its stored sessions."""
 
+    def note_secrets(self, session_id: str) -> None: ...
+
     async def reopen(self, session_id: str, folder: str, *, alone: bool) -> None:
         """Ask the rights again and open the session here, without any standing yes."""
 
@@ -78,6 +80,13 @@ class StoredSessions:
             ]
         )
 
+    async def _effects(self, session_id: str, stored: Any) -> Any:
+        """What became of each effect; a file with secrets that was read is noted."""
+        effects, secrets = await self._sessions.effects(stored)
+        if secrets:
+            self._host.note_secrets(session_id)
+        return effects
+
     async def load(
         self, session_id: str, cwd: str, said: Any
     ) -> schema.LoadSessionResponse:
@@ -93,7 +102,7 @@ class StoredSessions:
             # What the run did until its end belongs to what is told now.
             stored = await _found(self._sessions.stored(session_id))
             left_out = await self._replay(session_id, stored)
-            effects = await self._sessions.effects(stored)
+            effects = await self._effects(session_id, stored)
         except BaseException:
             await self._host.let_go(session_id)
             raise

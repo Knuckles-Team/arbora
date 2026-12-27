@@ -18,6 +18,9 @@ from acp import schema
 from meristem.graph import RunRequest, hosted_run
 from meristem.host_ports import ClientCapabilityRefused
 
+from arbora.access.call_words import DeclaredOf
+from arbora.core.call_secrets import with_call_secrets
+
 from .client_transport import ClientTransport
 from .client_words import (
     CLIENT_TOOLS,
@@ -38,7 +41,7 @@ from .coding_session import (
 )
 from .limits import AcpLimits
 from .run_failure import limit_reached, run_failure
-from .run_updates import RunUpdates
+from .run_updates import RunUpdates, nothing_said
 from .session_policy import (
     AcpRefusal,
     AcpSessionAdmission,
@@ -68,6 +71,8 @@ class _Session:
     ended: acp.RequestError | None = None
     #: Whether its runs have the tools of the folder only.
     folder_only: bool = False
+    #: Whether a file with secrets was read in it; it stays so until the session ends.
+    read_secrets: bool = False
 
 
 class HostedACPAgent(SessionRequests):
@@ -140,6 +145,8 @@ class HostedACPAgent(SessionRequests):
         self._capabilities: frozenset[ClientCapability] = frozenset()
         self._initialized = False
         self._closing = False
+        #: What the tools of the fleet declare; the host of the door sets it.
+        self.declared: DeclaredOf = nothing_said
 
     @property
     def available(self) -> bool:
@@ -221,6 +228,10 @@ class HostedACPAgent(SessionRequests):
     def _require_ready(self) -> None:
         if not self._initialized or self._client is None or self._closing:
             raise acp.RequestError.invalid_request({"reason": "not_initialized"})
+
+    def note_secrets(self, session_id: str) -> None:
+        """A file with secrets was read in this session before it was opened here."""
+        self._sessions[session_id].read_secrets = True
 
     async def reopen(self, session_id: str, folder: str, *, alone: bool) -> None:
         """Open a stored session here; what was allowed in it before is gone."""
@@ -316,11 +327,14 @@ class HostedACPAgent(SessionRequests):
         finally:
             session.active = None
 
+    @with_call_secrets
     async def _run(
         self, session_id: str, session: _Session, text: str
     ) -> schema.PromptResponse:
         updates = RunUpdates(
-            partial(self._send_update, session_id), thinking=self._show_thinking()
+            partial(self._send_update, session_id),
+            thinking=self._show_thinking(),
+            declared=self.declared,
         )
 
         if self._hosted_turn is not None:
@@ -335,6 +349,7 @@ class HostedACPAgent(SessionRequests):
         ) as run:
             async for event in run:
                 if event["type"] in _RUN_ENDS:
+                    await updates.let_out()
                     return await self._run_ended(session_id, session, request, event)
         raise acp.RequestError(-32001, "Run incomplete")
 
@@ -345,6 +360,7 @@ class HostedACPAgent(SessionRequests):
         session = self._session(session_id, touch=False)
         try:
             await turn(session_id, text, updates)
+            await updates.let_out()
         except Exception:
             if session.ended is not None:
                 raise session.ended from None

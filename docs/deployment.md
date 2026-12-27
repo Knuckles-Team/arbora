@@ -49,12 +49,13 @@ setup-config reference
 
 ## Container and Kubernetes deployment
 
-The source tree ships three deployment artifacts. Each consumes an
+The source tree ships four deployment artifacts. Each consumes an
 operator-built image that carries Arbora and the medulla engine
 binary at matching releases, pinned by digest.
 
 | Artifact | Use |
 |---|---|
+| `deploy/compose/local.yaml` | For one person on their own computer, without a sign-in: this one file, reachable from this computer only. `docker compose -f local.yaml exec arbora arbora open --print` shows the address of the page |
 | `deploy/compose/compose.yaml` | One host with Docker Compose or Podman: a single Arbora service that supervises its engine, one data volume, ports published on loopback |
 | `deploy/swarm/stack.yml` | Docker Swarm: the same single Arbora service as Compose, one replica with stop-first updates, pinned to the node that holds the data, secrets as Swarm secrets, overlay network |
 | `deploy/helm/arbora` | Kubernetes: Arbora with its engine as a native sidecar (or child) in one pod, or a shared engine StatefulSet; namespaced RBAC, split API and web UI ingress, NetworkPolicy |
@@ -300,7 +301,7 @@ There are three ways:
 - The connector has an identity of its own (`connectorApprovals` of the chart). Then it asks
   arbora for each approval, and no key is needed.
 
-While `arbora-identity bypass` is on, arbora tells the connector that nobody looked at the
+While a person has the approval bypass on, arbora tells the connector that nobody looked at the
 call. A connector with `CONNECTOR_APPROVAL_ACCEPT_STANDING=false` refuses that, and then a
 person decides each call of this tool. After `CHILD_NOT_EXECUTED`, `INDETERMINATE` or
 `TIMEOUT` a person decides the next call of this tool.

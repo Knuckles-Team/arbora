@@ -93,8 +93,21 @@ async def _retire_channel_authority(service: Any, state: _ChannelState) -> None:
             delay = min(delay * 2, _MAX_AUTHORITY_RETRY_SECONDS)
 
 
+async def _bypassed(active: _ActiveCall) -> bool:
+    return active.bypass is not None and await active.bypass()
+
+
 class BrowserChannelMixin(BrowserControlMixinState):
     async def _confirm(
+        self, active: _ActiveCall, timeout: float
+    ) -> BrowserCallReceipt | None:
+        """The answer of the bypass, else of the person on the page."""
+        if not await _bypassed(active):
+            return await self._ask_the_page(active, timeout)
+        active.by_bypass = True
+        return await self._audit_lifecycle(active, status="bypass")
+
+    async def _ask_the_page(
         self, active: _ActiveCall, timeout: float
     ) -> BrowserCallReceipt | None:
         digest = cast(str, active.confirmation_digest)

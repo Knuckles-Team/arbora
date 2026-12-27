@@ -45,6 +45,7 @@ from arbora.mcp_server.served_background import (
     _scm_ingress,
     _with_loop_worker,
     _with_observer_drain,
+    service_callers,
 )
 from arbora.mcp_server.served_engine import no_process_session
 from arbora.mcp_server.served_finance import (
@@ -739,21 +740,48 @@ def _approval_authority(config: Any, bindings: Any, *process: Any, key: Any) -> 
 
 
 def _bypass_of(
-    authority: Any, bindings: Mapping[str, Any] | None, runtime: Any, graph: str
+    authority: Any,
+    bindings: Mapping[str, Any] | None,
+    runtime: Any,
+    graph: str,
+    *,
+    key: bytes | None,
 ) -> Any:
     """What arbora approves in a person's place, with the daily reminder (R918.29)."""
-    if authority is None:
+    if authority is None or key is None:
         return None
+    return _bound_bypass(authority, bindings, runtime, graph, key=key)
+
+
+def _bound_bypass(
+    authority: Any,
+    bindings: Mapping[str, Any] | None,
+    runtime: Any,
+    graph: str,
+    *,
+    key: bytes,
+) -> Any:
+    """The mode over the record of the engine, and its reminder in the running worker."""
     from arbora.access.bypass import BYPASS_FOLDER
     from arbora.access.bypass_approvals import BypassApprovals, remind
+    from arbora.access.bypass_switch import BypassSwitch
+    from arbora.agent_runs import conversation
     from arbora.api.domain.fleet.approval_notifier import notify_each
-    from arbora.api.ops.approval_ports import ProcessKeyValues, ProcessNumbers
+    from arbora.api.ops.approval_ports import (
+        ProcessKeyValues,
+        ProcessNumbers,
+        ProcessSwitches,
+    )
     from arbora.messaging.service import ReachNotifier
 
-    bypass = BypassApprovals(BYPASS_FOLDER, authority)
+    def sender(tenant: str) -> Any:
+        return ProcessKeyValues(runtime, graph, tenant).send
+
+    switch = BypassSwitch(BYPASS_FOLDER, ProcessSwitches(sender), key)
+    bypass = BypassApprovals(switch, authority, session_of_call=conversation)
 
     def numbers(tenant: str) -> ProcessNumbers:
-        return ProcessNumbers(ProcessKeyValues(runtime, graph, tenant).send)
+        return ProcessNumbers(sender(tenant))
 
     def send(person: str, text: str) -> bool:
         return notify_each(ReachNotifier(), [person], text) > 0
@@ -765,6 +793,18 @@ def _bypass_of(
     if runner is not None:
         runner.also = reminder
     return bypass
+
+
+def _bind_chat_bypass(bypass: Any, authority: Any, config: Any) -> None:
+    """Let a linked chat show and end the mode of its person (ARBORA-OPS-R918.29.7)."""
+    if bypass is None:
+        return
+    from arbora.identity.ports import web_page
+    from arbora.mcp_server.chat_bypass import LinkedBypass
+    from arbora.messaging.host_ports import bind_host_ports
+
+    origin = str(web_page(config)["console_origin"])
+    bind_host_ports(bypass=LinkedBypass(bypass, authority, origin))
 
 
 def _with_approval_check(
@@ -1229,7 +1269,8 @@ def compose_served_invocation(
     authority = _approval_authority(
         config, bindings, runtime, service_claims, graph, key=plan_seal_key
     )
-    bypass = _bypass_of(authority, bindings, runtime, graph)
+    bypass = _bypass_of(authority, bindings, runtime, graph, key=plan_seal_key)
+    _bind_chat_bypass(bypass, authority, config)
     seeds = TenantSeeds(gate_send, registry)
     services = build_invoke_services(
         gate_send=gate_send,
@@ -1313,9 +1354,11 @@ def compose_served_invocation(
     outbox_runner = (bindings or {}).get("outbox_runner")
     if outbox_runner is not None:
         health_probes["outbox_consumers"] = outbox_runner.probe
+    callers = service_callers(services, runtime, graph, session)
     invocation = HostedInvocation(
         services=services,
         engine_send=gate_send,
+        service_callers=callers,
         decision_feature_schema=tenant_pin,
         ranking_feature_schema=_rank_schema_lookup(bindings),
         decision_principal=confirm_principal,
@@ -1330,9 +1373,8 @@ def compose_served_invocation(
         signed_ingress=_scm_ingress(bind_process, graph),
         background_services=publications.services()
         + _background_services(
-            services,
+            callers,
             runtime,
-            graph,
             session,
             health_probes,
             identity_port=sync_port,

@@ -11,7 +11,6 @@ import pytest
 from test_inner_calls import CREATE, RULE, TOOL, _Host
 
 from arbora.access.approval_decision import AUTO_APPROVED
-from arbora.access.bypass import BYPASS_FILE, Bypass, remove_bypass, write_bypass
 from arbora.access.bypass_approvals import remind
 from arbora.api.invoke.plan import approval_id_for
 from arbora.api.ops import approvals
@@ -19,6 +18,7 @@ from arbora.api.registry import Effect
 from arbora.core.bypass_answers import bypass_answers
 from arbora.run_origin import agent_run
 from arbora.security.actor_context import SessionUse
+from tests.access.bypass_support import allow, forbid, switched_on
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
 
@@ -57,12 +57,13 @@ class Unreadable(dict[str, Any]):
 class Mode:
     """A host, its folder and the person's own calls."""
 
-    def __init__(self, folder: Path, rules: Any = None) -> None:
+    def __init__(self, folder: Path, rules: Any = None, **options: Any) -> None:
         self.folder = folder
         self.host = _Host(
             BOTH if rules is None else rules,
             GRAVE,
             bypass_folder=folder,
+            **options,
         )
         self.as_session(_session())
 
@@ -74,19 +75,12 @@ class Mode:
         }
 
     def on(self, *, since: int = 0, person: str = "person:ed") -> None:
-        now = self.host.leases.clock()
-        self.off()
-        write_bypass(
-            self.folder,
-            Bypass("tenant:one", person, ("editor",), now + since, now + DAY),
-        )
-        (self.folder / BYPASS_FILE).chmod(0o444)
-        self.folder.chmod(0o555)
+        self.host.leases.clock.now += since
+        allow(self.folder, self.host.leases.clock(), person)
+        switched_on(self.host.bypass.switch, person)
 
     def off(self) -> None:
-        if self.folder.exists():
-            self.folder.chmod(0o755)
-        remove_bypass(self.folder)
+        forbid(self.folder)
 
     def run(self) -> Any:
         ref = self.host.planned("workflows.create", CREATE)
@@ -114,6 +108,8 @@ def test_a_request_of_the_person_runs_and_is_recorded_as_no_decision(
     assert done.code == "OK" and mode.sent == 1
     [row] = mode.host.records.rows.values()
     assert (row["decision"], row["approver"]) == (AUTO_APPROVED, "person:ed")
+    # The record says whose switch it was, and from when until when it is good.
+    assert row["since_ms"] <= row["at_ms"] < row["until_ms"]
     assert (row["approval_id"], row["op"], row["rule"]) == (
         ref,
         "workflows.create",
@@ -178,6 +174,11 @@ def test_a_call_that_only_a_person_approves_waits(mode: Mode) -> None:
         {"pays": "yes"},
         {"inner": '{"only_a_person": true, "pays": false}'},
         {"inner": '{"only_a_person": false, "pays": true}'},
+        # An act that approves something or changes what arbora trusts.
+        {"op_id": "eg.graph.FinanceOrderPromote"},
+        {"op_id": "eg.coordination.DecisionLog"},
+        {"op_id": "skills.tier.promote"},
+        {"op_id": "policy.review.approve"},
     ],
 )
 def test_what_arbora_never_approves_by_itself(grant: dict[str, Any]) -> None:
@@ -268,37 +269,16 @@ def _listed(mode: Mode, session: Any, **facts: Any) -> dict[str, Any]:
     )
 
 
-def _state(mode: Mode, **facts: Any) -> dict[str, Any]:
-    from tests.api.approval_support import person_context
-
-    facts = {"session": _session(), **facts}
-    who = person_context(mode.host.leases, mode.host.host, "person:ed", **facts)
-    read = approvals.handle_approvals_bypass_get(who, {}, None)  # type: ignore[arg-type]
-    answer = asyncio.run(read)
-    return approvals.ApprovalsBypassResult.model_validate(answer).model_dump()
-
-
-def test_the_person_alone_sees_the_mode_and_each_execution(mode: Mode) -> None:
-    off = {"on": False, "since_ms": None, "until_ms": None, "person": None}
-    assert _state(mode) == off
+def test_the_person_alone_sees_each_execution(mode: Mode) -> None:
     mode.on()
     ref, _done = mode.run()
     seen = _listed(mode, _session())
-    state = _state(mode)
-    assert state["on"] is True and state["person"] == "person:ed"
-    assert state["until_ms"] - state["since_ms"] == DAY
-    assert _state(mode, tenant="tenant:two") == off
-    # Another reader learns that it is on, and not whose it is.
-    assert _state(mode, session=_session(actor_id="person:other")) == {
-        **state,
-        "person": None,
-    }
     assert [row["approval_id"] for row in seen["auto_approved"]] == [ref]
     other = _listed(mode, _session(actor_id="person:other"))
     assert "auto_approved" not in other
     mode.off()
     after = _listed(mode, _session())
-    assert _state(mode) == off and len(after["auto_approved"]) == 1
+    assert len(after["auto_approved"]) == 1
 
 
 def test_the_person_is_reminded_once_a_day_while_it_is_on(mode: Mode) -> None:
@@ -332,7 +312,7 @@ def test_the_person_is_reminded_once_a_day_while_it_is_on(mode: Mode) -> None:
     assert tick(now + DAY + 1) is True and tick(now + DAY + 2) is False
     person, text = told[0]
     assert person == "person:ed" and "approved 1." in text
-    assert text.endswith("sudo arbora-identity bypass off")
+    assert text.endswith("sudo arbora-identity bypass forbid")
 
 
 def test_the_item_of_the_plan_never_reads_as_approved_by_a_person(mode: Mode) -> None:

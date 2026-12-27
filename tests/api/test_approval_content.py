@@ -296,3 +296,26 @@ def test_the_call_says_when_it_lists_only_a_part_of_the_arguments() -> None:
     many = call_of(_call_grant({f"a{i:03}": i for i in range(90)}))
     assert many.note is not None and many.note.endswith("Not all arguments are shown.")
     assert call_of(_call_grant({"to": "team"})).note is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.73")
+@pytest.mark.parametrize(
+    ("source", "because", "said"),
+    [
+        ("builtin", "unresolved", "The connector does not say what this does."),
+        ("builtin", "money,publish", "It can cost money. It publishes something."),
+        # A stored rule asks for its own reason, and an old item has none.
+        (
+            "engine",
+            "unresolved",
+            "An approval rule asks a person to decide about this.",
+        ),
+        ("builtin", "", "no approval rule covers it."),
+    ],
+)
+def test_the_question_names_the_reasons_of_this_call(
+    source: str, because: str, said: str
+) -> None:
+    grant = {**_call_grant({}), "gate_source": source, "asked_because": because}
+    told = circumstances({"grant": grant})["why_asked"]
+    assert told == said or (not because and told.endswith(said))

@@ -10,8 +10,9 @@ answer through the fleet relay operations, so admission, scope and
 ``NOT_FOUND`` are the relay's own.
 
 Nothing is fetched from a connector to build a list: the lists read the
-admitted catalog snapshot (``MultiplexerOps.relay_list``), which already filters
-each item by what the caller may see. The server pages the lists it returns.
+admitted catalog snapshot (``MultiplexerOps.relay_rows``), which already filters
+each item by what the caller may see. A list has no bound on its length: the server
+answers it in pages.
 """
 
 from __future__ import annotations
@@ -46,10 +47,6 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 FLEET_NAME_SEPARATOR = "/"
-#: One catalog page; the snapshot is in memory, so a page costs no round trip.
-_PAGE = 100
-#: The most items one list carries, so a list never grows with the fleet.
-MAX_LISTED = 1000
 _RESOURCE_KINDS = frozenset({"resource", "skill"})
 
 
@@ -169,22 +166,14 @@ class ConnectorContentDoor(Middleware):
         return caller if surface_caller_admitted(caller) else None
 
     async def _rows(self, family: str) -> list[Mapping[str, Any]]:
-        """The caller's catalog rows of one family, from the snapshot, capped."""
+        """The caller's catalog rows of one family, all of them, from the snapshot."""
         caller = self._caller()
         if caller is None:
             return []
-        rows: list[Mapping[str, Any]] = []
-        cursor: str | None = None
-        while len(rows) < MAX_LISTED:
-            params: dict[str, Any] = {"limit": _PAGE}
-            if cursor:
-                params["cursor"] = cursor
-            page = await self._binding.ops.relay_list(caller, family, **params)
-            rows.extend(r for r in page.get("items", ()) if r.get("server"))
-            cursor = page.get("next_cursor")
-            if not cursor:
-                break
-        return rows[:MAX_LISTED]
+        rows: list[Mapping[str, Any]] = await self._binding.ops.relay_rows(
+            caller, family
+        )
+        return rows
 
     async def on_list_prompts(self, context: Any, call_next: Any) -> Any:
         own = list(await call_next(context))

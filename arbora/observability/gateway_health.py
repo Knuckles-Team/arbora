@@ -45,6 +45,7 @@ import logging
 import time
 from typing import Any
 
+from arbora.observability.gateway_metrics import LATENCY_EVIDENCE_LOST
 from arbora.observability.state import GatewayTrend
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,28 @@ def _media_store(trend_state: GatewayTrend) -> Any:
     return store
 
 
+async def _record_evidence(trend_state: GatewayTrend, trend: dict[str, Any]) -> None:
+    """Write one anomalous window; a lost one is counted, and the first one of the
+    process is logged as a warning (ARBORA-HOST-R039.4.1)."""
+    try:
+        store = _media_store(trend_state)
+        data = json.dumps(trend, sort_keys=True).encode("utf-8")
+        start_ms = int(float(trend.get("start_at") or 0.0) * 1000)
+        end_ms = int(float(trend.get("end_at") or 0.0) * 1000)
+        await store.store_metric_window_evidence(
+            data,
+            metric=f"{_ENTITY_ID}:{_SIGNAL}",
+            start_ms=start_ms,
+            end_ms=end_ms,
+            mime_type="application/json",
+            source="gateway-health",
+        )
+    except Exception:  # evidence never affects the request path
+        LATENCY_EVIDENCE_LOST.inc()
+        if trend_state.evidence_lost():
+            logger.warning("gateway latency evidence was not stored", exc_info=True)
+
+
 async def _check_and_record(trend_state: GatewayTrend, trend: dict[str, Any]) -> None:
     """Best-effort: baseline + anomaly-detect the just-flushed window against
     the gateway's rolling trend history; on a genuine anomaly, write a
@@ -126,17 +149,6 @@ async def _check_and_record(trend_state: GatewayTrend, trend: dict[str, Any]) ->
         if anomaly is None:
             return
 
-        store = _media_store(trend_state)
-        data = json.dumps(trend, sort_keys=True).encode("utf-8")
-        start_ms = int(float(trend.get("start_at") or 0.0) * 1000)
-        end_ms = int(float(trend.get("end_at") or 0.0) * 1000)
-        await store.store_metric_window_evidence(
-            data,
-            metric=f"{_ENTITY_ID}:{_SIGNAL}",
-            start_ms=start_ms,
-            end_ms=end_ms,
-            mime_type="application/json",
-            source="gateway-health",
-        )
+        await _record_evidence(trend_state, trend)
     except Exception:  # best-effort, never affects the request path
         logger.debug("gateway health anomaly check failed", exc_info=True)

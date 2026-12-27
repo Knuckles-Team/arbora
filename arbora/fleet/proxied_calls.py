@@ -19,9 +19,11 @@ import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
 from arbora.api.domain.fleet.approval_proof_models import ProofRefused
+from arbora.api.domain.fleet.effect_by_call import send_tool_call
 from arbora.core.connector_calls import error_text_logged
 from arbora.fleet.admitted_lists import serves_tool
 from arbora.fleet.approval_voucher import voucher_for
+from arbora.fleet.child_lists import list_all_tools
 from arbora.fleet.child_outcome import (
     CallState,
     ChildCall,
@@ -35,7 +37,6 @@ from arbora.fleet.child_payload_bounds import (
     _child_failure_result,
     _child_required_scopes,
     _classified_child_error,
-    _list_all_tools,
     assert_bounded_delegated_value,
 )
 from arbora.fleet.child_runtime_policy import (
@@ -985,7 +986,7 @@ class ProxiedCalls:
         ``record_state=False``: an ephemeral per-principal session must never
         write into the process-wide admitted-tool map.
         """
-        tools = await _list_all_tools(session)
+        tools = await list_all_tools(session)
         admitted = self._oauth_admitted_tools(
             server_name, original_name, runtime_policy, tools
         )
@@ -1178,11 +1179,19 @@ class ProxiedCalls:
         async with self._fleet.confirmations.armed(session, server_name, original_name):
             call = running_call()
             call.send(descriptor)
-            result = await send_to_child(
-                session,
+
+            async def send(
+                tool: str, given: dict[str, _typing.Any], **options: _typing.Any
+            ) -> _typing.Any:
+                served = _functools.partial(serves_tool, cfg)
+                return await send_to_child(session, tool, given, served, **options)
+
+            result = await send_tool_call(
+                send,
+                server_name,
                 original_name,
                 arguments,
-                _functools.partial(serves_tool, cfg),
-                **approval_call_kwargs(approval_ref, voucher),
+                approval_call_kwargs(approval_ref, voucher),
+                getattr(descriptor, "meta", None),
             )
             return answer_of_the_server(server_name, call, result)

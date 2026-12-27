@@ -78,8 +78,9 @@ def test_an_own_connector_that_says_what_its_tool_does_is_covered(
     destroys: bool,
 ) -> None:
     assert _asks(destroys=destroys) is False
-    # A tool that changes rights is covered as well; it is no payment.
-    assert _asks("keycloak_create_user", destroys=destroys) is False
+    # A tool that changes rights is no payment, and it stays with the person as well
+    # (ARBORA-OPS-R918.29.3).
+    assert _asks("keycloak_create_user", destroys=destroys) is True
 
 
 @pytest.mark.parametrize(
@@ -426,7 +427,7 @@ def test_a_false_hit_is_known_only_with_a_proven_pack_without_money(
         ("notes_batch", {}, True),
         ("notes_graph_batch", {}, True),
         ("notes_composite", {}, True),
-        ("notes_bulk_delete_users", {"ids": [1, 2]}, False),
+        ("notes_bulk_delete_pages", {"ids": [1, 2]}, False),
         ("notes_bulk_delete_users", {"requests": [{"id": 1}]}, True),
         ("notes_bulk_delete_users", {"body": {"operations": []}}, True),
         ("notes_bulk_delete_users", {"payload": '{"urls": ["x"]}'}, True),

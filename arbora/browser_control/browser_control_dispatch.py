@@ -34,6 +34,15 @@ logger = logging.getLogger(__name__)
 _CANCEL_ACK_SECONDS = 2.0
 
 
+def _authorization(
+    active: _ActiveCall,
+) -> Literal["read", "confirmed_mutation", "bypass"]:
+    """What the page hears about who allowed the call."""
+    if active.descriptor.mutation_class is MutationClass.READ:
+        return "read"
+    return "bypass" if active.by_bypass else "confirmed_mutation"
+
+
 class BrowserDispatchMixin(BrowserControlMixinState):
     async def execute_call(self, request: BrowserCallRequest) -> BrowserCallReceipt:
         channel, lease = await self._lease_context(request.lease_id)
@@ -192,11 +201,7 @@ class BrowserDispatchMixin(BrowserControlMixinState):
     async def _dispatch(
         self, active: _ActiveCall, *, authority_deadline: float
     ) -> bool:
-        authorization: Literal["read", "confirmed_mutation"] = (
-            "read"
-            if active.descriptor.mutation_class is MutationClass.READ
-            else "confirmed_mutation"
-        )
+        authorization = _authorization(active)
         await self._revalidate_channel_authority(active.channel)
         await verify_attended_arm(self, active.channel)
         async with active.dispatch_lock:

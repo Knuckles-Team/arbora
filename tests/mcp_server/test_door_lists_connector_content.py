@@ -335,3 +335,19 @@ async def test_a_configured_but_unadmitted_connector_is_not_listed(door: _Door) 
     signature = await door.door.admitted_signature()
     assert [name for name, _count in signature] == ["alpha"]
     await door.door.refresh_and_notify(published)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R102")
+async def test_a_long_list_is_answered_whole_in_pages(door: _Door) -> None:
+    """More than 1,000 items: none is left out, and the catalog is read once a page."""
+    door.items = [_item("prompt", "alpha", f"p{n:04}") for n in range(2_300)]
+    door.items.append(_item("resource", "omega", "data://last"))
+    async with Client(door.server(page=500)) as client:
+        first = await client.list_prompts_mcp()
+        assert len(first.prompts) == 500 and first.next_cursor
+        door.source_reads = 0
+        listed = {prompt.name for prompt in await client.list_prompts()}
+        assert door.source_reads == 5
+        assert {f"alpha/p{n:04}" for n in range(2_300)} < listed
+        read = await client.read_resource("data://last")
+    assert read[0].text == "body of data://last"

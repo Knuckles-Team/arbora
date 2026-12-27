@@ -19,10 +19,13 @@ from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_composition import probe_primer
 from arbora.fleet.catalog_items import CatalogItem
-from arbora.fleet.child_payload_bounds import (
+from arbora.fleet.child_lists import (
     FleetCatalogPageError,
+    list_all_tools,
+    list_whole,
+)
+from arbora.fleet.child_payload_bounds import (
     _bounded_tool_catalog,
-    _list_all_tools,
 )
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 
@@ -75,7 +78,7 @@ class _PagedSession:
 def test_tools_list_is_followed_to_its_last_page() -> None:
     names = [f"op_{index}" for index in range(2_500)]
     session = _PagedSession(names, page=1_000)
-    tools = asyncio.run(_list_all_tools(session))
+    tools = asyncio.run(list_all_tools(session))
     assert [tool.name for tool in tools] == names
     assert session.requests == [None, "1000", "2000"]
 
@@ -84,14 +87,14 @@ def test_tools_list_is_followed_to_its_last_page() -> None:
 def test_a_repeated_cursor_refuses_the_listing_whole() -> None:
     session = _PagedSession([f"op_{i}" for i in range(30)], page=10, loop_at=10)
     with pytest.raises(FleetCatalogPageError, match="cursor repeated"):
-        asyncio.run(_list_all_tools(session))
+        asyncio.run(list_all_tools(session))
 
 
 @pytest.mark.spec("ARBORA-FLEET-R068")
 def test_a_failed_page_refuses_the_listing_typed_never_partial() -> None:
     session = _PagedSession([f"op_{i}" for i in range(30)], page=10, fail_at="20")
     with pytest.raises(FleetCatalogPageError, match="ConnectionError"):
-        asyncio.run(_list_all_tools(session))
+        asyncio.run(list_all_tools(session))
     assert session.requests == [None, "10", "20"]
 
 
@@ -107,7 +110,7 @@ def test_a_real_paginating_server_is_read_over_the_wire() -> None:
             first = await client.session.list_tools()
             assert first.next_cursor is not None
             assert len(first.tools) == 100
-            return await _list_all_tools(client.session)
+            return await list_all_tools(client.session)
 
     tools = asyncio.run(drive())
     assert sorted(tool.name for tool in tools) == sorted(
@@ -129,7 +132,7 @@ def test_a_catalog_past_the_old_fixed_cap_is_admitted_whole() -> None:
 def test_a_paged_catalog_of_twenty_thousand_tools_is_admitted_whole() -> None:
     names = [f"op_{index}" for index in range(20_000)]
     session = _PagedSession(names, page=500)
-    tools = asyncio.run(_list_all_tools(session))
+    tools = asyncio.run(list_all_tools(session))
     assert len(session.requests) == 40
     assert [entry["name"] for entry in _bounded_tool_catalog(tools)] == names
 
@@ -393,9 +396,8 @@ class _PagedPrompts:
 
 @pytest.mark.spec("ARBORA-FLEET-R068.1")
 def test_prompts_resources_and_templates_page_like_tools() -> None:
-    from arbora.fleet.child_payload_bounds import _list_all
 
-    prompts = asyncio.run(_list_all(_PagedPrompts(25, 10), "list_prompts", "prompts"))
+    prompts = asyncio.run(list_whole(_PagedPrompts(25, 10), "list_prompts", "prompts"))
     assert [p.name for p in prompts] == [f"p{i}" for i in range(25)]
 
 
@@ -735,8 +737,8 @@ def test_a_templated_skill_file_is_admitted_and_traversal_is_not() -> None:
         async def get(self, item_id: str, caller: Any) -> CatalogItem | None:
             return template if item_id == template.id else None
 
-        async def search(self, caller: Any, **_params: Any) -> dict[str, Any]:
-            return {"items": [template.public()]}
+        async def every(self, *_asked: Any) -> tuple[CatalogItem, ...]:
+            return (template,)
 
     async def loadable(_item: Any, _caller: Any) -> bool:
         return True

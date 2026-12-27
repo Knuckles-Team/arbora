@@ -61,6 +61,7 @@ _DEFINED = MappingProxyType(
         "fleet.server.admit": "name definitions_digest",  # and the tools by group
         "fleet.server.disable": "name",
         "fleet.server.enable": "name",
+        "fleet.server.release_hold": "name",
         "fleet.server.remove": "name",
         "fleet.server.set_readers": "name readers replaces",
         "fleet.server.approve_endpoint": "name endpoint endpoint_digest",
@@ -101,6 +102,7 @@ _DEFINED = MappingProxyType(
         "deploy.promotions.apply": "artifact source_env target_env target components plan_digest",
         "inventory.endpoints.transition": "host service event inventory_digest",
         "ops.backup": "label",
+        "approvals.bypass.on": "session minutes",
         "ops.config.set": "key",
         "ops.hooks.install": "agents",
         "ops.hooks.uninstall": "agents",

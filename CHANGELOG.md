@@ -4,6 +4,15 @@
 
 ### Added
 
+- `deploy/compose/local.yaml` starts arbora with its page on your own computer from one file, without a sign-in. It is reachable from this computer only.
+- An agent can work in a folder on your computer over arbora's own door (`/acp`), with the rights that you have at that moment. Your client shows each change with its difference and each command with its text, and one yes counts for exactly that step, once. "Yes, in this session" covers changes inside the folder and reads at one connector only. After a restart or on another computer you load the session again and see what became of each step. `ACP_FOLDER_ONLY` limits an installation to the tools of the folder.
+- Arbora says for each connector whether its system is an own one of the installation, an outside one or unknown. In a folder session a read at an outside or unknown system shows you what would leave. An administrator sets the mark; a connector that says nothing counts as unknown.
+- The approval bypass has two parts now. Root of the host allows it to named people, and each of them switches it on at arbora's page after a new sign-in, for one session or for a time. It covers files and commands in a folder session and changes of arbora's own open page too, and it never covers rights and people. Everybody can end theirs from any client with `approvals.bypass.off`, and in a chat of a linked account with `bypass off`. **Before you upgrade:** `arbora-identity bypass on` and `off` are now `allow` and `forbid`, and a switch of before counts as off.
+- A question about a connector call says why it stands by itself: the call pays, its words destroy, its arguments decide what it does, the server is not one of yours, or its pack does not say what it leads to. A write runs without a question of its own only when a reviewed pack of an own connector states it and names no consequence.
+- A destroying word in an argument that chooses the operation, such as `method: DELETE`, makes the call destructive, whatever the tool declares.
+- A tool with `_cmd_` in its name runs one fixed command. It counts as a plain write when the reviewed pack of an own connector states so and no argument takes a program, such as a script, a query or an expression.
+- A database statement, a GraphQL request or a raw request of an own connector runs without a question when the connector finds that it destroys nothing. Otherwise the connector refuses it before any effect and you are asked as before. One wrong answer of a connector ends this for it until a person releases it with `fleet.server.release_hold`.
+- A call to a connector with thousands of tools no longer waits while arbora reads all of their names again.
 - A2A has one address, `/a2a`, and each of its methods is an operation of arbora with the same rights, limits, approvals and answers as over HTTP and MCP. New operations: `a2a.card.get`, `agents.tasks.push.set`, `agents.tasks.push.get`, `agents.tasks.push.list` and `agents.tasks.push.stop`.
 - One budget holds for a run and all agents below it: tokens, cost or working time. Name it in `budget` of `agents.run`, or set `ARBORA_TREE_BUDGET` for every start, with `ARBORA_TREE_BUDGET_MAX` as the most that a person can name. When it is used up the run ends with `BUDGET_USED_UP`, and `agents.tasks.raise_budget` goes on with the finished steps. Without a budget the record says "no limit set". See `docs/model-capacity.md`.
 - After signing in, an A2A client reads the card with the agents that it may start (`agent/getAuthenticatedExtendedCard`).
@@ -52,6 +61,7 @@
 - The switches of a server in `mcp_config.json` also hold for a toolset or a client that an agent opens straight to it, however its address is written. An external server and one that is switched off are not opened that way.
 - `fleet.server.register` answers `SIGN_IN_BEFORE_ADMISSION` for a server with a login provider that `mcp_config.json` does not name, and says why a server that answers only after a sign-in stays pending. No account of a person is used at an address that nobody approved.
 - An administrator can admit an outside server that `mcp_config.json` names. The admission holds after a restart.
+- A connector may have any number of tools, prompts, resources and skills. The lists of the MCP door no longer end at 1,000 items; they are answered in pages. A list that changes while arbora reads it is read again from its start, and a part is never taken for the whole.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.
 - Arbora also serves before it has compared the default approval rules. `/health/ready` names the state in `approval_seed` (`not_attempted`, `seeding`, `seeded`, `retry`). A plan that needs a rule waits for them; while they are missing it cannot be confirmed, and an approval rule cannot be changed. `retry` keeps the host not ready, as before.
@@ -273,6 +283,11 @@
 - `ingest.sources.list` names under `unavailable` each connector that Arbora has not read yet since its start. Before, the list was simply empty.
 - A free question without a planner model is refused with the name of the setting that is missing.
 - An approval rule that an operator stored holds every write that it names, also one that a person asks for themselves and one without a plan.
+- The trace export signs in with the Langfuse keys of the settings. Before, the collector refused every batch. A refusal is logged once, and lost batches are counted.
+- An unusual window of the gateway's latency is stored also where arbora serves over the network.
+- The list of approvals shows all others when the record of one is damaged.
+- The log names the reason when arbora refuses a bearer, never the token.
+- The page is reachable where Compose, Swarm and the chart publish it. Before, it listened inside its container only, unless `HOST` was set.
 - A step of a plan whose call was carried out stays done, also when its result cannot be written; it is never called again for that. Arbora writes an unknown object nowhere as a line of text, and a run can decide neither about a skill nor about an access to data.
 - `rlm.run` works on a served arbora again. It always answered `operation_failed` there, because the program got ports that work only for a run.
 - An answer of `rlm.run` names in `limit_reached` the limit that ended the program. A wrong field is refused with its name and its limit. A request with a larger body than arbora reads is refused with `PAYLOAD_TOO_LARGE` and the limit in bytes, for every operation.

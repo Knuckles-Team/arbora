@@ -169,7 +169,7 @@ def _shown_to_each_alone(registration: Any) -> dict[str, Any]:
 def _connector_detail(
     registration: Any, definitions: Callable[[], dict[str, str]]
 ) -> dict[str, Any]:
-    """What is open for a connector: its confirmation and its service credential.
+    """What is open for a connector: its confirmation, its credential and its hold.
 
     The digests of the definitions are computed for a connector that a person has to
     confirm, and for no other: with a hundred connectors that was a large part of every
@@ -179,6 +179,7 @@ def _connector_detail(
         _confirm_detail(registration, definitions)
         | _shown_to_each_alone(registration)
         | _credential_detail(registration)
+        | _hold_detail(registration)
     )
 
 
@@ -214,6 +215,17 @@ def _digests(name: str, probe: Mapping[str, Any] | None) -> dict[str, str]:
     if not probe or probe.get("error"):
         return {}
     return _taken_digests(name, probe)
+
+
+def _hold_detail(registration: Any) -> dict[str, Any]:
+    """Why a connector may not judge its calls, and the operation that releases the hold."""
+    if not registration.by_call_hold:
+        return {}
+    return {
+        "effect_hold": registration.by_call_hold,
+        "effect_hold_hint": "each statement and raw request of this connector needs a plan "
+        "until a person calls fleet.server.release_hold in the console",
+    }
 
 
 def _pending_detail(

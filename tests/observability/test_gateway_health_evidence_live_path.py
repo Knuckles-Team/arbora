@@ -76,6 +76,35 @@ async def test_only_an_anomalous_window_is_written_as_evidence(
         assert kwargs["end_ms"] == int(trend["end_at"] * 1000)
 
 
+@pytest.mark.spec("ARBORA-HOST-R039.4.1")
+@pytest.mark.asyncio
+async def test_a_lost_window_is_counted_and_logged_once(trend_state, store, caplog):
+    counted: list[int] = []
+
+    class _Counter:
+        def inc(self) -> None:
+            counted.append(1)
+
+    async def refuse(_data: bytes, **_kwargs):
+        raise RuntimeError("the engine refused")
+
+    accept = store.store_metric_window_evidence
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gh, "LATENCY_EVIDENCE_LOST", _Counter())
+        with caplog.at_level("WARNING", logger=gh.__name__):
+            store.store_metric_window_evidence = refuse
+            await gh._record_evidence(trend_state, _trend(5.0, 1))
+            await gh._record_evidence(trend_state, _trend(5.0, 2))
+            assert (len(counted), len(caplog.records)) == (2, 1)
+
+            # One warning per process: a stored window in between changes nothing.
+            store.store_metric_window_evidence = accept
+            await gh._record_evidence(trend_state, _trend(5.0, 3))
+            store.store_metric_window_evidence = refuse
+            await gh._record_evidence(trend_state, _trend(5.0, 4))
+    assert (len(counted), len(caplog.records)) == (3, 1)
+
+
 def test_record_request_duration_flush_triggers_the_check(monkeypatch, trend_state):
     """The REAL entry point: enough `at=` samples to cross the window boundary
     schedules the background anomaly-check — proving the buffer -> flush ->

@@ -11,7 +11,6 @@ from test_invoke_governance import fleet_decision
 
 from arbora.api.ops.fleet import FleetCallParams
 from arbora.api.registry import Confirm, Effect, PrincipalRule
-from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.client_toolsets import _asked_calls
 from arbora.security.run_limits import (
     RUN_STEPS,
@@ -20,6 +19,7 @@ from arbora.security.run_limits import (
     bind_run_limits,
     run_limits,
 )
+from tests._stated_calls import stated_calls
 from tests.test_native_run_scope import scope
 
 FIND = "papers/find"
@@ -129,7 +129,7 @@ async def test_a_call_past_the_door_is_refused_in_a_run_with_limits() -> None:
 def test_a_guardrail_makes_a_call_ask_and_changes_nothing_about_who_may_answer() -> (
     None
 ):
-    calls = AskedCalls(lambda server: "", None)
+    calls = stated_calls(("papers", "send"), ("mail", "send"))
     write = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
     ways = [calls.judged("papers", "send", write)]
     who = [calls.only_a_person("papers", "send", False, {})]

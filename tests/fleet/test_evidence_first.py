@@ -49,7 +49,7 @@ from arbora.fleet.release_proof import (
     release_refused,
     tool_effect,
 )
-from arbora.fleet.server_registry import install_registry_view
+from arbora.fleet.server_registry import HOLD_NEW_ENDPOINT, install_registry_view
 from tests.fleet._support import serving_start
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.30.2")
@@ -520,6 +520,17 @@ def test_effects_of_a_pack_without_its_release_end_the_recorded_release(
     [seen] = registry.written
     assert (seen.pack_release, seen.pack_digest) == ("", "")
     assert view.recorded_release("one") == ("", "")
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.6")
+def test_neither_a_restart_nor_a_new_address_ends_the_hold(
+    view: ConfiguredView,
+) -> None:
+    held = _known(view, "one").model_copy(update={"by_call_hold": "it was wrong"})
+    moved = held.model_copy(update={"url": "http://other:8000/mcp", "by_call_hold": ""})
+    view.replace((held, moved.model_copy(update={"name": "two"})))
+    assert _known(view, "one").by_call_hold == "it was wrong"
+    assert _known(view, "two").by_call_hold == HOLD_NEW_ENDPOINT
 
 
 @pytest.mark.parametrize(("served", "effect"), [("a", "read"), ("b", "destructive")])

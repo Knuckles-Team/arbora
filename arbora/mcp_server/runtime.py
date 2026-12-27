@@ -1166,6 +1166,7 @@ def _register_served_intent_surface(
         session_for_request=lambda: _served_caller_session(authority),
         credential_kind_for_request=lambda: _served_credential_kind(authority),
     )
+    gateway = getattr(services.runtime, "bindings", {}).get("fleet_gateway")
     projection = register_intent_surface(
         mcp,
         registry=services.registry,
@@ -1174,12 +1175,8 @@ def _register_served_intent_surface(
         caller_for_request=caller.caller_for_request,
         policy_gate=services.policy_gate,
         invoke=invoke,
-        fleet_search=getattr(
-            services.runtime.bindings.get("fleet_gateway"), "fleet_search", None
-        ),
-        fleet_catalog=getattr(
-            services.runtime.bindings.get("fleet_gateway"), "fleet_catalog", None
-        ),
+        fleet_search=getattr(gateway, "fleet_search", None),
+        fleet_catalog=getattr(gateway, "fleet_catalog", None),
         windows=windows,
         tools=tools,
     )

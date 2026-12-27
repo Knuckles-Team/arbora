@@ -370,6 +370,7 @@ class GatewayTrend:
         self._buffer: Any = None
         self._history: list[dict[str, Any]] = []
         self._store: Any = None
+        self._loss_logged = False
         self._tasks: set[Any] = set()
 
     def buffer(self, build: Callable[[], Any]) -> Any:
@@ -399,6 +400,12 @@ class GatewayTrend:
         """The bound evidence store, or ``None``."""
         with self._lock:
             return self._store
+
+    def evidence_lost(self) -> bool:
+        """Note a lost evidence write; true for the first one of this process."""
+        with self._lock:
+            first, self._loss_logged = not self._loss_logged, True
+            return first
 
     def hold(self, task: Any) -> None:
         """Keep a strong reference to a background check until it completes."""
