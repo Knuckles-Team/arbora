@@ -712,6 +712,16 @@ def with_missing_steps(event: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**event, "result": {**result, "output": said}}
 
 
+def _chosen_model(owner: Any, config: RuntimeConfig) -> dict[str, Any]:
+    """The model that the person chose for this run, also when it is taken up again."""
+    chosen = getattr(getattr(owner, "definition", None), "model", "")
+    if not chosen:
+        return {}
+    if model_entry(chosen, config=config) is None:
+        raise owner.end(RunEnded(RunEnd.MODEL_GONE))
+    return {"agent_model": chosen}
+
+
 def _owner_of(request: Any) -> NativeRunContext | None:
     """The run that ``request`` belongs to; a program has none."""
     return None if _PROGRAM.get() else current_native_run(request)
@@ -733,7 +743,8 @@ def decide_run(
     from meristem.graph import default_run_plan
 
     owner = _owner_of(request)
-    plan = within_bounds(default_run_plan(request, run_config(config)), config)
+    models = {**run_config(config), **_chosen_model(owner, config)}
+    plan = within_bounds(default_run_plan(request, models), config)
     plan = replace(
         plan,
         stop=replace(
@@ -788,10 +799,13 @@ def load_model_library(config: RuntimeConfig) -> None:
     The library is large, and it reads most of itself when the first model is made. The
     trusted certificates are read here too.
     """
+    from arbora.api.domain.agent_host.open_models import model_readers
+
     trusted_certificates()
     for model_id, entry in (_registry(config).get("models") or {}).items():
         if isinstance(entry, Mapping) and entry.get("base_url"):
             model_price(entry)  # a price that nobody can read is told now
+            model_readers(entry)  # and so is a list of readers that means nothing
             _endpoint_model(str(model_id), config)
 
 

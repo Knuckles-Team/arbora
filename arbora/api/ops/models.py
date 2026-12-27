@@ -1,10 +1,8 @@
 """Model read operations (ARBORA-OPS-R878, R922.2).
 
-``models.list`` lists the ``ModelProfile`` components the engine holds and the verified
-caller may see (ARBORA-OPS-R878). The graph is the authority: there is no configuration
-read, so a profile added to the graph shows at once and a foreign tenant's profile never
-does. Only identity fields are projected. ``models.get`` reads one configured model's
-editable fields for the admin editor (ARBORA-OPS-R922.2).
+``models.list`` lists the models of the registry that the caller may choose for a run
+(ARBORA-OPS-R878), by the names that a message takes (ARBORA-A2A-R016.6). ``models.get``
+reads one configured model's editable fields for the admin editor (ARBORA-OPS-R922.2).
 """
 
 from __future__ import annotations
@@ -17,12 +15,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from arbora.api.domain.agent_host.open_models import (
+    default_model,
+    models_for,
+    shown_model,
+)
 from arbora.api.ops._common import Params, build_read_op
-from arbora.api.ops.engine_calls import decode, engine_send
 from arbora.api.registry import OpSpec
 
-#: The engine label of the model profile components.
-MODEL_PROFILE_LABEL = "ModelProfile"
 MODELS_READ_SCOPE = "kg:read"
 #: The most rows one page returns.
 MAX_MODELS = 200
@@ -75,37 +75,21 @@ def _entries(raw: Any) -> list[Mapping[str, Any]]:
     return rows
 
 
-def _profile(row: Any) -> dict[str, Any] | None:
-    """One profile as ``id``, ``display_name`` and ``provider``; any other row is skipped."""
-    if not (isinstance(row, (list, tuple)) and len(row) == 2):
-        return None
-    node_id, props = row
-    if isinstance(props, BaseModel):
-        props = props.model_dump(mode="json")
-    if not isinstance(props, Mapping):
-        return None
-    return {
-        "id": str(node_id),
-        "display_name": str(props.get("display_name") or props.get("name") or ""),
-        "provider": str(props.get("provider") or ""),
-    }
-
-
 async def handle_models_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """List the profiles the engine shows this caller; arbora filters nothing itself."""
-    limit = int(params.get("limit", MAX_MODELS))
-    request: dict[str, Any] = {"label": MODEL_PROFILE_LABEL, "limit": limit + 1}
-    if params.get("cursor"):
-        request["after"] = params["cursor"]
-    rows = list(decode(await engine_send(context, "GetNodesByLabel", request)) or ())
-    profiles = [p for p in map(_profile, rows[:limit]) if p is not None]
-    more = len(rows) > limit
+    """The models that this caller may choose for a run; nothing about the other ones."""
+    config, caller = context.services["config"], context.caller
+    alone = getattr(caller, "own_process", False)
+    models = models_for(caller.session, config, own_process=alone)
+    default = default_model(config)
+    after = str(params.get("cursor") or "")
+    names = sorted(name for name in models if name > after)
+    page = names[: int(params.get("limit", MAX_MODELS))]
     return {
         "value": {
-            "models": profiles,
-            "next_cursor": profiles[-1]["id"] if more and profiles else None,
+            "models": [shown_model(name, models[name], default) for name in page],
+            "next_cursor": page[-1] if len(names) > len(page) else None,
         }
     }
 
@@ -172,8 +156,8 @@ def operations() -> tuple[OpSpec, ...]:
     return (
         build_read_op(
             op_id="models.list",
-            summary="List the model profiles the caller may prefer",
-            examples=("which model profiles can I pick",),
+            summary="List the models that the caller may choose for a run",
+            examples=("which models can I choose",),
             params=ModelsListParams,
             result=ModelsListResult,
             handler="arbora.api.ops.models.handle_models_list",
@@ -195,7 +179,6 @@ specs = operations
 
 __all__ = [
     "MAX_MODELS",
-    "MODEL_PROFILE_LABEL",
     "ModelsGetParams",
     "ModelsListParams",
     "handle_models_get",

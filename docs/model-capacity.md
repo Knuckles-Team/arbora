@@ -38,6 +38,22 @@ Example (`CHAT_MODELS`):
                "cell_ceiling": 16, "group_slots": 16}}]
 ```
 
+## Who may choose a model
+
+A run uses the first model of the list, or the one that `default` names in the file. A person
+can choose another one for a message: a program sends its id as `arboraModelProfile` in the
+metadata of the message. `models.list` shows what this person can choose.
+
+| Field | Meaning |
+|-------|---------|
+| `name` | Optional. The name that a person reads. |
+| `provider` | Optional. Shown beside the name. |
+| `readers` | Optional. Who may choose the model: `idm:<role>`, `group:<id>`, `usr:<id>`, or only `everybody`. Without it everybody who may start a run can choose it. |
+
+The default model works for everybody, whatever its `readers` say. A name that is not for this
+person is refused with the names that are. The agents below a run always use the default. Nobody
+reads the address or the key of a model there.
+
 ## Who gets the next place
 
 The limit counts for everything together: the runs, their sub-agents, the planner and the

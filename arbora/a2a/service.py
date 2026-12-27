@@ -8,8 +8,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import ValidationError
-
 from arbora.api.domain.a2a.media_refs import (
     MediaRefStore,
     resolve_media_refs,
@@ -44,11 +42,9 @@ from arbora.core.run_graph import RunGraph
 from arbora.core.run_limit_fields import named_run_limit
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tree_budget import TreeBudget
+from arbora.security.session import current_session
 
 from .admission import (
-    ModelProfileDecision,
-    ModelProfilePreference,
-    ModelProfileUnavailable,
     ToolSubsetAdmissionRequest,
     admit_tool_subset,
     priority_for,
@@ -59,6 +55,7 @@ from .authority import (
     A2ATransitionHistoryUnavailable,
 )
 from .choice import plan_shown, start_of
+from .model_choice import MODEL_FIELD, chosen_model
 from .routing import A2AAssemblyUnavailable, A2ARouter
 from .run_budget import raise_budget
 from .terminal_event import A2ATerminalEventUnavailable
@@ -82,15 +79,6 @@ class _CommittedTerminalAuthority(Protocol):
     async def get_committed_task(self, task_id: str) -> A2ATask | None: ...
 
 
-def _preferred_profile(named: Any) -> ModelProfilePreference:
-    """The model profile that a message names."""
-    try:
-        return ModelProfilePreference(preferred_profile_ref=named)
-    except ValidationError:
-        field = "message.metadata.arboraModelProfile"
-        raise A2AInvalid("model_profile_invalid", field=field) from None
-
-
 @dataclass(frozen=True)
 class A2ACardMetadata:
     name: str = "Arbora"
@@ -100,8 +88,6 @@ class A2ACardMetadata:
 
 def _caller_owner() -> str:
     """The verified caller of this request: tenant and actor, never a request field."""
-    from arbora.security.session import current_session
-
     session = current_session()
     if session is None:
         return ""
@@ -141,15 +127,6 @@ class A2AService:
     #: The tool-task seam (ARBORA-A2A-R002.2.4); both unset leaves it unserved.
     tool_task_admitter: ToolTaskAdmitter | None = None
     attestation_signer: AttestationSigner | None = None
-    #: Sends a caller's profile preference to the engine ``Route`` question;
-    #: ``None`` keeps every preference refused as unavailable.
-    profile_resolver: (
-        Callable[
-            [ModelProfilePreference],
-            Awaitable[ModelProfileDecision | ModelProfileUnavailable],
-        ]
-        | None
-    ) = None
     #: The durable event-cursor authority (ARBORA-A2A-R001.2). The card
     #: advertises ``streaming`` only when one is wired (ARBORA-A2A-R014).
     streaming: A2AStreamingAuthority | None = None
@@ -231,16 +208,9 @@ class A2AService:
             limit = self.config.max_upload_size
             if type(limit) is not int or limit < 1 or attachment_size > limit:
                 raise A2AInvalid("attachments_too_large", field="message.parts")
-        if "arboraModelProfile" in parsed.metadata:
-            preference = _preferred_profile(parsed.metadata["arboraModelProfile"])
-            outcome = (
-                await self.profile_resolver(preference)
-                if self.profile_resolver is not None
-                else ModelProfileUnavailable()
-            )
-            if isinstance(outcome, ModelProfileUnavailable):
-                raise A2AAssemblyUnavailable(outcome.reason, outcome.reason)
-            profile = {"model_profile": outcome}
+        if MODEL_FIELD in parsed.metadata:
+            named, caller = parsed.metadata[MODEL_FIELD], current_session()
+            profile = {"model": chosen_model(named, caller, self.config, budget)}
         harness: dict[str, Any] = {}
         decision = await self.router.route(
             parsed, context_budget_tokens=context_budget_tokens
@@ -291,8 +261,6 @@ class A2AService:
         it as ``harness``. A message with no budget never reaches this.
         """
         from types import SimpleNamespace
-
-        from arbora.security.session import current_session
 
         if self.harness_decider is None:
             raise A2AAssemblyUnavailable(

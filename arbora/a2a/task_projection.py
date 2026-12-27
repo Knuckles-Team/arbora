@@ -75,12 +75,14 @@ def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
         shown_graph,
     )
     from arbora.a2a.choice import CHOICE_KEY
+    from arbora.a2a.model_choice import MODEL_KEY
 
     made_of = {
         "template": metadata.get(TEMPLATE_KEY),
         "graph": shown_graph(metadata.get(GRAPH_KEY)),
         "parent": metadata.get(PARENT_KEY),
         "choice": metadata.get(CHOICE_KEY),
+        "model": metadata.get(MODEL_KEY),
         "goesOnFrom": metadata.get(GOES_ON_KEY),
     }
     return dict(filter(itemgetter(1), made_of.items()))

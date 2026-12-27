@@ -26,6 +26,7 @@ from .client_words import (
     CLIENT_TOOLS,
     declared,
     folder_kind,
+    model_of,
     place_of,
     prompt_text,
     refusal_error,
@@ -77,6 +78,8 @@ class _Session:
     #: Where the person works, as the client names it: a turn goes on for this place.
     place: str = ""
     turn: CarriedTurn | None = None
+    #: The model that the person chose for the present turn.
+    model: str = ""
 
 
 class HostedACPAgent(SessionRequests):
@@ -177,6 +180,10 @@ class HostedACPAgent(SessionRequests):
     def folder_only(self, session_id: str) -> bool:
         """Whether the person wants the tools of the folder only in this session."""
         return self._session(session_id, touch=False).folder_only
+
+    def model_of(self, session_id: str) -> str:
+        """The model that the person chose for the present turn, if any."""
+        return self._session(session_id, touch=False).model
 
     def label_of(self, session_id: str) -> str:
         """The folder of the session, as the machine of the person names it."""
@@ -339,6 +346,7 @@ class HostedACPAgent(SessionRequests):
                 -32001, "Session already running", {"reason": "session_busy"}
             )
         text = prompt_text(prompt, self._max_prompt_bytes)
+        session.model = model_of(kwargs.get("arbora"))
         self._session(session_id)
         session.output_bytes, session.ended = 0, None
         session.turn = turn = CarriedTurn(self, session_id)

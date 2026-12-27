@@ -10,7 +10,6 @@ import json
 
 import pytest
 
-from arbora.a2a.admission import ModelProfileUnavailable
 from arbora.a2a.work_items import work_item_view
 from arbora.api.domain.a2a.models import (
     A2AReplyUnavailable,
@@ -55,10 +54,6 @@ def test_a2a_transition_and_reply_availability_dump_the_old_json() -> None:
     assert json.loads(reply.model_dump_json()) == {
         "status": "unavailable",
         "reason": "reply_too_large",
-    }
-    assert json.loads(ModelProfileUnavailable().model_dump_json()) == {
-        "status": "unavailable",
-        "reason": "AUTHORITY_UNAVAILABLE",
     }
 
 

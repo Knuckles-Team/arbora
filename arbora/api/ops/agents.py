@@ -362,6 +362,9 @@ class TaskRecord(Params, ForeignWords):
     graph: FollowedGraph | None = None
     parent: ParentStep | None = None
     choice: ChoiceMade | None = None
+    #: The model that the person chose for this run (ARBORA-A2A-R016.6). Without one the
+    #: run works with the default model.
+    model: str | None = Field(default=None, min_length=1, max_length=512)
     budget: BudgetShown | None = None
     #: The ended run whose finished steps this one took over (ARBORA-A2A-R043.4).
     goes_on_from: str | None = Field(default=None, min_length=1, max_length=512)
@@ -414,6 +417,7 @@ def task_record(task: Any) -> dict[str, Any]:
             "graph": arbora.get("graph"),
             "parent": arbora.get("parent"),
             "choice": arbora.get("choice"),
+            "model": arbora.get("model"),
             "budget": arbora.get("budget"),
             "goes_on_from": arbora.get("goesOnFrom"),
             "open_questions": arbora.get("openQuestions", []),

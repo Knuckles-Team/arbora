@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from arbora.api.domain.ingest.source_readers import EVERYBODY, SourceReaders
+from arbora.api.domain.ingest.source_readers import SourceReaders, entries_of
 from arbora.api.invoke.action_class import NOT_A_READER, NOT_A_WRITER
 from arbora.security import anonymous
 
@@ -25,25 +25,6 @@ _OWNER_OPENS = (
     "This server uses the login of one person. "
     "Ask that person to add you with fleet.server.set_readers."
 )
-
-
-def entries_of(caller: Any) -> frozenset[str]:
-    """The entries of a list of readers that name this caller.
-
-    The roles and groups are those of the engine's directory, read for this request.
-    """
-    actor = getattr(getattr(caller, "session", None), "actor", None)
-    roles = getattr(actor, "roles", None) or ()
-    groups = getattr(actor, "groups", None) or ()
-    people = {EVERYBODY} if getattr(actor, "person_id", "") else set()
-    return frozenset(
-        {
-            str(getattr(caller, "principal", "")),
-            *people,
-            *(f"idm:{role}" for role in roles),
-            *(f"group:{group}" for group in groups),
-        }
-    )
 
 
 class SourceAccess:

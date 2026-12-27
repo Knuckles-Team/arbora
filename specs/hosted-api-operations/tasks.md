@@ -435,7 +435,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T346 ARBORA-OPS-R875 Run the upgrade admission before the invoke certification step.
 - [ ] T347 ARBORA-OPS-R876 Report the loop continuation from the latest committed record.
 - [ ] T348 ARBORA-OPS-R877 Write team records and apply the coordination decision.
-- [ ] T349 ARBORA-OPS-R878 Read operation `models.list` lists the model profiles a caller may prefer.
+- [x] T349 ARBORA-OPS-R878 Read operation `models.list` lists the models that the caller may choose for a run.
 - [ ] T350 ARBORA-OPS-R879 Serve hook install and uninstall as registry operations.
 - [ ] T351 ARBORA-OPS-R880 Serve the cross-source report as a registered operation.
 - [ ] T352 ARBORA-OPS-R881 Artifact operations in the registry for eg authentication mode.

@@ -101,6 +101,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         RunEnd.BUDGET_USED_UP: "The budget of this work is used up: the next model request needs more than what is left, so none started. The work is not complete. What is done stays done. A person can raise the budget and go on with it.",
         RunEnd.BUDGET_NOT_KNOWN: "Arbora could not read or write what this work used of its budget, so no further model request started.",
         RunEnd.PRICE_NOT_KNOWN: "The budget of this work limits its cost, but the model has no price. An operator adds price to the model, or a person names a budget without a cost.",
+        RunEnd.MODEL_GONE: "The model that was chosen for this work is not configured any more. Nothing else took its place. Choose another model and start again.",
         RunEnd.TOOL_CALLS_USED_UP: _raisable(
             "the number of its tool calls", "tool_calls"
         ),

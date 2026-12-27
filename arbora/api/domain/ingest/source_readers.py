@@ -29,6 +29,7 @@ __all__ = [
     "administrators_only",
     "checked_readers",
     "default_readers",
+    "entries_of",
     "for_administrators",
     "for_each_person",
     "owner_of",
@@ -81,6 +82,25 @@ def _require_known(entries: Sequence[str]) -> None:
             raise ValueError(
                 f"{entry!r} is none of idm:<role>, group:<id>, usr:<id> and {EVERYBODY}"
             )
+
+
+def entries_of(caller: Any) -> frozenset[str]:
+    """The entries of a list of readers that name this caller.
+
+    The roles and groups are those of the engine's directory, read for this request.
+    """
+    actor = getattr(getattr(caller, "session", None), "actor", None)
+    roles = getattr(actor, "roles", None) or ()
+    groups = getattr(actor, "groups", None) or ()
+    people = {EVERYBODY} if getattr(actor, "person_id", "") else set()
+    return frozenset(
+        {
+            str(getattr(caller, "principal", "")),
+            *people,
+            *(f"idm:{role}" for role in roles),
+            *(f"group:{group}" for group in groups),
+        }
+    )
 
 
 def owner_of(config: Mapping[str, Any] | None) -> str:

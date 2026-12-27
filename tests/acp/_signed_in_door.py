@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,7 +81,10 @@ class SignedIn:
 
 
 @contextmanager
-def signed_in_door(root: Path, **config: str) -> Iterator[SignedIn]:
+def signed_in_door(
+    root: Path, others: Sequence[dict[str, Any]] = (), **config: str
+) -> Iterator[SignedIn]:
+    """``others`` are more entries of the model registry, at the same scripted model."""
     held: dict[str, Any] = {}
 
     def two_people(value: dict[str, Any]) -> None:
@@ -93,11 +96,12 @@ def signed_in_door(root: Path, **config: str) -> Iterator[SignedIn]:
 
     port = boot._free_port()
     model = {"id": "boot-model", "api_key_env": "ARBORA_BOOT_MODEL_KEY"}
-    models = [{**model, "base_url": f"http://127.0.0.1:{port}/v1"}]
+    address = f"http://127.0.0.1:{port}/v1"
+    entries = map({**model, "base_url": address}.__or__, ({}, *others))
     with pytest.MonkeyPatch.context() as patched, coder_model(port) as steered:
         patched.setattr(boot, "FIXTURES", (_CONNECTOR, *boot.FIXTURES[1:]))
         with boot._booted_stack(
-            extra_config={"CHAT_MODELS": json.dumps(models), **config},
+            extra_config={"CHAT_MODELS": json.dumps(list(entries)), **config},
             private_root=root,
             before_serve=two_people,
             signer_grants=(f"tenant:{boot.TENANT}",),

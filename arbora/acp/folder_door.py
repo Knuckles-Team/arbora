@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Callable
 from contextvars import copy_context
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -131,4 +132,5 @@ class FolderDoor:
             bypass=bypass,
             alone=folder_only() or agent.folder_only(session_id),
         )
-        return Turn(text, updates.observe, session_id, CODING_AGENT, side, here)
+        turn = Turn(text, updates.observe, session_id, CODING_AGENT, side, here)
+        return replace(turn, model=agent.model_of(session_id))

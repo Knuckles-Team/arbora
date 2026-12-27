@@ -93,6 +93,14 @@ def place_of(said: Any) -> str:
     return place
 
 
+def model_of(said: Any) -> str:
+    """The model that the person chose for this turn; arbora checks it at the start."""
+    model = said.get("model", "") if isinstance(said, dict) else ""
+    if not (isinstance(model, str) and len(model) <= 512):
+        raise acp.RequestError.invalid_params({"reason": "model_is_a_name"})
+    return model
+
+
 def folder_kind(said: Any) -> FolderKind:
     """The kind of folder that a client names; without a word it is one of the server."""
     kind = said.get("folder", "server") if isinstance(said, dict) else "server"

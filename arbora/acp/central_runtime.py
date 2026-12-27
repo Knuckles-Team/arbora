@@ -413,7 +413,17 @@ def _refused(refusal: OpError) -> acp.RequestError:
             "Arbora asks for a confirmation here, and an editor can not give one. Ask "
             f"the administrator to name this editor's client in {PERSON_CLIENTS_SETTING}."
         )
-    return acp.RequestError(-32001, said, {"reason": refusal.code})
+    return acp.RequestError(
+        -32001, said, {"reason": refusal.code, **_other_models(refusal)}
+    )
+
+
+def _other_models(refusal: OpError) -> dict[str, Any]:
+    """The reason and the models to choose from, when the chosen one is not for them."""
+    told = refusal.details
+    if told.get("reason") != "model_not_available":
+        return {}
+    return {name: told[name] for name in ("reason", "allowed")}
 
 
 def _answered(result: Any) -> dict[str, Any]:

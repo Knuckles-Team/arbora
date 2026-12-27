@@ -674,7 +674,7 @@ def _known(**texts: str | None) -> dict[str, str]:
 
 
 #: Field-name lists an ``INVALID_ARGUMENT`` refusal may name (ARBORA-OPS-R009.4).
-_ARGUMENT_LISTS = ("fields", "unexpected", "missing", "invalid", "required")
+_ARGUMENT_LISTS = ("fields", "unexpected", "missing", "invalid", "required", "allowed")
 _ENGINE_REASON = re.compile(r"\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b")
 _ENGINE_AT = re.compile(r"\bat (\d{1,6}:\d{1,6})\b")
 

@@ -11,23 +11,16 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from enum import StrEnum
+from collections.abc import Callable
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import ConfigDict, Field, StrictStr, field_validator, model_validator
+from pydantic import ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from arbora.api.domain.a2a.models import A2AContextBudget, WireModel
 from arbora.core.a2a_errors import A2ADenied
 
 __all__ = [
-    "ModelProfilePreference",
-    "ModelProfileAvailability",
-    "ModelProfileRefusalReason",
-    "ModelProfileUnavailable",
-    "ModelProfileDecision",
-    "resolve_model_profile",
     "ToolSubsetAdmissionDecision",
     "ToolSubsetAdmissionRefusalReason",
     "ToolSubsetAdmissionRequest",
@@ -282,136 +275,3 @@ def _dispatch_model() -> Any:
     from arbora.api.contracts import SignedAgentDispatchRequest
 
     return SignedAgentDispatchRequest
-
-
-ModelProfileRefusalReason = Literal[
-    "AUTHORITY_UNAVAILABLE",
-    "CALLER_CHANGED",
-    "PROFILE_REVOKED",
-    "CAPABILITY_UNAVAILABLE",
-    "STALE_DECISION",
-    "INVALID_DECISION",
-]
-
-
-class ModelProfilePreference(WireModel):
-    """Untrusted preference only; this value conveys no execution authority."""
-
-    preferred_profile_ref: StrictStr | None = Field(default=None, max_length=512)
-
-    @field_validator("preferred_profile_ref")
-    @classmethod
-    def _printable_reference(cls, value: str | None) -> str | None:
-        if value is not None and (
-            not value.strip() or any(not character.isprintable() for character in value)
-        ):
-            raise ValueError("profile reference must be nonempty printable text")
-        return value
-
-
-class ModelProfileAvailability(StrEnum):
-    """The one availability a closed profile refusal states."""
-
-    UNAVAILABLE = "unavailable"
-
-
-class ModelProfileUnavailable(WireModel):
-    """Closed refusal without profile data, credentials or fabricated receipts."""
-
-    status: ModelProfileAvailability = ModelProfileAvailability.UNAVAILABLE
-    reason: ModelProfileRefusalReason = "AUTHORITY_UNAVAILABLE"
-
-
-#: The engine ``Decide`` question this module asks (MEDULLA-DECISION-ENGINE-R039.3).
-MODEL_ROUTE_QUESTION_ID = "a2a.model_profile"
-PREFERENCE_NOT_LEGAL = "PREFERENCE_NOT_LEGAL"
-
-Decide = Callable[[dict[str, Any]], Awaitable[Any]]
-
-
-class ModelProfileDecision(WireModel):
-    """The profile the engine chose and whether the caller's preference held."""
-
-    profile: str = Field(min_length=1, max_length=512)
-    preference_honoured: bool
-
-
-def _chosen_profile(record: Mapping[str, Any]) -> str:
-    outcome = record.get("outcome")
-    scores = outcome.get("scores") if isinstance(outcome, Mapping) else None
-    first = scores[0] if isinstance(scores, list) and scores else None
-    option = first.get("option_id") if isinstance(first, Mapping) else None
-    if not isinstance(option, str) or not option:
-        raise ValueError("the engine chose no model profile")
-    return option
-
-
-def _premises(record: Mapping[str, Any]) -> list[Any]:
-    premises = record.get("premises")
-    return premises if isinstance(premises, list) else []
-
-
-def _not_honoured(premise: Any, preferred: str) -> bool:
-    return (
-        isinstance(premise, Mapping)
-        and premise.get("subject") == PREFERENCE_NOT_LEGAL
-        and premise.get("fact") == f"preference_not_honoured:{preferred}"
-    )
-
-
-def _preference_refused(record: Mapping[str, Any], preferred: str) -> bool:
-    """Whether a premise of the record is the engine's ``preference_not_honoured``.
-
-    The route family seals the premise ``{subject: "PREFERENCE_NOT_LEGAL", fact:
-    "preference_not_honoured:<option>"}`` (MEDULLA-DECISION-ENGINE-R039.3).
-    """
-    return any(_not_honoured(premise, preferred) for premise in _premises(record))
-
-
-async def resolve_model_profile(
-    decide: Decide | None,
-    preference: ModelProfilePreference,
-    *,
-    tenant: str,
-    principal: str,
-    profiles: Sequence[str],
-    feature_schema: Mapping[str, Any],
-    policy: Mapping[str, Any] | None = None,
-) -> ModelProfileDecision | ModelProfileUnavailable:
-    """Send the preference to the engine ``Route`` question; Arbora decides nothing.
-
-    ``profiles`` are the profiles the caller may prefer (``models.list``). The
-    engine ranks them, honours a legal preference and records
-    ``PREFERENCE_NOT_LEGAL`` otherwise. Without a composed ``decide`` port, or
-    on any engine failure, the answer stays the typed ``AUTHORITY_UNAVAILABLE``
-    refusal; no local choice is made.
-    """
-    preferred = preference.preferred_profile_ref
-    if decide is None or preferred is None or not profiles:
-        return ModelProfileUnavailable()
-    from medulla.decision_client import DeclaredOption, decide_request, declared, param
-
-    from arbora.api.domain.deployment.placement import check_receipt, single_record
-
-    request = decide_request(
-        tenant,
-        (MODEL_ROUTE_QUESTION_ID, "route", "ordinary"),
-        declared([DeclaredOption(name) for name in profiles]),
-        feature_schema,
-        policy=policy,
-        params=[param("route.preferred_option", "text", preferred)],
-    )
-    try:
-        record = single_record(await decide(request))
-        check_receipt(record, request, principal)
-        chosen = _chosen_profile(record)
-    except Exception:
-        logging.getLogger(__name__).debug(
-            "an unanswered question grants no profile", exc_info=True
-        )
-        return ModelProfileUnavailable(reason="INVALID_DECISION")
-    return ModelProfileDecision(
-        profile=chosen,
-        preference_honoured=chosen == preferred
-        and not _preference_refused(record, preferred),
-    )

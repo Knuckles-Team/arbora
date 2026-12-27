@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from arbora.a2a.model_choice import MODEL_FIELD
 from arbora.folder_runs import ClientSide
 
 if TYPE_CHECKING:
@@ -25,6 +26,8 @@ class Turn:
     client: ClientSide | None = None
     #: The turn as it goes from one connection to the next.
     carried: CarriedTurn | None = None
+    #: The model that the person chose; empty for the default of arbora.
+    model: str = ""
 
     def message(self, key: str) -> dict[str, Any]:
         said = {
@@ -37,8 +40,11 @@ class Turn:
         return {
             **said,
             "contextId": self.session,
-            "metadata": {"agent_name": self.agent},
+            "metadata": {"agent_name": self.agent, **self._chosen()},
         }
+
+    def _chosen(self) -> dict[str, str]:
+        return {MODEL_FIELD: self.model} if self.model else {}
 
 
 class Admission:

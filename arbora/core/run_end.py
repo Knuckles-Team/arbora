@@ -45,6 +45,8 @@ class RunEnd(StrEnum):
     BUDGET_NOT_KNOWN = "BUDGET_NOT_KNOWN"
     #: The budget limits the cost, and the operator named no price for the model.
     PRICE_NOT_KNOWN = "PRICE_NOT_KNOWN"
+    #: The operator took the model that the person had chosen out of the registry.
+    MODEL_GONE = "MODEL_GONE"
     TOOL_CALLS_USED_UP = "TOOL_CALLS_USED_UP"
     TIME_USED_UP = "TIME_USED_UP"
     WAITED_TOO_LONG = "WAITED_TOO_LONG"
@@ -82,6 +84,7 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.BUDGET_USED_UP: "failed",
         RunEnd.BUDGET_NOT_KNOWN: "failed",
         RunEnd.PRICE_NOT_KNOWN: "failed",
+        RunEnd.MODEL_GONE: "failed",
         RunEnd.TOOL_CALLS_USED_UP: "failed",
         RunEnd.TIME_USED_UP: "failed",
         RunEnd.WAITED_TOO_LONG: "failed",

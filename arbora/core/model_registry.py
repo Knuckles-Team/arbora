@@ -3,7 +3,8 @@
 ``MODEL_REGISTRY_PATH`` names a JSON or YAML file; without it the ``CHAT_MODELS`` list is
 the registry. An endpoint entry may carry a ``capacity`` section: the bounds the engine
 decides the endpoint's concurrency inside (ARBORA-CAPACITY-R752). Its ``price`` section says
-what a million input and output tokens cost (ARBORA-A2A-R043.4).
+what a million input and output tokens cost (ARBORA-A2A-R043.4). ``name``, ``provider`` and
+``readers`` tell a person which models they can choose (ARBORA-A2A-R016.6).
 """
 
 from __future__ import annotations
@@ -49,12 +50,15 @@ def _chat_entry(entry: Mapping[str, Any], model_id: str) -> dict[str, Any]:
     }
     if isinstance(entry.get("capacity"), Mapping):
         built["capacity"] = dict(entry["capacity"])
-    return {**built, **_price_of(entry)}
+    return {**built, **_told_of(entry)}
 
 
-def _price_of(entry: Mapping[str, Any]) -> dict[str, Any]:
-    """The price as it is written; a wrong one is refused when the library is read."""
-    return {} if entry.get("price") is None else {"price": entry["price"]}
+#: What an entry says about its model; a wrong value is refused when the library is read.
+_TOLD = ("price", "name", "provider", "readers")
+
+
+def _told_of(entry: Mapping[str, Any]) -> dict[str, Any]:
+    return {field: entry[field] for field in _TOLD if entry.get(field) is not None}
 
 
 def _chat_models_registry(raw: Any) -> dict[str, Any]:

@@ -91,21 +91,6 @@ def test_get_is_an_admin_read_with_the_model_id_in_the_body() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R907")
-async def test_non_admin_session_lists_model_profiles(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from types import SimpleNamespace
-
+def test_a_session_without_admin_rights_lists_the_models() -> None:
     (op,) = (op for op in models.operations() if op.id == "models.list")
     assert op.scopes == frozenset({"kg:read"})
-
-    async def send(context, method, params, **_):
-        assert (method, params["label"]) == ("GetNodesByLabel", "ModelProfile")
-        return [["profile:a", {"display_name": "Model A", "provider": "openai"}]]
-
-    monkeypatch.setattr(models, "engine_send", send)
-    context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"))
-    answer = await models.handle_models_list(context, {}, op)
-    assert answer["value"]["models"] == [
-        {"id": "profile:a", "display_name": "Model A", "provider": "openai"}
-    ]

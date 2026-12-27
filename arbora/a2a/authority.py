@@ -50,6 +50,7 @@ from .agent_start import (
 from .agent_steps import child_task_id, graph_part, note_item
 from .choice import AgentChoice, choice_part
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
+from .model_choice import MODEL_KEY
 from .run_budget import (
     BudgetLimits,
     GoesOn,
@@ -159,7 +160,7 @@ class A2ATaskAuthority(Protocol):
         idempotency_key: str,
         decision: A2ARouteDecision,
         blocking: bool = True,
-        model_profile: Any = None,
+        model: str = "",
         media: dict[str, Any] | None = None,
         harness: Any = None,
         graph: Any = None,
@@ -512,7 +513,7 @@ class WorkItemA2AAuthority:
         owner_ref: str,
         request_digest: str,
         decision: A2ARouteDecision,
-        model_profile: Any = None,
+        model: str = "",
     ) -> dict[str, Any]:
         from arbora.a2a.source_grant import work_item_grant_metadata
         from arbora.agent_runs import native_folder, native_stream_protocol
@@ -523,14 +524,7 @@ class WorkItemA2AAuthority:
             **native_folder(),
             # Only the grant the verified admission bound; never message text.
             **work_item_grant_metadata(),
-            **(
-                {
-                    "a2a_model_profile": model_profile.profile,
-                    "a2a_preference_honoured": model_profile.preference_honoured,
-                }
-                if model_profile is not None
-                else {}
-            ),
+            **({MODEL_KEY: model} if model else {}),
             **({"host_transport_protocol": protocol} if protocol else {}),
             "a2a_schema": _A2A_METADATA_SCHEMA,
             "a2a_context_id": context_id,
@@ -1047,7 +1041,7 @@ class WorkItemA2AAuthority:
         idempotency_key: str,
         decision: A2ARouteDecision,
         blocking: bool = True,
-        model_profile: Any = None,
+        model: str = "",
         media: dict[str, Any] | None = None,
         harness: Any = None,
         graph: Any = None,
@@ -1084,7 +1078,7 @@ class WorkItemA2AAuthority:
             owner_ref=owner_ref,
             request_digest=request_digest,
             decision=decision,
-            model_profile=model_profile,
+            model=model,
         )
         child_of = doers(
             goes_on, partial(child_task_id, session.tenant, owner_ref, task_id)

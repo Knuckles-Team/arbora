@@ -70,7 +70,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T071 ARBORA-A2A-R013.3 Advertise push only when the worker runs
 - [ ] T072 ARBORA-A2A-R013.4 Hot-path proof: pending pushes survive a restart
 - [x] T9653 ARBORA-A2A-R013.6 A notification carries the token that a person gave for this receiver. Bound to tests/a2a/test_push_token_served.py. Size: M.
-- [ ] T073 ARBORA-A2A-R016.6 Caller model preference is a request the engine decides
+- [x] T073 ARBORA-A2A-R016.6 A person chooses the model of a run among those that they may use
 - [ ] T074 ARBORA-A2A-R023 Inbound A2A tasks route through the medulla `A2aRoute` decision
 - [x] T075 ARBORA-A2A-R024 Hub federation forwards topic messages to a registered peer
 - [ ] T083 ARBORA-A2A-R026 Refuse a model task plan that breaks the plan model with a typed code

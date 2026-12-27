@@ -46,6 +46,7 @@ from .agent_steps import (
     step_part,
 )
 from .library_reads import LibraryReads, Send, log_failed
+from .model_choice import MODEL_KEY
 from .template_start import (
     TEMPLATE_TOOLS,
     TemplateStarts,
@@ -105,6 +106,8 @@ class CheckedAgent:
     parent_step: Mapping[str, Any] | None = None
     #: The budget with which the tree began; its account says what is left of it.
     budget: Mapping[str, Any] | None = None
+    #: The model that the person chose for this run; empty for the one of the registry.
+    model: str = ""
 
     @property
     def budgeted(self) -> bool:
@@ -150,6 +153,7 @@ def as_recorded(checked: CheckedAgent, metadata: Mapping[str, Any]) -> CheckedAg
         is_step=PARENT_KEY in metadata,
         parent_step=metadata.get(PARENT_KEY),
         budget=metadata.get(BUDGET_KEY),
+        model=metadata.get(MODEL_KEY, ""),
     )
     led = led_by(metadata)
     if led is None:
