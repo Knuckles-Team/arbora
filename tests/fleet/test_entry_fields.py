@@ -41,6 +41,8 @@ GIVEN: dict[str, Any] = {
     "disabledTools": ["write*"],
     "required_scopes": ["notes:use"],
     "holds_secrets": True,
+    "readers": ["group:notes"],
+    "writers": ["idm:editor"],
     "tls_profile": "inside",
     "tls_profile_ref": "env://NOTES_TLS",
     "requires_actor": True,

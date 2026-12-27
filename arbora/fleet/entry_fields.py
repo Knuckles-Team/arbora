@@ -60,6 +60,30 @@ def _is_transport(value: Any) -> bool:
     return isinstance(value, str) and value.replace("_", "-") in known
 
 
+def _fault_of_a_list(value: Any) -> str:
+    """Why this is no list of people, roles and groups; empty for one that is."""
+    from arbora.api.domain.ingest.source_readers import checked_readers
+
+    if not _is_texts(value):
+        return "is no list of texts"
+    try:
+        checked_readers(value)
+    except ValueError as error:
+        return str(error)
+    return ""
+
+
+def _is_readers(value: Any) -> bool:
+    return not _fault_of_a_list(value)
+
+
+def _wrong_lists(entry: Mapping[str, Any]) -> str:
+    """What is wrong with the readers and the writers, with the entry that is wrong."""
+    named = [name for name in ("readers", "writers") if name in entry]
+    faults = {name: _fault_of_a_list(entry[name]) for name in named}
+    return "; ".join(f"{name}: {fault}" for name, fault in faults.items() if fault)
+
+
 def _is_kind(value: Any) -> bool:
     return value in ("connector", "external")
 
@@ -84,6 +108,10 @@ CONNECTION_FIELDS: Mapping[str, Callable[[Any], bool]] = MappingProxyType(
         # The system behind the server holds secrets: no record shows what is sent to it
         # and what it answers (ARBORA-A2A-R022.5.1).
         "holds_secrets": _is_flag,
+        # Who reads and who changes something there, where arbora uses one login for
+        # everybody (ARBORA-IDENTITY-R047).
+        "readers": _is_readers,
+        "writers": _is_readers,
         "tls_profile": _is_text,
         "tls_profile_ref": _is_text,
         # Each call carries the person who acts, in a token for this client
@@ -179,6 +207,7 @@ def entry_fault(entry: Mapping[str, Any], kind: str) -> str:
     faults = (
         (unknown, f"unknown: {_named(unknown)}"),
         (wrong, f"not usable: {_named(wrong)}"),
+        (_wrong_lists(entry), _wrong_lists(entry)),
         (lent, _NOT_A_CONNECTOR.format(_named(lent))),
         (sent, _NO_URL.format(_named(sent))),
         (alone, _NO_PROVIDER),

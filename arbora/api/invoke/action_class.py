@@ -18,6 +18,9 @@ from arbora.api.invoke.hidden_removals import engine_class
 __all__ = [
     "CALLED_TOOL_OPERATION",
     "DIRECT_CALL_REQUIRED",
+    "NOT_A_READER",
+    "NOT_A_WRITER",
+    "TOLD_REASONS",
     "action_class",
     "JointClass",
     "joint_of",
@@ -29,6 +32,11 @@ __all__ = [
 CALLED_TOOL_OPERATION = "fleet.call"
 #: Why a call to a server that holds secrets is refused; the pipeline passes it on.
 DIRECT_CALL_REQUIRED = "direct_call_required"
+#: Why a server with one login for everybody refuses a caller (ARBORA-IDENTITY-R047).
+NOT_A_READER = "not_a_reader_of_this_server"
+NOT_A_WRITER = "not_a_writer_of_this_server"
+#: The reasons of the fleet that the caller of ``fleet.call`` reads; others go to the log.
+TOLD_REASONS = frozenset({DIRECT_CALL_REQUIRED, NOT_A_READER, NOT_A_WRITER})
 _PREFIX = f"{CALLED_TOOL_OPERATION}:"
 #: The engine bound on one operation name and on one audit evidence value.
 _MAX_BYTES = 256

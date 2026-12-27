@@ -15,6 +15,7 @@ import pytest
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
 from arbora.api.errors import FleetRefusal
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.told_ends import refused_by_authority
 from arbora.api.ops import fleet
 from arbora.api.registry import (
     Confirm,
@@ -40,6 +41,7 @@ from arbora.fleet.gateway_ops import (
     oauth_delegated_call_for_mux,
     tool_for_multiplexer_ops,
 )
+from arbora.fleet.source_access import OPEN
 from tests._stated_calls import stated_calls
 
 
@@ -186,6 +188,22 @@ def test_manifest_admin_override_requires_console_human() -> None:
     )
     with pytest.raises(ValueError, match="invalid fleet effect"):
         annotation_effect(None, override="unknown")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R047")
+@pytest.mark.parametrize(
+    ("reason", "told"),
+    [
+        ("not_a_reader_of_this_server", True),
+        ("not_a_writer_of_this_server", True),
+        ("a_reason_of_the_store", False),
+    ],
+)
+def test_who_may_not_use_a_server_reads_why(reason: str, told: bool) -> None:
+    refused = OperationRefused("POLICY_DENIED", {"reason": reason, "connector": "crm"})
+    answer = refused_by_authority(refused)
+    assert (answer.code == "POLICY_DENIED") is told
+    assert (answer.details.get("reason") == reason) is told
 
 
 @pytest.mark.spec("ARBORA-OPS-R023")
@@ -640,7 +658,9 @@ def test_gateway_composition_requires_all_authorities() -> None:
         return True
 
     with pytest.raises(ValueError, match="authorities are required"):
-        compose_fleet_gateway(ops=None, mux=object(), policy_check=policy_check)
+        compose_fleet_gateway(
+            ops=None, mux=object(), policy_check=policy_check, access=OPEN
+        )
 
 
 @pytest.mark.spec("ARBORA-FLEET-R029.1")

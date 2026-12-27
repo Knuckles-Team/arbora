@@ -13,7 +13,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.api.errors import FleetRefusal
-from arbora.api.invoke.action_class import DIRECT_CALL_REQUIRED
+from arbora.api.invoke.action_class import TOLD_REASONS
 from arbora.api.invoke.hooks import HookOutcome
 from arbora.api.invoke.raised_refusals import OperationRefused, typed_refusal
 from arbora.core.call_ending import CallEnding, ending_of
@@ -54,7 +54,7 @@ def conflict_code(refused: str) -> str:
 def refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpError:
     if exc.code == "UNAVAILABLE":
         return OpError("UNAVAILABLE", {**not_ready, **exc.details})
-    if exc.details.get("reason") == DIRECT_CALL_REQUIRED:
+    if exc.details.get("reason") in TOLD_REASONS:
         return OpError(exc.code, exc.details)
     _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
     return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})

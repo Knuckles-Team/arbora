@@ -187,12 +187,13 @@ def test_no_credential_is_made_for_a_door_of_arbora(
 SCOPES = frozenset({"example:write"})
 
 
-def _working(given: Any) -> Any:
-    async def rights(_person: str) -> frozenset[str]:
-        return SCOPES
+async def _rights(_person: str) -> frozenset[str]:
+    return SCOPES
 
+
+def _working(given: Any) -> Any:
     ends = int(time.time()) + 600
-    return working_session(given, run_id="run:1", ends_at=ends, rights_of=rights)
+    return working_session(given, run_id="run:1", ends_at=ends, rights_of=_rights)
 
 
 def _taken_up() -> Any:
@@ -202,7 +203,9 @@ def _taken_up() -> Any:
         "a2a-run:1", "person:one", tuple(SCOPES), ends * 1000
     )
     person = SimpleNamespace(scopes=SCOPES, roles=(), groups=())
-    return owner_session(session(), stored, person, run_id="run:1", ends_at=ends)
+    return owner_session(
+        session(), stored, person, run_id="run:1", ends_at=ends, rights_of=_rights
+    )
 
 
 def _delegated() -> Any:

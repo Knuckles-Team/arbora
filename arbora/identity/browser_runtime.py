@@ -7,7 +7,7 @@ from typing import Any
 
 from starlette.responses import JSONResponse, RedirectResponse
 
-from arbora.security.person_reading import PresentRights
+from arbora.security.person_reading import PresentRights, held_by
 
 from .engine import IdentityUnavailable
 from .issuer import require_token_binding
@@ -92,7 +92,7 @@ class BrowserCallerResolver:
 
 
 def _rights(resolution: Any) -> frozenset[str]:
-    return frozenset((*resolution.roles, *resolution.scopes))
+    return held_by((*resolution.roles, *resolution.scopes), resolution.groups)
 
 
 class BrowserAuthApplication:

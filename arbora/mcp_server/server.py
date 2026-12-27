@@ -313,15 +313,10 @@ def bind_credential_authority(fleet_mux: Any, invocation: Any) -> None:
 
 def _bind_source_readers(readers: Any, fleet_mux: Any) -> None:
     """Let the sync read who owns a server from the running fleet (ARBORA-OPS-R020.6.10)."""
-    if readers is None:
-        return
+    if readers is not None:
+        from arbora.fleet.source_access import bind_source_readers
 
-    def config_of(name: str) -> Any:
-        return getattr(fleet_mux.children.get(name), "cfg", None)
-
-    from arbora.fleet.oauth_brokers import answers_per_person
-
-    readers.bind(config_of, _registered_server, answers_per_person)
+        bind_source_readers(readers, fleet_mux)
 
 
 def _bind_accounts(accounts: ConnectedAccounts | None, fleet_mux: Any) -> None:
@@ -355,14 +350,6 @@ def _bind_served_fleet(
             feature_schema=invocation.decision_feature_schema,
             principal=invocation.decision_principal,
         )
-
-
-def _registered_server(name: str) -> Any:
-    """The record of one server in the view in memory, or ``None``."""
-    from arbora.fleet.server_registry import registry_view
-
-    view = registry_view()
-    return view.get(name) if view is not None else None
 
 
 def _register_resident_surface(

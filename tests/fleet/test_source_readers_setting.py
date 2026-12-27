@@ -125,17 +125,24 @@ async def test_an_administrator_never_opens_the_server_of_a_person(
 async def test_the_owner_may_set_them_and_nobody_else_without_the_right(
     registry: Any,
 ) -> None:
-    registry.register(_reg(), actor="usr:one")
+    registry.register(_reg(), actor="usr:two")
     person = frozenset({"mcp:delegate"})
-    assert (await _set(_context(registry, "usr:one", person), "everybody"))["readers"]
+    own = {"credential_owner": "usr:one"}
+    done = await _set(_context(registry, "usr:one", person, own), "everybody")
+    assert done["readers"] == ["everybody"]
+    with pytest.raises(OperationRefused) as refused:
+        await _set(_context(registry, "usr:two", person, own), "usr:two")
+    assert refused.value.code == "SCOPE_REQUIRED"
+    assert registry.get("ext").readers == ("everybody",)
+
+
+@pytest.mark.asyncio
+async def test_who_registered_a_server_does_not_own_it(registry: Any) -> None:
+    registry.register(_reg(), actor="usr:two")
+    person = frozenset({"mcp:delegate"})
     with pytest.raises(OperationRefused) as refused:
         await _set(_context(registry, "usr:two", person), "usr:two")
     assert refused.value.code == "SCOPE_REQUIRED"
-    assert registry.get("ext").readers == ("everybody",)
-    # The credential's owner owns the server, not the one who connected it.
-    borrowed = _context(registry, "usr:one", person, {"credential_owner": "usr:two"})
-    with pytest.raises(OperationRefused):
-        await _set(borrowed, "usr:one")
 
 
 @pytest.mark.asyncio
@@ -155,8 +162,8 @@ async def test_a_record_changed_by_another_process_is_not_overwritten(
     assert registry.get("ext").readers == ("usr:two",)
 
 
-def test_a_server_registered_again_belongs_to_the_new_person(registry: Any) -> None:
-    """It brings its own credential, so the old readers do not carry over."""
+def test_a_server_registered_again_keeps_no_readers(registry: Any) -> None:
+    """It can be another server under the name, so the old readers do not carry over."""
     first = registry.register(_reg(), actor="usr:one")
     registry.set_readers(
         "ext", ("everybody",), revision=first.revision, actor="usr:one"
@@ -164,14 +171,7 @@ def test_a_server_registered_again_belongs_to_the_new_person(registry: Any) -> N
     registry.set_desired("ext", "removed", actor="usr:one")
     again = registry.register(_reg(), actor="usr:two")
     assert (again.connected_by, again.readers) == ("usr:two", ())
-    assert default_readers(None, again) == ("usr:two",)
-
-
-def test_a_new_server_belongs_to_the_person_who_connected_it(registry: Any) -> None:
-    registry.register(_reg(), actor="usr:one")
-    assert default_readers(None, registry.get("ext")) == ("usr:one",)
-    unattended = registry.get("ext").model_copy(update={"connected_by": "agent:start"})
-    assert default_readers(None, unattended) == ("idm:administrator",)
+    assert default_readers(None, again) == ("idm:administrator",)
 
 
 def test_a_stored_record_without_readers_is_for_the_administrators() -> None:
@@ -194,7 +194,8 @@ async def test_the_status_names_readers_without_an_account_to_administrators_onl
         actor="usr:admin",
     )
     status = {"children": {"ext": {"state": "connected"}}}
-    context = _context(registry, "usr:admin", ADMINISTRATOR)
+    own = {"credential_owner": "usr:one"}
+    context = _context(registry, "usr:admin", ADMINISTRATOR, own)
     shown = (await ops.with_source_readers(context, status))["source_readers"]["ext"]
     assert shown["missing_readers"] == ["usr:off", "usr:gone"]
     assert "disable or remove" in shown["hint"]

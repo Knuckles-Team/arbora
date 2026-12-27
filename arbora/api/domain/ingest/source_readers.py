@@ -12,6 +12,7 @@ same form.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -32,6 +33,7 @@ __all__ = [
     "for_each_person",
     "owner_of",
     "readers_of_caller",
+    "stated_in_file",
     "with_readers",
 ]
 
@@ -44,8 +46,9 @@ PERSON_ID = "usr:"
 #: The role that every signed-in person holds in the engine.
 _PERSON = "idm:person"
 _MEMBER = "_governance"
-#: The engine takes 256 entries; one is kept for the local user.
+#: The engine keeps at most 256 entries on a record; one is for the local user.
 _MAX_READERS = 255
+_ENTRY = re.compile(r"(?:idm|group|usr):\S(?:.*\S)?")
 #: What a source calls a record that it does not leave open.
 _CLOSED = frozenset({"confidential", "restricted"})
 #: The readers of one server's sources.
@@ -57,22 +60,36 @@ def checked_readers(readers: Sequence[str]) -> tuple[str, ...]:
     """``readers`` without repeats; ``ValueError`` for a list that means nothing."""
     entries = tuple(dict.fromkeys(entry.strip() for entry in readers))
     if not entries or "" in entries:
-        raise ValueError("readers must name at least one reader and no blank one")
+        raise ValueError(
+            f"names nobody; leave the field out or write {ADMINISTRATORS!r}"
+        )
     if len(entries) > _MAX_READERS:
-        raise ValueError(f"readers holds more than {_MAX_READERS} entries")
+        raise ValueError(
+            f"names more than {_MAX_READERS}, and the engine keeps no more on a record; "
+            "use a group"
+        )
     if EVERYBODY in entries and len(entries) > 1:
         raise ValueError(f"{EVERYBODY!r} stands alone")
+    _require_known(entries)
     return entries
 
 
-def owner_of(config: Mapping[str, Any] | None, registration: Any = None) -> str:
-    """The person whose credential a server uses, else who connected it; or nobody.
+def _require_known(entries: Sequence[str]) -> None:
+    """Each entry is ``everybody``, or one of the known prefixes with an id behind it."""
+    for entry in entries:
+        if entry != EVERYBODY and not _ENTRY.fullmatch(entry):
+            raise ValueError(
+                f"{entry!r} is none of idm:<role>, group:<id>, usr:<id> and {EVERYBODY}"
+            )
 
-    Only a person counts (``usr:``). What the fleet file or an unattended start brought
-    has no owner.
+
+def owner_of(config: Mapping[str, Any] | None) -> str:
+    """The person whose own login a server uses, or nobody.
+
+    Only a person counts (``usr:``). Who registered a server owns nothing: a registration
+    uses the login that the installation gives it.
     """
-    connected = str(getattr(registration, "connected_by", "") or "")
-    owner = _credential_owner(config) or connected
+    owner = _credential_owner(config)
     return owner if owner.startswith(PERSON_ID) else ""
 
 
@@ -80,20 +97,26 @@ def _credential_owner(config: Mapping[str, Any] | None) -> str:
     return str((config or {}).get("credential_owner") or "").strip()
 
 
+def stated_in_file(config: Mapping[str, Any] | None, field: str) -> tuple[str, ...]:
+    """The readers or the writers that the fleet file names; the file is the last word."""
+    return tuple((config or {}).get(field) or ())
+
+
 def default_readers(
-    config: Mapping[str, Any] | None, registration: Any = None
+    config: Mapping[str, Any] | None, registration: Any = None, field: str = "readers"
 ) -> tuple[str, ...]:
     """The readers somebody set, else the owner, else the administrators; never everybody.
 
-    A credential whose owner is no person of the engine would close the records to all
-    people, so it refuses until the entry in the fleet file is put right.
+    ``field`` is ``writers`` for who may change something there. A credential whose owner
+    is no person of the engine would close the records to all people, so it refuses until
+    the entry in the fleet file is put right.
     """
-    chosen = tuple(getattr(registration, "readers", ()) or ())
-    return chosen or (_proven_owner(config, registration) or ADMINISTRATORS,)
+    chosen = stated_in_file(config, field) or getattr(registration, field, ())
+    return tuple(chosen) or (_proven_owner(config) or ADMINISTRATORS,)
 
 
-def _proven_owner(config: Mapping[str, Any] | None, registration: Any) -> str:
-    owner = owner_of(config, registration)
+def _proven_owner(config: Mapping[str, Any] | None) -> str:
+    owner = owner_of(config)
     if not owner and _credential_owner(config):
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "credential_owner is not a person's id"}
@@ -147,10 +170,35 @@ class SourceReaders:
         """Whether the server answers each person with what that person may see there."""
         return self._per_person(self._config_of(server))
 
+    def is_shared(self, server: str) -> bool:
+        """Whether a known server is called with one login for everybody."""
+        config = self._config_of(server)
+        if config is None:
+            return self._registration_of(server) is not None
+        return not self._per_person(config)
+
     def __call__(self, server: str) -> tuple[str, ...]:
         return self.of(server, self._registration_of(server))
 
-    def of(self, server: str, registration: Any) -> tuple[str, ...]:
+    def writers(self, server: str) -> tuple[str, ...]:
+        """Who may change something at the server (ARBORA-IDENTITY-R047)."""
+        return self.of(server, self._registration_of(server), "writers")
+
+    def is_chosen(self, server: str) -> bool:
+        """Whether somebody named the readers, or the server belongs to a person."""
+        registration = self._registration_of(server)
+        set_later = bool(getattr(registration, "readers", ()))
+        return any(
+            (set_later, self.in_file(server, "readers"), bool(self.owner(server)))
+        )
+
+    def in_file(self, server: str, field: str) -> bool:
+        """Whether the fleet file names the ``field`` of this server."""
+        return bool(stated_in_file(self._config_of(server), field))
+
+    def of(
+        self, server: str, registration: Any, field: str = "readers"
+    ) -> tuple[str, ...]:
         """The readers under ``registration``, a record that was just read."""
         config = self._config_of(server)
         if (config, registration) == (None, None):
@@ -158,15 +206,11 @@ class SourceReaders:
             raise OperationRefused(
                 "UNAVAILABLE", {"reason": "source readers not known"}
             )
-        return default_readers(config, registration)
+        return default_readers(config, registration, field)
 
     def owner(self, server: str) -> str:
         """The person this server belongs to, or an empty text."""
-        return self.owner_under(server, self._registration_of(server))
-
-    def owner_under(self, server: str, registration: Any) -> str:
-        """The owner under ``registration``, a record that was just read."""
-        return owner_of(self._config_of(server), registration)
+        return owner_of(self._config_of(server))
 
 
 def _local_reader() -> list[str]:
