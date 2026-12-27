@@ -18,6 +18,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from arbora.api.invoke.action_class import JointClass, joint_of, parent_class
+from arbora.api.invoke.rule_origin import RuleOrigin, origin_of
 
 #: The closed class set, strictest first.
 GateClass = Literal["legal_filing", "money_movement", "publishing", "production_qa"]
@@ -73,6 +74,8 @@ class GateResolution:
     #: the called tool of a connector call (ARBORA-OPS-R867.4), or the replaced rule's
     #: operation for a change that weakens an approval rule.
     subject: str = ""
+    #: An operator wrote the rule, so no bypass takes the place of the person it names.
+    by_operator: bool = False
 
     @property
     def asks(self) -> bool:
@@ -88,6 +91,7 @@ class GateResolution:
             "gate_two_person": self.two_person,
             "decide_scope": DECIDE_SCOPE,
             "gate_subject": self.subject,
+            "gate_by_operator": self.by_operator,
         }
 
 
@@ -188,9 +192,19 @@ def engine_gate_reader(
         answer = await send(
             "ApprovalGateResolve", {"request": {"operation": op_id}}, tenant
         )
-        return _known_gate(op_id, _gate_answer(answer), complete)
+        gate = _known_gate(op_id, _gate_answer(answer), complete)
+        return await _with_origin(gate, send, op_id, tenant)
 
     return read
+
+
+async def _with_origin(
+    gate: Mapping[str, Any] | None, send: GateSend, op_id: str, tenant: str
+) -> Mapping[str, Any] | None:
+    """``gate`` with who wrote it, when it is a rule that asks somebody."""
+    if not gate or "gate_class" not in gate:
+        return gate
+    return {**gate, "origin": await origin_of(send, op_id, tenant)}
 
 
 def _parse(answer: Mapping[str, Any]) -> GateResolution | None:
@@ -215,6 +229,7 @@ def _parse(answer: Mapping[str, Any]) -> GateResolution | None:
         expiry,
         "engine",
         two_person=answer.get("two_person") is True,
+        by_operator=answer.get("origin") != RuleOrigin.DEFAULT,
     )
 
 
@@ -238,14 +253,21 @@ def _missing_rule(
 ) -> GateResolution | None:
     """The default of the first class that needs a rule of its own and has none."""
     needed = ((outer, joint.outer_alone), (inner, joint.inner_alone))
-    # The wish for two people of the other rule must stay visible.
-    two_person = max(outer.two_person, inner.two_person)
     missing = next((g for g, alone in needed if alone and g.source == "default"), None)
-    return _for_two(missing, two_person)
+    return _with_both(missing, outer, inner)
 
 
-def _for_two(gate: GateResolution | None, two_person: bool) -> GateResolution | None:
-    return None if gate is None else replace(gate, two_person=two_person)
+def _with_both(
+    gate: GateResolution | None, outer: GateResolution, inner: GateResolution
+) -> GateResolution | None:
+    """``gate``, with what either rule demands of a person."""
+    if gate is None:
+        return None
+    return replace(
+        gate,
+        two_person=outer.two_person or inner.two_person,
+        by_operator=outer.by_operator or inner.by_operator,
+    )
 
 
 def _together(
@@ -281,7 +303,8 @@ def _both(one: GateResolution, other: GateResolution) -> GateResolution:
         roles,
         min(one.expires_in_ms, other.expires_in_ms),
         max(one.source, other.source, key=_STRICTEST_FIRST.index),
-        two_person=one.two_person or other.two_person,
+        two_person=max(one.two_person, other.two_person),
+        by_operator=max(one.by_operator, other.by_operator),
     )
 
 

@@ -304,4 +304,6 @@ def circumstances(lease: Mapping[str, Any]) -> dict[str, Any]:
         "asked_at_ms": lease.get("issued_at_ms"),
         "why_asked": _form(grant)[1],
         "approvers_needed": 1 + (grant.get("gate_two_person") is True),
+        # An operator wrote the rule, so the bypass does not cover this request.
+        "above_every_bypass": grant.get("gate_by_operator") is True,
     }

@@ -17,11 +17,11 @@ import msgpack
 import pytest
 
 from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
-from arbora.api.invoke.approval_rules import rule_node_id
 from arbora.api.invoke.bootstrap import deny_subject_access
 from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.rule_origin import rule_node_id
 from arbora.api.ops import approval_rule_admin as admin
 from arbora.api.ops import engine_calls
 from arbora.api.ops.engine_calls import PROCESS_READ_SCOPE, PROCESS_SCOPE
@@ -77,6 +77,13 @@ SET = {
 }
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.2.1")
+@pytest.mark.parametrize("forged", ["origin", "approvalRuleOrigin", "set_by"])
+def test_no_caller_says_who_wrote_a_rule(forged: str) -> None:
+    with pytest.raises(ValueError, match=forged):
+        admin.RuleSetParams.model_validate({**SET, forged: "default"})
+
+
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.10")
 async def test_an_operator_sets_a_rule_and_the_write_is_the_process_identitys(
@@ -92,7 +99,11 @@ async def test_an_operator_sets_a_rule_and_the_write_is_the_process_identitys(
         for s in process_client.sent
         if s[0] in {"AddNode", "CreateNodeIfAbsent"}
     }
-    assert written[rule_node_id("t1", "restart.service")]["type"] == "ApprovalRule"
+    rule = written[rule_node_id("t1", "restart.service")]
+    assert rule["type"] == "ApprovalRule"
+    # The rule names who wrote it.
+    said = (rule["approvalRuleOrigin"], rule["approvalRuleSetBy"])
+    assert said == ("operator", ctx.caller.principal)
     # Nothing was written on the person's own client.
     assert not [
         s for s in caller_client.sent if s[0] in {"AddNode", "CreateNodeIfAbsent"}

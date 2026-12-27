@@ -1266,6 +1266,8 @@ def _is_own_act(grant: Mapping[str, Any]) -> bool:
     said = (
         grant.get("only_a_person") != "",
         needs_a_person(str(grant.get("inner") or "")),
+        # An operator's rule names who decides; a plan that does not say it waits.
+        grant.get("gate_by_operator") is not False,
         is_rights_operation(str(grant.get("op_id") or "")),
         # It approves something or changes what arbora trusts, or can hold such an act.
         grant.get("op_id") in PERSONAL_OPERATIONS | FREE_INNER_ACTIONS.keys(),

@@ -153,7 +153,12 @@ def test_proposal_to_decision_runs_once_and_refusals_run_nothing() -> None:
 def test_a_closed_item_without_a_recorded_decision_changes_no_rule() -> None:
     services, _runtime, _journal, leases, clock = _stack()
     gate = GateResolution(
-        "publishing", ("editors",), 60_000, "engine", subject="example.write"
+        "publishing",
+        ("editors",),
+        60_000,
+        "engine",
+        subject="example.write",
+        by_operator=True,
     )
     binding = PlanBinding(
         "approvals.rules.set", "d", "agent:one", "tenant:one", "r", "g", "write", "plan"
@@ -223,7 +228,9 @@ def test_a_request_this_process_did_not_record_can_not_be_approved() -> None:
 @pytest.mark.spec("ARBORA-OPS-R918.15")
 def test_a_plan_that_ended_without_use_supports_no_call() -> None:
     services, _runtime, _journal, leases, _clock = _stack()
-    gate = GateResolution("publishing", ("editors",), 60_000, "engine")
+    gate = GateResolution(
+        "publishing", ("editors",), 60_000, "engine", by_operator=True
+    )
     binding = PlanBinding(
         "op", "d", "agent:one", "tenant:one", "r", "g", "write", "plan", "service"
     )
@@ -253,7 +260,9 @@ def test_who_approves_a_rule_change_reads_the_new_rule_and_the_old_one() -> None
     )
     new = {"action_kind": "files.remove", "required_role": "interns", "quorum": 1}
     binding = bind_plan(op, new, _agent(), "g")
-    gate = GateResolution("publishing", ("editors",), 60_000, "engine")
+    gate = GateResolution(
+        "publishing", ("editors",), 60_000, "engine", by_operator=True
+    )
     ref = asyncio.run(services.plans.issue(binding, new, gate=gate))
     editor = person_context(leases, services.approvals, "person:ed", "editors")
     params = {"approval_id": approval_id_for(ref)}
@@ -264,6 +273,7 @@ def test_who_approves_a_rule_change_reads_the_new_rule_and_the_old_one() -> None
         "quorum": 1,
         "gate_class": "publishing",
         "expiry_ms": 60_000,
+        "above_every_bypass": True,
     }
 
 

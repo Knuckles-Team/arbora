@@ -26,7 +26,6 @@ from pydantic import Field
 from arbora.api.invoke.action_class import parent_class
 from arbora.api.invoke.approval_rules import (
     OPERATOR_ROLE,
-    rule_node_id,
     rule_properties,
     seed_marker,
 )
@@ -38,6 +37,11 @@ from arbora.api.invoke.gate_class import (
     current_gate,
 )
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.rule_origin import (
+    RuleOrigin,
+    origin_properties,
+    rule_node_id,
+)
 from arbora.api.ops import _common
 from arbora.api.ops.approvals import caller_roles
 from arbora.api.ops.engine_calls import PROCESS_SCOPE, engine_send_as_process
@@ -201,7 +205,7 @@ async def handle_rule_set(
         quorum=int(params["quorum"]),
         gate_class=params["gate_class"],
         expiry_ms=int(params["expiry_ms"]),
-    )
+    ) | origin_properties(RuleOrigin.OPERATOR, str(context.caller.principal))
     await engine_send_as_process(
         context,
         "AddNode",
@@ -211,7 +215,13 @@ async def handle_rule_set(
         },
     )
     await _mark_handled(context, tenant, params["action_kind"])
-    return {"value": {"rule": properties, "changed_by": str(context.caller.principal)}}
+    return {
+        "value": {
+            "rule": properties,
+            "changed_by": str(context.caller.principal),
+            "above_every_bypass": True,
+        }
+    }
 
 
 async def handle_rule_remove(

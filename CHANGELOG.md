@@ -153,6 +153,7 @@
 
 ### Changed
 
+- An approval rule that an operator stored stands above every bypass, also when it says the same as the rule that Arbora brings. Each rule names who wrote it, and a request says `above_every_bypass`.
 - An operation that fails before anything left arbora says what was wrong, for example the missing right or field. The answer "outcome unknown" stays for a change that was really sent.
 - When the engine refuses a request, the log of arbora says why. The caller reads the code and, where a setting or an object is missing, the next step.
 - The readers that an administrator sets for a server from the configuration file now take effect and stay after a restart. Before, they were stored and had no effect.

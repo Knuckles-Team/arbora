@@ -177,7 +177,8 @@ def carried_out(door: Door, op_id: str, params: dict[str, Any], **key: str) -> A
 
 async def _write_rule(runtime: Runtime, op_id: str, quorum: int) -> None:
     """An operator's own rule for one operation, as the engine reads it."""
-    from arbora.api.invoke.approval_rules import rule_node_id, rule_properties
+    from arbora.api.invoke.approval_rules import rule_properties
+    from arbora.api.invoke.rule_origin import rule_node_id
 
     body = rule_properties(
         TENANT,

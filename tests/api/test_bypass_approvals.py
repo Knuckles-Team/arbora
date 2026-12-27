@@ -24,6 +24,7 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
 
 DAY = 24 * 3_600_000
 BOTH = {"workflows.create": RULE, TOOL: RULE}
+OPERATORS = {**RULE, "origin": "operator"}
 TWO = {**RULE, "two_person": True}
 TWO_FOR_BOTH = {"workflows.create": TWO, TOOL: TWO}
 GRAVE = {"create": Effect.DESTRUCTIVE}
@@ -152,6 +153,29 @@ def test_nobody_else_and_no_other_way_is_covered(
     assert mode.sent == 0 and mode.host.records.rows == {}
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.2.1")
+@pytest.mark.parametrize(
+    "rules",
+    [{"workflows.create": OPERATORS, TOOL: RULE}, {TOOL: OPERATORS}],
+    ids=["of the operation", "of the called tool alone"],
+)
+def test_the_same_rule_from_an_operator_stands_above_the_bypass(
+    tmp_path: Path, rules: Any
+) -> None:
+    """Both rules say the same; only who wrote them differs."""
+    default = Mode(tmp_path / "one")
+    default.on()
+    default.run()
+    assert default.sent == 1
+    mode = Mode(tmp_path / "two", rules=rules)
+    mode.on()
+    assert mode.run()[1].code == "APPROVAL_REQUIRED"
+    assert mode.sent == 0 and mode.host.records.rows == {}
+    # Neither does it cover the agent that runs in the person's own session.
+    mode.as_session(_session(used_by=SessionUse.RUN))
+    assert mode.run()[1].code == "APPROVAL_REQUIRED" and mode.sent == 0
+
+
 def test_a_person_who_is_no_longer_active_is_not_covered(mode: Mode) -> None:
     mode.on(person="person:gone")
     mode.as_session(_session(actor_id="person:gone"))
@@ -170,6 +194,8 @@ def test_a_call_that_only_a_person_approves_waits(mode: Mode) -> None:
         {"only_a_person": "yes"},
         {"only_a_person": None},
         {"gate_two_person": True},
+        {"gate_by_operator": True},
+        {"gate_by_operator": None},
         {"op_id": "payment.send"},
         {"pays": "yes"},
         {"inner": '{"only_a_person": true, "pays": false}'},
@@ -187,7 +213,12 @@ def test_what_arbora_never_approves_by_itself(grant: dict[str, Any]) -> None:
 
     if "op_id" in grant:
         grant = {**grant, "op_id": min(money_operations.MONEY_OPERATIONS)}
-    left = {"only_a_person": "", "pays": "", "op_id": "fleet.call"}
+    left = {
+        "only_a_person": "",
+        "pays": "",
+        "op_id": "fleet.call",
+        "gate_by_operator": False,
+    }
     assert _only_a_person({**left, **grant}) is True
     assert _only_a_person(left) is False
 

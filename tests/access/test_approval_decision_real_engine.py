@@ -438,7 +438,8 @@ async def _process_question(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -
     from medulla import MedullaClient
     from medulla.generated import send_by_id
 
-    from arbora.api.invoke.approval_rules import rule_node_id, rule_properties
+    from arbora.api.invoke.approval_rules import rule_properties
+    from arbora.api.invoke.rule_origin import rule_node_id
     from arbora.epistemic import ClientContext, ConnectClient, EpistemicClientPool
     from arbora.mcp_server.process_send import process_sender
     from arbora.mcp_server.served_invocation import PoolLeases

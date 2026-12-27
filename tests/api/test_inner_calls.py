@@ -45,6 +45,7 @@ RULE = {
     "gate_class": "publishing",
     "approver_roles": ["editors"],
     "expires_in_ms": 60_000,
+    "origin": "default",
 }
 SCOPES = frozenset(
     {"work:write", "work:execute", "fleet:invoke", "example:write", "finance:read"}

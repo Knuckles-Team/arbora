@@ -99,6 +99,8 @@ class ApprovalItem(Params):
     expires_at_ms: int | None = None
     why_asked: str
     approvers_needed: int
+    #: The rule is an operator's: no bypass covers the request (ARBORA-OPS-R918.2.1).
+    above_every_bypass: bool
 
 
 class DecisionAnswer(Params):

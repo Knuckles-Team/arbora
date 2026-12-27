@@ -41,6 +41,12 @@ OPERATIONS = list(get_registry())
 GATED = "deploy.manifest.apply"
 
 
+def _asked(method: str, params: dict[str, Any]) -> str:
+    """``seed`` when the seed asks for its markers, and not a reader for one rule."""
+    seeds = "approval-rule-seeded" in str(params.get("node_ids"))
+    return "seed" if seeds and method == "GetNodePropertiesBatch" else method
+
+
 class Engine:
     """The graphs of several tenants; ``hold`` keeps the seed waiting, ``fault`` stops it."""
 
@@ -53,8 +59,9 @@ class Engine:
 
     async def send(self, method: str, params: dict[str, Any], tenant: str) -> Any:
         require_own(method, params)
-        self.asked.append((tenant, method))
-        if method == "GetNodePropertiesBatch":
+        asked = _asked(method, params)
+        self.asked.append((tenant, asked))
+        if asked == "seed":
             while not self.hold.is_set():
                 await asyncio.sleep(0.005)
             if self.fault is not None:
@@ -62,7 +69,7 @@ class Engine:
         return await self.graphs.setdefault(tenant, Graph()).send(method, params)
 
     def seeds_of(self, tenant: str) -> int:
-        return self.asked.count((tenant, "GetNodePropertiesBatch"))
+        return self.asked.count((tenant, "seed"))
 
 
 def _reach(state: SeedState) -> list[SeedEvent]:

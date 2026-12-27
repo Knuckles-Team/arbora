@@ -636,6 +636,7 @@ Each entry below names a row whose proof is the verification text of that row in
 | `ARBORA-OPS-R918.1` | Test: `tests/api/test_approvals_ops.py::test_list_filters_by_gate_class_and_approver_role` (L1). |
 | `ARBORA-OPS-R918.1.1` | `tests/core/test_all_pages.py::test_an_empty_page_with_a_place_to_go_on_is_not_the_end` |
 | `ARBORA-OPS-R918.2` | Test: `tests/api/test_gate_class.py::test_engine_answer_sets_class_roles_expiry_and_default_is_strict` (L1). |
+| `ARBORA-OPS-R918.2.1` | Test: `tests/api/test_bypass_approvals.py::test_the_same_rule_from_an_operator_stands_above_the_bypass` (L3), `tests/api/test_person_starts.py::test_an_operators_rule_holds_whoever_asks` (L3), `tests/api/test_governance_writes_by_process.py::test_an_operator_sets_a_rule_and_the_write_is_the_process_identitys` (L3) and `tests/test_real_boot_bypass.py::test_every_other_call_waits_for_a_person` (L4). |
 | `ARBORA-OPS-R918.3` | Test: `tests/api/test_approvals_ops.py::test_decide_refuses_self_approval_and_records_provenance` (L1). |
 | `ARBORA-OPS-R918.4` | Test: `tests/api/test_approvals_ops.py::test_expired_item_refuses_consume_and_lists_expired` (L1). |
 | `ARBORA-OPS-R918.5` | Test: `tests/fleet/test_approval_notifier.py::test_digest_read_counts_by_class_and_has_no_effects` (L1). |

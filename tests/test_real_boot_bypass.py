@@ -266,8 +266,12 @@ def _another_session(host: Host) -> Any:
     return host.ask("/no")
 
 
-def _two_people(host: Host) -> Any:
+def _operators_rule(host: Host) -> Any:
+    """An operator's rule for one person stands above the switch, and so does one for two."""
     kind = f"fleet.call:{CONNECTOR}:wipe"
+    asyncio.run(_write_rule(Runtime(host.held), kind, 1))
+    waits = refusal(host.ask("/no"))
+    assert waits["code"] == "APPROVAL_REQUIRED", waits
     asyncio.run(_write_rule(Runtime(host.held), kind, 2))
     return host.ask("/no")
 
@@ -283,7 +287,7 @@ def _always_ask(host: Host) -> Any:
         host.restart()
 
 
-#: The rule for two people stays, so it comes last.
+#: The operator's rule stays, so it comes last.
 WAITS: dict[str, Callable[[Host], Any]] = {
     "only allowed": _only_allowed,
     "another session": _another_session,
@@ -293,11 +297,11 @@ WAITS: dict[str, Callable[[Host], Any]] = {
     "another person": lambda host: host.ask("/no", host.person(OWNER)),
     "expired": _expired,
     "always ask": _always_ask,
-    "two people": _two_people,
+    "an operator's rule": _operators_rule,
 }
 
 
-@pytest.mark.spec("ARBORA-FLEET-R103.7")
+@pytest.mark.spec("ARBORA-FLEET-R103.7", "ARBORA-OPS-R918.2.1")
 @pytest.mark.parametrize("case", WAITS)
 def test_every_other_call_waits_for_a_person(host: Host, case: str) -> None:
     host.switch.on()

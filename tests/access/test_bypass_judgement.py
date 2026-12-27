@@ -76,6 +76,7 @@ def test_what_arbora_trusts_stays_with_the_person(
         "asked_by_run": asked_by_run,
         "pays": "",
         "only_a_person": "",
+        "gate_by_operator": False,
     }
     assert _only_a_person(grant)
     assert not _only_a_person({**grant, "op_id": "workflows.create"})

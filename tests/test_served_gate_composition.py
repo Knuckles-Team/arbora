@@ -134,10 +134,12 @@ def test_served_services_read_the_gate_from_the_engine(
     assert asyncio.run(gate("free.op")) == NO_APPROVAL
     assert asyncio.run(gate("open.op")) == STRICT_DEFAULT
     # The default-rule seed asks once for the tenant, ahead of its first gate question,
-    # and never again; every gate question after it goes to the engine alone.
+    # and never again. A rule that was found is asked once more: who wrote it.
     assert [m for m, *_ in client.sent] == [
         "GetNodePropertiesBatch",
-        *["ApprovalGateResolve"] * 3,
+        "ApprovalGateResolve",
+        "GetNodePropertiesBatch",
+        *["ApprovalGateResolve"] * 2,
     ]
 
 

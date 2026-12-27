@@ -706,7 +706,8 @@ passwords, send data and extend this mode. Use it for a limited time.
   restart of arbora. Look at the target first: the change may be there already. After you
   approved one call and it was answered, the tool is covered again.
 - It takes the place of one approval. Your rights, the console step, the operations that only
-  a person may do on the approval page, a rule for two people, a rule that can not be read,
+  a person may do on the approval page, a rule for two people, every approval rule that an
+  operator stored (a request says `above_every_bypass`), a rule that can not be read,
   and a server set to `all` in `FLEET_ALWAYS_ASK` stay as they are.
 - `approvals.bypass.get` says whether it is on, for which session, until when and what it
   covers. Other people see only that somebody has it on.

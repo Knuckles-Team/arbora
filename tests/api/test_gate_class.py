@@ -140,13 +140,16 @@ def test_engine_gate_reader_maps_the_decision_answer_and_unresolved_is_strict() 
         },
         "open.op": {"gate": "unresolved", "gate_class": None, "approver_roles": []},
         "free.op": {"gate": "none", "gate_class": None, "approver_roles": []},
+        "who wrote it": [],
     }
     sent: list[tuple[str, dict[str, Any], str]] = []
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
         require_own(method, params)
         sent.append((method, params, tenant))
-        return answers[params["request"]["operation"]]
+        return answers[
+            params.get("request", {"operation": "who wrote it"})["operation"]
+        ]
 
     reader = engine_gate_reader(send)
     gate = asyncio.run(resolve_gate(reader, "deploy.promotions.apply", "tenant-a"))
@@ -161,6 +164,8 @@ def test_engine_gate_reader_maps_the_decision_answer_and_unresolved_is_strict() 
         {"request": {"operation": "deploy.promotions.apply"}},
         "tenant-a",
     )
+    # The rule says nothing about who wrote it, so it counts as an operator's.
+    assert gate.by_operator is True
     # Unresolved is no answer, so the strict default applies.
     assert asyncio.run(resolve_gate(reader, "open.op", "tenant-a")) == STRICT_DEFAULT
     # An explicit engine ``none`` is the graph's answer: no approval, never strict.

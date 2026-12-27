@@ -61,7 +61,8 @@ def _answer(
     async def verdict(*_: Any) -> str:
         if cause == "unreadable":
             raise RuntimeError("no verdict")
-        return Verdict("require_confirmation", cause)
+        verdicts = {"allow": "allow"}
+        return verdicts.get(str(cause), Verdict("require_confirmation", cause))
 
     shape = {"params": _Entry} if op_id == "memory.write" else {}
     services, runtime, audit, *_ = setup_services(
@@ -385,6 +386,30 @@ def test_an_operators_rule_counts_also_for_what_a_person_asked_for(
     if op_id in {"agents.autonomy.stop", "agents.tasks.cancel"}:
         assert answer.code == "OK"
         return
+    assert answer.code == "CONFIRMATION_REQUIRED"
+    assert answer.details["cause"] == "stored_rule"
+
+
+# spec: ARBORA-OPS-R918.2
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {},
+        {"principal_kind": "service"},
+        {"delegated": True},
+        {"own_request": False},
+    ],
+    ids=["a person", "a service", "a delegated agent", "a step of a run or a program"],
+)
+def test_an_operators_rule_holds_whoever_asks(
+    monkeypatch: pytest.MonkeyPatch, facts: dict[str, Any]
+) -> None:
+    """The engine allows the action, and still the rule asks first."""
+    free, _events = _answer(monkeypatch, "notes.keep", facts, cause="allow")
+    assert free.code == "OK"
+    answer, _events = _answer(
+        monkeypatch, "notes.keep", facts, cause="allow", rule=engine_gate
+    )
     assert answer.code == "CONFIRMATION_REQUIRED"
     assert answer.details["cause"] == "stored_rule"
 

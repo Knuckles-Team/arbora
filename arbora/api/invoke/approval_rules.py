@@ -29,12 +29,16 @@ from typing import Any
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.gate_class import ALLOWED_BY_THE_HOST
 from arbora.api.invoke.hidden_removals import may_remove, removal_class
+from arbora.api.invoke.rule_origin import (
+    RuleOrigin,
+    origin_properties,
+    rule_node_id,
+)
 from arbora.observability.boot_phases import boot_mark
 
 __all__ = [
     "OPERATOR_ROLE",
     "default_rules",
-    "rule_node_id",
     "rule_properties",
     "seed_marker",
     "SeedUnavailable",
@@ -46,14 +50,9 @@ logger = logging.getLogger(__name__)
 #: The role a human operator of the tenant holds; the default rules name it.
 OPERATOR_ROLE = "operator"
 _EXPIRY_MS = 24 * 60 * 60 * 1000
-_PREFIX = "approval-rule:default:"
 
 #: ``send(method, params)`` reaches the tenant graph as the process principal.
 Send = Callable[[str, dict[str, Any]], Awaitable[Any]]
-
-
-def rule_node_id(tenant: str, op_id: str) -> str:
-    return f"{_PREFIX}{tenant}:{op_id}"
 
 
 #: Operations whose name decides: money always, and what root of the host allowed.
@@ -125,7 +124,8 @@ def default_rules(
                 quorum=1,
                 gate_class=gate_class,
                 expiry_ms=_EXPIRY_MS,
-            ),
+            )
+            | origin_properties(RuleOrigin.DEFAULT),
         )
         for op in operations
         for kind, gate_class in _kinds(op)

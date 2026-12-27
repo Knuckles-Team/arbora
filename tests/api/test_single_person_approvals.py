@@ -304,7 +304,13 @@ class Door:
         async def reader(_op: str, _tenant: str) -> dict[str, Any]:
             answer = "two_person" if self.gate.two_person else "single"
             expires = self.gate.expires_in_ms
-            return {**self.gate.as_grant(), "gate": answer, "expires_in_ms": expires}
+            origin = {True: "operator", False: "default"}[self.gate.by_operator]
+            return {
+                **self.gate.as_grant(),
+                "gate": answer,
+                "expires_in_ms": expires,
+                "origin": origin,
+            }
 
         self.reader = reader
         self.check = approval_check(self.leases, people, gate=reader)

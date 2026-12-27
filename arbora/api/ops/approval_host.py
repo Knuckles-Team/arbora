@@ -339,6 +339,7 @@ class Approvals:
             "quorum": 2 if gate.two_person else 1,
             "gate_class": gate.gate_class,
             "expiry_ms": gate.expires_in_ms,
+            "above_every_bypass": gate.by_operator,
         }
 
     async def _gate_now(self, op_id: str, subject: str, tenant: str) -> GateResolution:
