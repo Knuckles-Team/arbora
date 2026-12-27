@@ -16,6 +16,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping
+from functools import partial
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -46,7 +47,7 @@ from arbora.api.ops.approval_host import (
     approvals_of,
     refused,
 )
-from arbora.api.ops.approval_pages import ApprovalPages
+from arbora.api.ops.approval_pages import ApprovalPages, read_items
 from arbora.api.registry import OpSpec, PrincipalRule
 from arbora.core.all_pages import all_pages
 from arbora.run_origin import acts_in_run
@@ -127,6 +128,8 @@ class ApprovalsListResult(Params):
     auto_approved: list[dict[str, Any]] | None = None
     #: Why that part is missing, when it could not be read.
     auto_approved_note: str | None = None
+    #: How many records on the way are damaged; arbora's log names each.
+    not_readable: int = 0
 
 
 class ApprovalsGetParams(Params):
@@ -398,23 +401,18 @@ def _pages(context: Any, params: Mapping[str, Any]) -> ApprovalPages:
     """The items that the request asks for, of those that the caller may see."""
     now_ms = _now_ms(context)
 
-    def shown(lease: Mapping[str, Any]) -> dict[str, Any] | None:
-        item = _item(lease, now_ms)
-        wanted = _is_asked_for(item, params) and _visible(item, context.caller)
-        return item if wanted else None
+    def shown(item: dict[str, Any]) -> bool:
+        return _is_asked_for(item, params) and _visible(item, context.caller)
 
-    return ApprovalPages(_leases(context), context.caller.tenant, shown)
+    read = partial(_item, now_ms=now_ms)
+    return ApprovalPages(_leases(context), context.caller.tenant, read, shown)
 
 
 async def _found(
-    context: Any, params: Mapping[str, Any]
+    pages: ApprovalPages, params: Mapping[str, Any]
 ) -> tuple[list[tuple[Mapping[str, Any], dict[str, Any]]], str | None]:
     """The items of the request, and where the next ones begin; ``None`` at the end."""
-    pages, cursor, limit = (
-        _pages(context, params),
-        params.get("cursor"),
-        params["limit"],
-    )
+    cursor, limit = params.get("cursor"), params["limit"]
     if params.get("state"):
         return await pages.of_status(_STATUS_OF[params["state"]], cursor, limit)
     try:
@@ -427,10 +425,12 @@ async def handle_approvals_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Pending, decided and expired items the caller may see, filtered."""
-    found, cursor = await _found(context, params)
+    pages = _pages(context, params)
+    found, cursor = await _found(pages, params)
     items = await _all_checked(context, found)
     own = await _ran_for(context, params["limit"])
-    return {"items": items, "next_cursor": cursor, **own}
+    seen = {"next_cursor": cursor, "not_readable": pages.not_readable}
+    return {"items": items, **seen, **own}
 
 
 _NOT_READABLE = "What arbora approved in your place can not be read now."
@@ -466,6 +466,15 @@ async def handle_approvals_get(
     return {"item": {**shown, "decide": await _answers(context, lease, item)}}
 
 
+def _is_open(item: Mapping[str, Any]) -> bool:
+    return item["state"] == "pending"
+
+
+def _dated_item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
+    issued = int(lease.get("issued_at_ms") or 0)
+    return {**_item(lease, now_ms), "issued_at_ms": issued}
+
+
 async def _open_items(context: Any, now_ms: int) -> list[tuple[dict[str, Any], int]]:
     """Every item that waits, with the time it was asked; the list is read to its end."""
 
@@ -481,8 +490,9 @@ async def _open_items(context: Any, now_ms: int) -> list[tuple[dict[str, Any], i
     leases = [
         lease async for page in all_pages(read) for lease in page.get("leases") or ()
     ]
-    rows = [(_item(one, now_ms), int(one.get("issued_at_ms") or 0)) for one in leases]
-    return [(item, issued) for item, issued in rows if item["state"] == "pending"]
+    read = partial(_dated_item, now_ms=now_ms)
+    waiting = [row[1] for row in read_items(leases, read)]
+    return [(item, item["issued_at_ms"]) for item in waiting if _is_open(item)]
 
 
 async def _digest_counts(

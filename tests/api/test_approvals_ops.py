@@ -84,6 +84,31 @@ def _list(context: Any, **params: Any) -> list[dict[str, Any]]:
 
 
 # spec: ARBORA-OPS-R918.1
+@pytest.mark.parametrize("status", [None, "pending"])
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"expires_at_ms": "soon"},
+        {"hard_expires_at_ms": [1]},
+        {"grant": {"approver_roles": 7}},
+    ],
+)
+def test_a_damaged_item_hides_no_other(
+    broken: dict[str, Any], status: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    leases = _Leases.checked(_now, PEOPLE)
+    bad, good = leases.add("bad"), leases.add("good")
+    leases.rows[bad].update(broken)
+    editor = _context(leases, "ed-1", "editors")
+    asked = {"limit": 50, **({"state": status} if status else {})}
+    answer = _run(approvals.handle_approvals_list(editor, asked, None))  # type: ignore[arg-type]
+    assert [item["approval_id"] for item in answer["items"]] == [good]
+    assert answer["not_readable"] == 1 and bad in caplog.text
+    counts = _run(approvals.handle_approvals_digest(editor, {"since_ms": 0}, None))  # type: ignore[arg-type]
+    assert [row["pending"] for row in counts["by_class"]] == [1]
+
+
+# spec: ARBORA-OPS-R918.1
 def test_list_filters_by_gate_class_and_approver_role() -> None:
     leases = _Leases.checked(_now, PEOPLE)
     pub = leases.add("pub")
