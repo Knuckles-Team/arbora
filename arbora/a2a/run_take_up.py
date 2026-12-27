@@ -54,11 +54,16 @@ def _own(item: Mapping[str, Any]) -> str:
     return str(item["work_item_id"])
 
 
+def _is_held_back(item: Mapping[str, Any]) -> bool:
+    """Whether the run is paused, or waits for its person and then never begins anew."""
+    return work_items.paused_at(item) is not None or bool(work_items.waits_of(item))
+
+
 def _was_left_in_pause(item: Mapping[str, Any]) -> bool:
     """Whether nobody renewed the hold of a first run after its last pause had ended."""
     ended = work_items.pause_ends_of(item).get(_own(item))
     until = item.get("lease_expires_at_ms")
-    if ended is None or work_items.paused_at(item) is not None:
+    if ended is None or _is_held_back(item):
         return False
     return isinstance(until, int) and until - _HOLD_MS <= ended
 
@@ -89,7 +94,12 @@ def end_of_left(
     since = work_items.paused_at(item)
     if since is not None:
         return RunEnd.PAUSED_TOO_LONG if too_long(since) else None
-    return INTERRUPTED if _is_over(item, now_ms) else None
+    return INTERRUPTED if _is_given_up(item, now_ms) else None
+
+
+def _is_given_up(item: Mapping[str, Any], now_ms: int) -> bool:
+    """Whether the run is over; one that waits for its person goes on after the decision."""
+    return not work_items.waits_of(item) and _is_over(item, now_ms)
 
 
 def _is_over(item: Mapping[str, Any], now_ms: int) -> bool:

@@ -722,6 +722,7 @@ HOST_PORT_FIELDS: tuple[str, ...] = (
     "step_gate",
     "alternatives",
     "program_workers",
+    "cut_off_calls",
     "caller",
     "engine_decision",
     "decision",

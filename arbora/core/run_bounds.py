@@ -55,6 +55,11 @@ class ProgramLimits(BaseModel):
     printed_chars: int = Field(default=4_000, ge=1)
     #: Programs with a fault, one after the other, before the run ends.
     faults: int = Field(default=10, ge=1)
+    #: Seconds that a program waits in its place for the word of a person, and how many
+    #: programs of this process may wait so. Past either the run is put aside, and it goes
+    #: on after the decision (ARBORA-PTE-R005.1).
+    wait_seconds: float = Field(default=900.0, ge=0, allow_inf_nan=False)
+    waiting: int = Field(default=32, ge=0)
     #: Layers of its process without which no program runs (ARBORA-PTE-R008).
     layers: tuple[str, ...] = ()
 

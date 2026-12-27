@@ -484,7 +484,7 @@ async def _call_native_intent(
         _emit_native_intent_event(name, run_id, shown, sent, emit, said)
         return sent
 
-    payload = await after_decision(approved, sent, payload)
+    payload = await after_decision(approved, name, sent, payload)
     require_ready(kwargs, payload)
     return payload
 
@@ -1092,6 +1092,7 @@ def _register_graph_tool_surface(
             operation_services=invocation.services,
             operation_authenticator=invocation.authenticator,
             task_plan_config=invocation.task_plan_config,
+            engine_names_runs=True,
             hosted_invocation=invocation if invocation.task_plan_config else None,
         )
         invocation.mount_acp_on_mcp(mcp, host)

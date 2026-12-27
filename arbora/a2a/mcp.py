@@ -23,6 +23,7 @@ def register_a2a_routes(
     operation_services: InvokeServices,
     operation_authenticator: AmbientHTTPAuthenticator,
     task_plan_config: Any = None,
+    engine_names_runs: bool = False,
     hosted_invocation: Any = None,
 ) -> None:
     """Serve the card and ``/a2a``; both need the registry of operations.
@@ -32,6 +33,7 @@ def register_a2a_routes(
     authority = service.authority
     if isinstance(authority, WorkItemA2AAuthority):
         authority.task_plan_config = task_plan_config
+        authority.engine_names_runs = engine_names_runs
         authority.hosted_invocation = hosted_invocation
         authority.runs.declared = declared_by(operation_services.runtime)
     card_handler, rpc_handler = create_a2a_handlers(

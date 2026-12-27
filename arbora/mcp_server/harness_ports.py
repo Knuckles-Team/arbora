@@ -72,6 +72,7 @@ def build_host_ports(
     from arbora.fleet import client_toolsets
     from arbora.fleet.budgeted_model import BudgetedTools
     from arbora.fleet.gated_model import current_run, model_resolver
+    from arbora.mcp_server.cut_off_calls import CutOff
     from arbora.run_records import RUN_RECORDS
     from arbora.tree_budgets import TreeBudgets
 
@@ -125,6 +126,9 @@ def build_host_ports(
         "alternatives": RunWays(),
         # One pool for this process: runs, programs of a caller and the recursive runner.
         "program_workers": ProgramWorkers(),
+        "cut_off_calls": CutOff(
+            harness_host.intent_call(host.caches.tools, emit), current_run
+        ),
         "agent_steps": partial(run_agent_step, lambda: host.runs.a2a.authority),
         **_ecosystem_ports(host, services, emit),
     }

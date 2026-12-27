@@ -34,6 +34,7 @@ from .run_end_notes import kept_run, note_of, refusal_part
 from .run_events import nothing_said
 from .run_session import owner_session, run_ends_at, working_session, works_in
 from .run_stop import RunStops
+from .run_waits import RunPutAside, WaitingPlaces, let_go, waits_of_run
 from .run_worker import INTERRUPTED
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
@@ -76,6 +77,10 @@ def _refusal_reason(failed: Exception) -> str | None:
 def _state_of(failed: Exception) -> RequestedOutcome:
     """The state of a run without a result, from the closed list of its ends."""
     return failed.state if isinstance(failed, RunEnded) else "failed"
+
+
+#: The failure of an attempt that is none: the run waits for the word of its person.
+_PUT_ASIDE = "put aside"
 
 
 def _renew_hold(work_engine: Any, item_id: str, claim: Any) -> None:
@@ -166,6 +171,24 @@ class _Attempt(NamedTuple):
     failure: str | None = None
 
 
+def _attempt_without_result(exc: Exception, item_id: str, own: str) -> _Attempt:
+    """The attempt of a run that failed, or that was put aside and has not ended."""
+    if isinstance(exc, RunPutAside):
+        return _Attempt("failed", None, None, exc.usage, None, _PUT_ASIDE)
+    from arbora.agent_runs import failed_run_usage
+
+    kind = type(exc).__name__
+    logger.warning("A2A run %s failed: %s: %s", item_id, kind, str(exc)[:300])
+    return _Attempt(
+        _state_of(exc),
+        None,
+        persistence_reference("error", kind, namespace="arbora-a2a"),
+        failed_run_usage(exc, own),
+        None,
+        _refusal_reason(exc),
+    )
+
+
 def _refused_attempt(reason: str, usage: Any = None) -> _Attempt:
     """The failed attempt of a run whose person may not go on."""
     error = persistence_reference("error", reason, namespace="arbora-a2a")
@@ -225,6 +248,7 @@ class RunLifecycle:
         outputs: Any,
         push: _Callable[[], Any],
         task_plan_config: _Callable[[], Any],
+        native_runs: _Callable[[], bool],
         agents: Any,
         history: Any = None,
         pauses: Any = None,
@@ -234,6 +258,7 @@ class RunLifecycle:
         self._history = history
         #: Holds a run that a person has paused (ARBORA-CAPACITY-R756.1).
         self._pauses = pauses
+        self._places = WaitingPlaces()
         self._get_executor = executor
         self._get_clock = clock
         self._get_delegation_reader = delegation_reader
@@ -252,6 +277,7 @@ class RunLifecycle:
         agents.use_stops(self.stops.everywhere)
         self._get_push = push
         self._get_task_plan_config = task_plan_config
+        self._native_runs = native_runs
         #: The one check of an agent before its model is called.
         self._agents = agents
 
@@ -318,6 +344,14 @@ class RunLifecycle:
             work_engine, item_id, agent_name, run_session
         )
         tools = _delegated_tools(checked.tools, delegated_operations)
+        waits = await self._waits_of(
+            work_engine,
+            item_id,
+            claim,
+            checked,
+            task_id=task_id,
+            context_id=context_id,
+        )
         with ExitStack() as scopes:
             self._enter_scopes(
                 scopes,
@@ -333,6 +367,7 @@ class RunLifecycle:
                 observer=observer,
                 subset=subset,
                 definition=dataclasses.replace(checked, tools=tools),
+                waits=waits,
             )
             return await self._agent_executor().execute_agent(
                 AgentExecutionRequest(
@@ -344,6 +379,24 @@ class RunLifecycle:
                 ),
                 session=run_session,
             )
+
+    async def _waits_of(
+        self, work_engine: Any, item_id: str, claim: Any, checked: Any, **names: str
+    ) -> Any:
+        """The questions that the calls of this run wait for."""
+        from arbora import work_items
+
+        # Only a first run is taken up again, and only its own record keeps its work.
+        first = not getattr(checked, "is_step", False)
+        read = partial(work_items.get_work_item, work_engine, item_id)
+        return await waits_of_run(
+            self._get_events(),
+            read,
+            claim,
+            self._places,
+            parks=self._native_runs() and first,
+            **names,
+        )
 
     def _enter_scopes(
         self,
@@ -361,13 +414,14 @@ class RunLifecycle:
         observer: Any,
         subset: Any,
         definition: Any,
+        waits: Any,
     ) -> None:
         """Enter the owner, claim and stream scopes one run executes inside."""
         from arbora import work_items
         from arbora.agent_runs import native_run_scope, native_stream_scope
         from arbora.current_plan_publication import bind_admitted_claim
 
-        native = self._get_task_plan_config() is not None
+        native = self._native_runs()
         scopes.enter_context(acting_scope)
         scopes.enter_context(no_line())
         scopes.enter_context(
@@ -386,9 +440,10 @@ class RunLifecycle:
                 definition=definition,
                 history=self._history,
                 pauses=self._pauses,
+                waits=waits,
             )
         )
-        if native:
+        if self._get_task_plan_config() is not None:
             scopes.enter_context(
                 bind_admitted_claim(
                     work_engine,
@@ -905,9 +960,9 @@ class RunLifecycle:
             run_id=run_id,
             **run,
         )
-        if attempt.failure == TAKEN_OVER:
+        if attempt.failure in (TAKEN_OVER, _PUT_ASIDE):
             # The run belongs to whoever claims it next; this worker writes nothing more.
-            await self._say_who_holds(item_id, claim)
+            await self._handed_on(work_engine, item_id, claim, attempt.failure)
             return attempt.usage
         attempt = attempt._replace(reply=hidden(attempt.reply))
         own = run_id or task_id
@@ -933,6 +988,15 @@ class RunLifecycle:
             completion_kwargs=self._completion_kwargs(attempt.usage, own),
         )
         return attempt.usage
+
+    async def _handed_on(
+        self, work_engine: Any, item_id: str, claim: Any, why: str
+    ) -> None:
+        """The run has not ended: another worker has it, or it waits for its person."""
+        if why == _PUT_ASIDE:
+            await asyncio.to_thread(let_go, work_engine, item_id, claim)
+        else:
+            await self._say_who_holds(item_id, claim)
 
     async def _say_who_holds(self, item_id: str, claim: Any) -> None:
         """Log this worker and the run as it is now, so that lost work can be followed."""
@@ -1154,7 +1218,7 @@ class RunLifecycle:
 
     def _completion_kwargs(self, usage: Any, run_id: str) -> dict[str, Any]:
         """The run completion receipt a native task plan commits with its result."""
-        if self._get_task_plan_config() is None:
+        if not self._native_runs():
             return {}
         return {
             "run_completion": {
@@ -1208,25 +1272,9 @@ class RunLifecycle:
                 output if isinstance(output, str) and output else None,
             )
         except Exception as exc:
-            logging.getLogger(__name__).debug(
-                "a failed run is a failed task", exc_info=True
-            )
-            logging.getLogger(__name__).warning(
-                "A2A run %s failed: %s: %s", item_id, type(exc).__name__, str(exc)[:300]
-            )
-            from arbora.agent_runs import failed_run_usage
-
+            logger.debug("a run without a result", exc_info=True)
             self.outputs.forget(task_id)
-            return _Attempt(
-                _state_of(exc),
-                None,
-                persistence_reference(
-                    "error", type(exc).__name__, namespace="arbora-a2a"
-                ),
-                failed_run_usage(exc, run_id or task_id),
-                None,
-                _refusal_reason(exc),
-            )
+            return _attempt_without_result(exc, item_id, run_id or task_id)
 
     async def _end_stream(
         self,

@@ -46,8 +46,10 @@ class EngineHostCheckpoint:
             "lease_epoch": claim["lease_epoch"],
             "fencing_token": claim["fencing_token"],
         }
+        # The run stays the same when another claim goes on with it. Each read and write
+        # names the live fence itself, so an earlier holder reaches nothing.
         self.admission_identity = _digest(
-            json.dumps([owner.run_id, owner.work_item_id, *self._fence.values()])
+            json.dumps([owner.run_id, owner.work_item_id])
         )
 
     async def restore(self) -> str | None:
@@ -100,7 +102,16 @@ class EngineHostCheckpoint:
             await self.restore()
         owner = self._owner
         digest = _digest(content)
-        key = _digest(json.dumps([self.admission_identity, self._revision, digest]))
+        key = _digest(
+            json.dumps(
+                [
+                    self.admission_identity,
+                    *self._fence.values(),
+                    self._revision,
+                    digest,
+                ]
+            )
+        )
         request = {
             "context_id": owner.context_id,
             "expected_revision": self._revision,

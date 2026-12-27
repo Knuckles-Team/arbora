@@ -351,6 +351,8 @@ class WorkItemA2AAuthority:
         # holds a reference so a running turn is never garbage collected.
         self._detached: set[asyncio.Task[Any]] = set()
         self.task_plan_config = task_plan_config
+        #: Set by the served host: its engine names the item of each run.
+        self.engine_names_runs = False
         self.hosted_invocation = hosted_invocation
         #: Writes the team records and applies the coordination decision at admission
         #: (ARBORA-OPS-R877); ``None`` until the host binds one.
@@ -370,6 +372,7 @@ class WorkItemA2AAuthority:
             outputs=self.outputs,
             push=lambda: self.push,
             task_plan_config=lambda: self.task_plan_config,
+            native_runs=lambda: self.native_runs,
             agents=self.agents,
             history=RunHistory(
                 list_page=self._conversation_page,
@@ -438,6 +441,14 @@ class WorkItemA2AAuthority:
         ):
             raise A2AInvalid("idempotency_key_invalid", field="idempotency_key")
         return task_id_of(tenant, owner_ref, rendered)
+
+    @property
+    def native_runs(self) -> bool:
+        """Whether the engine names the item of each run, and so keeps its checkpoints.
+
+        A served host always works so (ARBORA-PTE-R005.1); a task plan needs it too.
+        """
+        return self.engine_names_runs or self.task_plan_config is not None
 
     @staticmethod
     def _work_item_id(task_id: str) -> str:
@@ -619,12 +630,9 @@ class WorkItemA2AAuthority:
     ) -> tuple[str, bool]:
         from arbora import work_items
 
-        native = self.task_plan_config is not None
+        native = self.native_runs
+        self._require_plan_config()
         if native:
-            from arbora.core.task_plan_config import TaskPlanConfig
-
-            if not isinstance(self.task_plan_config, TaskPlanConfig):
-                raise TypeError("trusted TaskPlanConfig is required")
             metadata = {**metadata, "a2a_run_id": task_id}
         from medulla import EngineResponseError
 
@@ -650,6 +658,13 @@ class WorkItemA2AAuthority:
             _refuse_submission(exc)
             raise
 
+    def _require_plan_config(self) -> None:
+        from arbora.core.task_plan_config import TaskPlanConfig
+
+        config = self.task_plan_config
+        if config is not None and not isinstance(config, TaskPlanConfig):
+            raise TypeError("trusted TaskPlanConfig is required")
+
     async def run_of_key(self, key: str) -> dict[str, Any] | None:
         """The item of the run that this caller started with ``key``, if there is one."""
         session = self._session(OWN_WORK_SCOPE)
@@ -665,7 +680,7 @@ class WorkItemA2AAuthority:
         A native run gets its item id from the engine, so the item is found by its run
         id. Any other item has the id that arbora gave it.
         """
-        named = self._work_item_id(task_id) if self.task_plan_config is None else ""
+        named = "" if self.native_runs else self._work_item_id(task_id)
         match = {"a2a_schema": _A2A_METADATA_SCHEMA}
         tenant = str(session.tenant)
         return item_of_run(work_engine, tenant, task_id, item_id=named, match=match)
@@ -796,10 +811,7 @@ class WorkItemA2AAuthority:
             owner_ref=owner_ref,
             request_digest=request_digest,
         )
-        if (
-            self.task_plan_config is not None
-            and item["metadata"].get("a2a_run_id") != run_id
-        ):
+        if self.native_runs and item["metadata"].get("a2a_run_id") != run_id:
             raise A2AIdempotencyConflict("A2A native run identity conflicts")
         return item
 
@@ -1158,7 +1170,7 @@ class WorkItemA2AAuthority:
             metadata=metadata,
         )
         run_id = task_id
-        if self.task_plan_config is not None:
+        if self.native_runs:
             task_id = item_id
         if item_id != self._work_item_id(task_id):
             raise RuntimeError("canonical A2A WorkItem returned an invalid identity")
@@ -1227,7 +1239,7 @@ class WorkItemA2AAuthority:
         """Keep native receipt attachment separate from dispatch control flow."""
         task = self.project_held(item, task_id=task_id)
         task.metadata["arbora"].update(_next_step(item))
-        if self.task_plan_config is not None:
+        if self.native_runs:
             await self._attach_run_usage(task, item, session)
         elif usage is not None:
             task.metadata["arbora"]["usage"] = {

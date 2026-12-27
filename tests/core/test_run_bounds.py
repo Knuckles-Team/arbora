@@ -135,6 +135,8 @@ def test_each_bound_of_a_program_comes_from_the_operator(
         "printed_chars": 44,
         "faults": 5,
         "layers": ["filter"],
+        "wait_seconds": 6.5,
+        "waiting": 7,
     }
     # A bound that is added later has to be set here too.
     assert limits.keys() == ProgramLimits.model_fields.keys()
@@ -146,6 +148,8 @@ def test_each_bound_of_a_program_comes_from_the_operator(
         plan = {"tasks": [task], "output_task_id": "a", "plan_digest": "d"}
         plan |= {"max_concurrency": 1, "max_steps": 1}
         plan = within_bounds(run_plan_for(plan, "m"), config)
+    # Arbora itself counts how long a program waits for a person (ARBORA-PTE-R005.1).
+    assert (limits.pop("wait_seconds"), limits.pop("waiting")) == (6.5, 7)
     program = dataclasses.asdict(plan.harness.program)
     assert program.pop("memory_bytes") == 32 * 1024 * 1024
     assert program | {"memory_mb": 32} == limits | {"layers": ("filter",)}

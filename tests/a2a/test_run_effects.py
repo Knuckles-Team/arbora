@@ -39,6 +39,8 @@ PORTS = {
     "confirm": "operation",
     # Starts the agent of a step, as a run of its own for the same person.
     "agent_steps": "asks",
+    # Sends the approved call of a run that goes on, by the way of every served verb.
+    "cut_off_calls": "asks",
     # The run's own record. The engine checks owner and fence of each write.
     "checkpoint_store": "record",
     "scaffold_publication": "record",
@@ -65,7 +67,12 @@ PORTS = {
     "run_history": "reads",
     "ecosystem_brief": "reads",
     "ecosystem_look": "reads",
+    # Data of this process, and its closed processes for programs.
+    "alternatives": "reads",
+    "program_workers": "reads",
     "run_memory": "unbound",
+    "call_effect": "unbound",
+    "more_changes": "unbound",
 }
 
 

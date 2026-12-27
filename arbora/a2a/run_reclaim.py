@@ -6,6 +6,9 @@ run as failed with the reason ``RUN_INTERRUPTED``: no step is repeated and no ru
 active for good. It holds no state that correctness depends on: the item, its lease
 fence, the delegation and the event log live in the engine.
 
+A run that waits for the word of its person is left alone until its questions are decided.
+Then it goes on from its checkpoint (ARBORA-PTE-R005.1).
+
 ``resumes`` lets it take the run up again from its checkpoint instead
 (ARBORA-A2A-R001.2.2). The served host does not set it before the limits of a run live in
 the engine (ARBORA-A2A-R034), because a resumed run would get its budget anew.
@@ -39,6 +42,7 @@ from .run_delegation import (
     delegation_refused,
 )
 from .run_take_up import end_of_left
+from .run_waits import all_decided
 from .run_worker import INTERRUPTED, held_claim
 
 __all__ = [
@@ -57,6 +61,9 @@ _HELD = frozenset({"leased", "running"})
 #: The states of an item that no worker holds and that has not ended.
 _WAITING = frozenset({"submitted", "ready"})
 _PAGE = 100
+#: No end: the questions of the run are decided, and it goes on from its checkpoint.
+_DECIDED = "decided"
+_GOES_ON = (frozenset({_DECIDED}), frozenset({_DECIDED, INTERRUPTED}))
 _HOLD_MS = int(work_items.RUN_HOLD_SECONDS * 1000)
 DEFAULT_POLL_INTERVAL_S = 2.0
 _POLL_RANGE = (0.1, 60.0)
@@ -123,6 +130,10 @@ class ExpiredLeaseCandidates:
         )
 
 
+def _person_of(item: Mapping[str, Any]) -> str:
+    return str((item.get("submitter") or {}).get("principal") or "")
+
+
 def _free_from(item: Mapping[str, Any]) -> Any:
     """When no worker holds an unfinished item any more, in milliseconds; else ``None``."""
     if item.get("status") in _HELD:
@@ -161,7 +172,8 @@ class A2ARunReclaimConsumer:
         self._emit = emit or (lambda _event, _fields: None)
         self._poll = poll_interval_s
         self._lease_ttl_s = lease_ttl_s
-        self._resumes = resumes
+        #: Why a run goes on from its checkpoint instead of its end.
+        self._goes_on = _GOES_ON[resumes]
         self._task: asyncio.Task[None] | None = None
 
     async def reclaim(self, candidate: ReclaimCandidate) -> ReclaimOutcome:
@@ -170,7 +182,7 @@ class A2ARunReclaimConsumer:
         item_id = str(item["work_item_id"])
         engine = self._engine()
         with use_session(candidate.session):
-            why = await self._end_of(engine, candidate)
+            why = await self._why(engine, candidate)
             if why is None:
                 return ReclaimOutcome(item_id, "left")
             try:
@@ -189,7 +201,7 @@ class A2ARunReclaimConsumer:
         self, engine: Any, candidate: ReclaimCandidate, claim: Any, why: str
     ) -> ReclaimOutcome:
         item, session = candidate.item, candidate.session
-        if why == INTERRUPTED and self._resumes:
+        if why in self._goes_on:
             return await self._resume(engine, item, claim, session)
         item_id = str(item["work_item_id"])
         reason = await self._authority.end_interrupted(
@@ -198,8 +210,14 @@ class A2ARunReclaimConsumer:
         self._emit("a2a_run_interrupted", {"work_item_id": item_id, "reason": reason})
         return ReclaimOutcome(item_id, "interrupted")
 
+    async def _why(self, engine: Any, candidate: ReclaimCandidate) -> str | None:
+        """Why the run is taken up: its end, or that its person decided."""
+        end = await self._end_of(engine, candidate)
+        goes_on = end is None and await self._may_go_on(candidate)
+        return _DECIDED if goes_on else end
+
     async def _end_of(self, engine: Any, candidate: ReclaimCandidate) -> str | None:
-        """Why the run ends; ``None`` while it is paused, for itself or by its first run."""
+        """Why the run ends; ``None`` while it is paused or waits for its person."""
         item, session = candidate.item, candidate.session
         first_of = partial(self._authority._admitted_item, engine, session)
         pauses, now_ms = self._authority.runs._pauses, int(self._clock() * 1000)
@@ -207,14 +225,24 @@ class A2ARunReclaimConsumer:
             end_of_left, item, first_of, pauses.too_long, now_ms
         )
         since = work_items.paused_at(item)
-        if why is not None or since is None:
+        if why is not None or (since is None and not work_items.waits_of(item)):
             return why
-        person = str((item.get("submitter") or {}).get("principal") or "")
+        person = _person_of(item)
         if await pauses.stopped_for(str(session.tenant), person):
             return CANCELLED
+        if since is None:
+            return None
         run_id = work_items.run_id_of(item)
         await pauses.remind(person, run_id, str(item["work_item_id"]), since)
         return None
+
+    async def _may_go_on(self, candidate: ReclaimCandidate) -> bool:
+        """Whether the run only waited for its person, and every question is decided."""
+        item = candidate.item
+        if not work_items.waits_of(item) or work_items.paused_at(item) is not None:
+            return False
+        person, tenant = _person_of(item), str(candidate.session.tenant)
+        return await all_decided(self._authority.questions, tenant, person, item)
 
     async def _resume(
         self, engine: Any, item: Mapping[str, Any], claim: Any, session: Any

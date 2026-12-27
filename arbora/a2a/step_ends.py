@@ -50,7 +50,7 @@ _NOT_KNOWN = MappingProxyType(
 
 def step_task_id(authority: Any, item_id: str, known: str) -> str:
     """The name of the task of an agent: the engine gives it for a planned run."""
-    planned = authority.task_plan_config is not None and item_id
+    planned = authority.native_runs and item_id
     return item_id if planned else known
 
 

@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Any, NoReturn
 
 from arbora.core.run_end import CANCELLED, RunEnd
+from arbora.work_items import WAITS_KEY
 
 from .event_log import EVENT_SEQ_KEY, EVENTS_LOST_KEY, FAILURE_KEY
 from .run_delegation import DELEGATION_ENDED
@@ -122,7 +123,14 @@ _TEXT: Mapping[str, str] = MappingProxyType(
 )
 #: What the work on a run may change in its record. Owner, delegation, route and task stay.
 _WRITABLE = frozenset(
-    {EVENT_SEQ_KEY, EVENTS_LOST_KEY, FAILURE_KEY, QUESTIONS_KEY, DOUBTS_KEY}
+    {
+        EVENT_SEQ_KEY,
+        EVENTS_LOST_KEY,
+        FAILURE_KEY,
+        QUESTIONS_KEY,
+        DOUBTS_KEY,
+        WAITS_KEY,
+    }
 )
 #: A lease is renewed when a third of it has passed.
 _RENEW_PART = 3
