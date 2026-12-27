@@ -11,7 +11,6 @@ from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
-import acp
 from acp import schema
 
 from arbora.agent_runs import require_run_effect
@@ -22,7 +21,7 @@ from .bypass_here import NO_BYPASS_HERE, FolderBypass
 from .coding_session import EffectDecision
 from .effect_book import EffectBook
 from .effects import text_digest
-from .run_question import ONCE_OR_NOT, PersonsAnswer, whole_call
+from .run_question import ONCE_OR_NOT, PersonsAnswer, text_parts, whole_call
 
 __all__ = ["OutgoingCall", "Standing", "never_stands", "sending"]
 
@@ -78,14 +77,13 @@ class OutgoingCall:
         return [*ONCE_OR_NOT, always]
 
     def question(self) -> Any:
-        text = whole_call(self.call)
         return schema.ToolCallUpdate(
             tool_call_id=uuid4().hex,
             title=str(self.call.get("op") or self.call.get("intent") or "a call"),
             kind="other",
             status="pending",
             raw_input=dict(self.call),
-            content=[acp.tool_content(acp.text_block(text))],
+            content=text_parts(self.why, whole_call(self.call)),
         )
 
 

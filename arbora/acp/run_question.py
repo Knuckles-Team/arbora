@@ -21,7 +21,7 @@ from acp import schema
 
 from arbora.core.answer_json import answer_default
 
-__all__ = ["ONCE_OR_NOT", "PersonsAnswer", "RunQuestions", "whole_call"]
+__all__ = ["ONCE_OR_NOT", "PersonsAnswer", "RunQuestions", "text_parts", "whole_call"]
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,11 @@ def whole_call(call: Mapping[str, Any]) -> str:
     return json.dumps(call, indent=2, ensure_ascii=False, default=answer_default)
 
 
+def text_parts(*texts: str) -> list[Any]:
+    """The texts of a question, in the order in which the person reads them."""
+    return [acp.tool_content(acp.text_block(text)) for text in texts]
+
+
 def _question(
     item: Mapping[str, Any], sent: Mapping[str, Any]
 ) -> tuple[Any, dict[str, Any]]:
@@ -73,7 +78,7 @@ def _question(
         kind="other",
         status="pending",
         raw_input=dict(sent),
-        content=[acp.tool_content(acp.text_block(whole_call(sent)))],
+        content=text_parts(str(item["why_asked"]), whole_call(sent)),
     )
     return call, about
 

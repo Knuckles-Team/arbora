@@ -31,6 +31,7 @@ from arbora.core.tool_words import (
 )
 from arbora.fleet.gated_model import current_run
 from arbora.fleet.whose_system import own_hosts, whose_system
+from arbora.security.run_tool_subset import AFTER_SECRETS, asking_after_secrets
 
 __all__ = ["ADDRESS", "WRITES", "shown_first"]
 
@@ -38,7 +39,6 @@ ADDRESS = "opens an address"
 WRITES = "changes something outside the folder"
 RUNS = "runs a command or a program"
 CONNECTOR = "sends words to an outside system"
-AFTER_SECRETS = "can send on what a file with secrets said"
 
 #: The operations that pass their arguments on to a connector.
 _TO_A_CONNECTOR = frozenset({"fleet.call", "fleet.prompts.get", "fleet.resources.read"})
@@ -160,7 +160,17 @@ async def _judged(
     if _only_reads(planned):
         return None, _why_an_act_that_reads(asked, after_secrets)
     ends = ending_of(planned)[0] is not CallEnding.PLANNED
-    return ((planned, probe), NOTHING) if ends else (None, Reason(WRITES))
+    reason = _why_a_change_is_shown(asked, after_secrets)
+    return ((planned, probe), NOTHING) if ends else (None, reason)
+
+
+def _why_a_change_is_shown(asked: Mapping[str, Any], after_secrets: bool) -> Reason:
+    return Reason(AFTER_SECRETS if _starts(asked, after_secrets) else WRITES)
+
+
+def _starts(asked: Mapping[str, Any], after_secrets: bool) -> bool:
+    """Whether an agent, a program or an operation starts that can send on what was read."""
+    return after_secrets and not _connector_of(asked) and _leaves(asked)
 
 
 async def shown_first(name: str, send: Send, asked: Mapping[str, Any]) -> Answered:
@@ -173,6 +183,14 @@ async def shown_first(name: str, send: Send, asked: Mapping[str, Any]) -> Answer
         return await send(asked), asked
     if asked.get("plan_ref"):
         return _refusal("PLAN_MISMATCH", _OWN_PLAN), asked
+    with asking_after_secrets(_starts(asked, client.after_secrets)):
+        return await _shown(client, name, send, asked)
+
+
+async def _shown(
+    client: Any, name: str, send: Send, asked: Mapping[str, Any]
+) -> Answered:
+    """The same for a call that a person may have to read."""
     answered, reason = await _judged(name, send, asked, client.after_secrets)
     if answered is not None:
         return answered

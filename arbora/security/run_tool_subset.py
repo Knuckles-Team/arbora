@@ -7,6 +7,7 @@ subset from, so the door refuses a call outside it whatever the harness checks.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -17,6 +18,13 @@ _INSIDE_RUN: ContextVar[bool] = ContextVar("arbora_inside_agent_run", default=Fa
 _ITEM: ContextVar[str] = ContextVar("arbora_asking_run_item", default="")
 #: Which agent of which step makes this call, as the text that the approver reads.
 _AGENT: ContextVar[str] = ContextVar("arbora_asking_agent", default="")
+
+
+#: What a person reads before such a call starts, in the session and on the page.
+AFTER_SECRETS = (
+    "After a file with secrets: this agent, program or operation may send on what was read, "
+    "without asking again."
+)
 
 
 def asking_agent() -> str:
@@ -37,6 +45,17 @@ def run_tool_subset() -> tuple[str, ...]:
 def inside_agent_run() -> bool:
     """Whether this call is made by an agent's run, whoever the run's identity is."""
     return _INSIDE_RUN.get()
+
+
+@contextmanager
+def asking_after_secrets(starts: bool) -> Iterator[None]:
+    """Let an approver read :data:`AFTER_SECRETS` when the call ``starts`` such work."""
+    said = {**json.loads(_AGENT.get() or "{}"), "after_secrets": True}
+    token = _AGENT.set(json.dumps(said) if starts else _AGENT.get())
+    try:
+        yield
+    finally:
+        _AGENT.reset(token)
 
 
 def _item_inside(item: str) -> str:

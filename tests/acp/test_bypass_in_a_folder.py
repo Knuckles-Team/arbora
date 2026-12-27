@@ -19,10 +19,12 @@ from arbora.acp.dangers import (
 )
 from arbora.acp.effect_book import EffectBook, reads_secrets
 from arbora.acp.folder_run import FolderRun
+from arbora.api.ops.approval_content import circumstances
 from arbora.api.ops.registry_factory import served_registry
 from arbora.fleet import whose_system
 from arbora.folder_runs import SECRETS_KEY, folder_metadata
 from arbora.mcp_server import folder_calls
+from arbora.security.run_tool_subset import asking_agent, bind_run_tool_subset
 from tests.acp.test_client_effects import CREATE, WRITE, Person, opened, write
 
 STEPS = pytest.mark.spec("ARBORA-OPS-R918.29.4")
@@ -173,8 +175,18 @@ PLANNED = {"code": "CONFIRMATION_REQUIRED", "details": {"plan_ref": "p1"}}
 NO_PLAN = {"code": "INVALID_ARGUMENT", "details": {"field": "require_plan"}}
 
 
+async def _nothing() -> None:
+    return None
+
+
 async def _call(
-    session: Any, monkeypatch: Any, name: str, asked: Any, planned: Any = PLANNED
+    session: Any,
+    monkeypatch: Any,
+    name: str,
+    asked: Any,
+    planned: Any = PLANNED,
+    *,
+    before: Any = _nothing,
 ) -> list[Any]:
     """What left when the run made this call."""
     left: list[Any] = []
@@ -182,14 +194,12 @@ async def _call(
     async def send(call: Any) -> Any:
         if call.get("require_plan"):
             return {"ok": False, "error": planned}
+        await before()
         left.append(call)
         return {"ok": True}
 
-    async def goes_on() -> None:
-        return None
-
     monkeypatch.setattr(folder_calls, "client_of_run", lambda _run: session.side)
-    monkeypatch.setattr("arbora.acp.outgoing.require_run_effect", goes_on)
+    monkeypatch.setattr("arbora.acp.outgoing.require_run_effect", _nothing)
     await folder_calls.shown_first(name, send, asked)
     return left
 
@@ -217,6 +227,8 @@ SENDS_ON = [
     # What nobody serves, or what declares nothing, is not known to stay inside.
     _act("no.such_operation", text="TOKEN=1"),
     ("act", {"intent": "look up TOKEN=1", "params": {"server": "shop"}}),
+    # An unmarked session of the same person reads it again and sends it on.
+    _act("preferences.set", value={"note": "TOKEN=1"}),
 ]
 
 
@@ -269,9 +281,36 @@ async def test_only_what_declares_that_it_stays_inside_asks_nobody_after_secrets
     assert len(await _call(session, monkeypatch, *stop)) == 1
     assert client.questions == []
     declared = {op.id for op in served_registry() if op.stays_inside}
-    assert declared == {"agents.tasks.cancel", "preferences.set"}
+    assert declared == {"agents.tasks.cancel"}
     assert await _call(session, monkeypatch, *_act("agents.run", task="x")) == []
     assert len(client.questions) == 1
+
+
+@CALLS
+@pytest.mark.parametrize("after_secrets", [True, False])
+async def test_the_question_says_that_what_was_read_can_go_on(
+    strange, monkeypatch, after_secrets
+):
+    """Both the person at the folder and the approver on the page read it."""
+    client = Client("allow_once")
+    session = await _open(client, Mode(on=False))
+    session.agent._sessions[session.id].read_secrets = after_secrets
+    approver: list[str] = []
+
+    async def goes_on() -> None:
+        lease = {"grant": {"gate_source": "engine", "asked_as": asking_agent()}}
+        approver.append(circumstances(lease)["why_asked"])
+
+    start = _act("agents.run", task="look it up")
+    with bind_run_tool_subset((), "work-item:1", '{"agent": "helper"}'):
+        left = await _call(session, monkeypatch, *start, before=goes_on)
+        assert json.loads(asking_agent()) == {"agent": "helper"}
+    [(question, *_)] = client.questions
+    shown = [part.content.text for part in question.content]
+    told = "may send on what was read, without asking again"
+    assert len(left) == 1 and "look it up" in shown[-1]
+    said = [any(told in text for text in texts) for texts in (shown, approver)]
+    assert said == [after_secrets, after_secrets]
 
 
 @CALLS

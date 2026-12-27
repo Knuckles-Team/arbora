@@ -20,6 +20,7 @@ from arbora.access.shown_arguments import LEFT_OUT, in_shown_signs
 from arbora.api.domain.fleet.call_class import told_why
 from arbora.api.invoke.inner_calls import is_payment
 from arbora.api.ops._common import Params
+from arbora.security.run_tool_subset import AFTER_SECRETS
 
 __all__ = [
     "ApprovalCall",
@@ -296,13 +297,19 @@ def _asked_by(grant: Mapping[str, Any]) -> AskedBy:
     )
 
 
+def _why_asked(grant: Mapping[str, Any]) -> str:
+    """Why it waits, and what a call can do that starts after a file with secrets."""
+    after = _object(grant.get("asked_as")).get("after_secrets")
+    return " ".join(filter(None, (_form(grant)[1], after and AFTER_SECRETS)))
+
+
 def circumstances(lease: Mapping[str, Any]) -> dict[str, Any]:
     """Who asked, when, why arbora asks a person, and how many people have to agree."""
     grant = lease.get("grant") or {}
     return {
         "asked_by": _asked_by(grant).model_dump(),
         "asked_at_ms": lease.get("issued_at_ms"),
-        "why_asked": _form(grant)[1],
+        "why_asked": _why_asked(grant),
         "approvers_needed": 1 + (grant.get("gate_two_person") is True),
         # An operator wrote the rule, so the bypass does not cover this request.
         "above_every_bypass": grant.get("gate_by_operator") is True,

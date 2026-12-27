@@ -56,6 +56,10 @@ class Person:
         await questions.show("a", _CALL)
 
 
+def _texts(call: Any) -> list[str]:
+    return [part.content.text for part in call.content]
+
+
 @pytest.mark.parametrize(
     ("answer", "decision"), [("allow_once", "approved"), ("reject", "denied")]
 )
@@ -65,7 +69,8 @@ async def test_the_question_shows_the_whole_call_and_arbora_judges_the_answer(
     person = Person(answer, _item())
     await person.shown()
     [(call, options, about)] = person.asked
-    text = call.content[0].content.text
+    why, text = _texts(call)
+    assert why == "rule"
     assert "stranger@example.test" in text and "salary: 12345" in text
     assert call.raw_input == _CALL
     # No comes first, and no yes covers more than this one call.
