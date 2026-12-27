@@ -28,6 +28,7 @@ RIGHTS_OPERATIONS = (
     "eg.security.",
     "entity.approve_link",
     "identity.",
+    "messaging.links.revoke",
     "ops.config.",
     "policy.",
     "roles.settings.",

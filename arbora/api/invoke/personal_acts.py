@@ -58,6 +58,7 @@ PERSONAL_OPERATIONS = frozenset(
         "eg.ingestion.ProposalDecide",
         "eg.query.ApproveEntityLink",
         "eg.storage.AccessRequestDecide",
+        "messaging.links.revoke",
         "evolution.proposals.decide",
         "federation.sources.share",
         "finance.delegation.grant",

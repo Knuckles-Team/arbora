@@ -234,12 +234,9 @@ async def test_enroll_totp_webauthn_and_recovery_through_served_operations() -> 
 async def test_stale_check_and_last_required_method_are_refused() -> None:
     engine = Engine()
     stale = _context(engine, age_ms=identity_mfa.FRESH_MS + 1000)
-    for handler, params in (
-        ("handle_totp_begin", {}),
-        ("handle_recovery_regenerate", {}),
-    ):
+    for handler in ("handle_totp_begin", "handle_recovery_regenerate"):
         with pytest.raises(OperationRefused) as refused:
-            await _call(handler, stale, **params)
+            await _call(handler, stale)
         assert refused.value.code == "MFA_STALE"
     assert engine.calls == []
 

@@ -405,12 +405,13 @@ MUTATING = tuple(op_id for op_id, _h, _p, _s, write in _TABLE if write)
 
 
 #: Without a fresh second factor an operator decides: a stolen session must not remove it.
-_REMOVES: Mapping[str, dict[str, Any]] = {
-    "identity.self.mfa.credentials.remove": {
-        "effect": Effect.DESTRUCTIVE,
-        "own_thing": OwnThing.FRESH_FACTOR,
+_REMOVES: Mapping[str, Mapping[str, Any]] = MappingProxyType(
+    {
+        "identity.self.mfa.credentials.remove": MappingProxyType(
+            {"effect": Effect.DESTRUCTIVE, "own_thing": OwnThing.FRESH_FACTOR}
+        )
     }
-}
+)
 
 
 def operations() -> tuple[OpSpec, ...]:

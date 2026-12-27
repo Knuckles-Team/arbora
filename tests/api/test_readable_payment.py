@@ -112,6 +112,7 @@ class _Tool:
     only_a_person: bool = False
     pays: bool = True
     asked_because: str = ""
+    own_thing: None = None
     definition: str = ""
     effect: Any = dataclasses.field(default_factory=lambda: _Named("destructive"))
     confirm: Any = dataclasses.field(default_factory=lambda: _Named("plan"))
