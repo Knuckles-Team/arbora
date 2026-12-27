@@ -32,6 +32,7 @@ from tests.test_real_boot import (  # noqa: F401
 from tests.test_real_boot_external import (
     _boot_root,
     _intent,
+    _manage,
     _payload,
     _registry_bound,
     _servers,
@@ -268,17 +269,27 @@ async def _code(client: Any, server: str, tool: str, **arguments: str) -> Any:
 
 
 async def _reads(stack: dict[str, Any], step: str) -> None:
-    """A real connector reads; a tool of the external server is there and asks first."""
+    """One read of a real connector and one of the external server succeed."""
     async with await _mcp_session(stack) as client:
         ends = [await _code(client, *READ)]
         ends.append(await _code(client, EXTERNAL, "read_note", key="a"))
-        assert ends == [None, "APPROVAL_REQUIRED"], f"{step}\n{stack['logs']()}"
+        assert ends == [None, None], f"{step}\n{stack['logs']()}"
 
 
-async def _external_is_known(stack: dict[str, Any]) -> None:
+async def _admit_external(stack: dict[str, Any]) -> None:
+    """The operator admits it once with the call that its row shows; until then it asks."""
     async with await _mcp_session(stack) as client:
         row = (await _servers(client))[EXTERNAL]
         assert (row["class"], row["reachable"]) == ("external", True), row
+        first = await _code(client, EXTERNAL, "read_note", key="a")
+        assert first == "APPROVAL_REQUIRED"
+        admission = {
+            "name": EXTERNAL,
+            "definitions_digest": row["admit"]["params"]["definitions_digest"],
+            "effects": {"read_note": "read", "write_note": "write"},
+        }
+        admitted = await _manage(stack, "fleet.server.admit", admission)
+        assert admitted["ok"] is True, json.dumps(admitted)
 
 
 @pytest.mark.spec("ARBORA-RELEASE-R003.11", "ARBORA-FLEET-R101.18")
@@ -296,7 +307,7 @@ async def test_every_connector_stays_served_through_every_restart(
 
     with _explained(stack):
         await _all_served(stack, "first start")
-        await _external_is_known(stack)
+        await _admit_external(stack)
         await check("first start")
         await restart("restart at once")
 

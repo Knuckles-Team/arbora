@@ -497,6 +497,23 @@ def test_pending_row_names_the_reason_and_the_exact_admit_call(registry) -> None
     assert row["admit"]["op"] == "fleet.server.admit"
 
 
+@pytest.mark.spec("ARBORA-FLEET-R101.9")
+def test_an_external_server_shows_its_admit_call_until_a_person_admitted_it() -> None:
+    """One that the fleet file names has no other place that shows the digest."""
+    from arbora.fleet.server_report import _external_detail
+
+    unseen = _reg(kind="external")
+    digests = _digests(unseen, {"echo": "Echo text."})
+    shown = admit_call("ext", definitions_digest(digests))
+    assert _external_detail(unseen, lambda: {}) == {"held": []}
+    noted = unseen.model_copy(update={"approved": digests})
+    assert _external_detail(noted, lambda: digests) == {"held": [], "admit": shown}
+    admitted = noted.model_copy(update={"approved_by": "op"})
+    assert _external_detail(admitted, lambda: digests) == {"held": []}
+    changed = _external_detail(admitted, lambda: {**digests, "tool:new": "x"})
+    assert (changed["state"], changed["held"]) == ("held", ["tool:new"])
+
+
 # -- R101.10 and R101.11 run-time registration, served ---------------------
 
 

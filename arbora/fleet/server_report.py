@@ -7,7 +7,7 @@ for re-approval. A connector entry reports its class only.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from functools import partial
 from typing import Any
 
@@ -244,13 +244,20 @@ def _pending_detail(
 def _external_detail(
     registration: Any, definitions: Callable[[], dict[str, str]]
 ) -> dict[str, Any]:
-    """The definitions an admitted server holds for re-approval, with the call that approves them."""
+    """The definitions an admitted server holds for re-approval, with the call that approves them.
+
+    A server of the fleet file that nobody has admitted yet shows the first such call.
+    """
     digests = definitions()
     held = held_items(registration.approved, digests) if digests else ()
-    detail: dict[str, Any] = {"held": list(held)}
+    return {"held": list(held), **_to_approve(registration, digests, held)}
+
+
+def _to_approve(
+    registration: Any, digests: Mapping[str, str], held: Collection[str]
+) -> dict[str, Any]:
+    """The call that a person still has to make for an external server, or nothing."""
+    call = {"admit": admit_call(registration.name, definitions_digest(digests))}
     if held:
-        detail.update(
-            state="held",
-            admit=admit_call(registration.name, definitions_digest(digests)),
-        )
-    return detail
+        return {"state": "held", **call}
+    return call if digests and not registration.approved_by else {}
