@@ -82,14 +82,14 @@ The served confirm fixture rejects missing, unknown and mixed confirmation_kind 
 
 ### Held-output refs source (ARBORA-A2A-R022.1)
 
-- `tests/a2a/test_held_output_source.py::test_the_source_writes_the_held_node_and_the_decision_refs`: the held node id is `item_ref`, the sealing record is `engine_decision_ref`, and a replay writes nothing new.
-- `tests/a2a/test_held_output_source.py::test_a_send_with_an_artifact_is_admitted_end_to_end` and `::test_a_critique_deny_keeps_the_output_held`: a send over the real `/a2a` route is admitted, and a rejected critique sends nothing.
-- `tests/a2a/test_held_output_source.py::test_without_a_checklist_or_an_answer_no_refs_exist_and_the_output_stays_held`: no checklist or no answer yields no block.
+- `tests/a2a/test_held_output_source.py::test_the_source_writes_the_held_node_and_the_decision_refs` (planned): the held node id is `item_ref`, the sealing record is `engine_decision_ref`, and a replay writes nothing new.
+- `tests/a2a/test_held_output_source.py::test_a_send_with_an_artifact_is_admitted_end_to_end` (planned) and `::test_a_critique_deny_keeps_the_output_held`: a send over the real `/a2a` route is admitted, and a rejected critique sends nothing.
+- `tests/a2a/test_held_output_source.py::test_without_a_checklist_or_an_answer_no_refs_exist_and_the_output_stays_held` (planned): no checklist or no answer yields no block.
 
 ### A waiting send without a critic (ARBORA-A2A-R022.3)
 
 - `tests/test_real_boot.py::test_a_waiting_message_send_is_refused_before_a_run_starts`: over the served door the refusal names `message/stream`, no task is created, the card names the same method, and that method answers.
-- `tests/a2a/test_send_refused.py`: the send is refused before admission; a send that does not wait and a tool task are not; a host with a critic admits the send.
+- `tests/a2a/test_send_refused.py` (planned): the send is refused before admission; a send that does not wait and a tool task are not; a host with a critic admits the send.
 
 ## Non-blocking `message/send` (ARBORA-A2A-R001.6)
 
@@ -250,6 +250,7 @@ Rows below name tests that are planned or only partly built. Each entry restates
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
+| `ARBORA-A2A-R002.2.4` | ARBORA-A2A-R002.2.4 (a tool task with another key, or a message with approval data of its own, is refused) | ARBORA-A2A-R002.2.4 (without a composed admitter the task is refused and none is created) | n/a: each task gets one attestation of its own | ARBORA-A2A-R002.2.4 (a missing approval record creates no result) | n/a: the attestation is computed again from the same record | n/a: the existing size limit of a request holds | ARBORA-A2A-R002.2.4 (the attestation holds no grant, and the engine judges the record again) | n/a: a card without the extension stays valid |
 | `ARBORA-A2A-R030` | ARBORA-A2A-R030 (a value that fails the interrupt schema refuses INTERRUPT_VALUE_INVALID). | n/a: the engine is a released dependency | ARBORA-A2A-R030 (the resume compare-and-set admits one winner). | ARBORA-A2A-R030 (a run killed between two steps resumes without repeating one). | ARBORA-A2A-R030 (a repeated key returns the stored result). | ARBORA-A2A-R030 (the deadline ends the run timed_out). | ARBORA-A2A-R030 (a caller without the approver role refuses ACCESS_DENIED). | n/a: an item without the new keys is not suspended |
 | `ARBORA-A2A-R002.1` | n/a: the row refuses nothing | ARBORA-A2A-R002.2.1 (the harness field that carries the subset) | n/a: the subset is read once from the durable route | n/a: the run is admitted whole | n/a: re-dispatch re-reads the same route | n/a: no deadline of its own | ARBORA-A2A-R002.2 (the door refuses a call outside the subset) | n/a: no migration |
 | `ARBORA-A2A-R002.2.1` | n/a: an empty subset leaves the plan unchanged | n/a: the harness is a released dependency | n/a: the plan is built once per run | n/a: the plan carries the whole subset or none | n/a: planning the same run yields the same subset | n/a: no deadline of its own | ARBORA-A2A-R002.2 (the door enforces the same subset) | n/a: no migration |

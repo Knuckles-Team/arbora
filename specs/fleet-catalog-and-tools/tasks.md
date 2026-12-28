@@ -481,6 +481,10 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T203 ARBORA-FLEET-R041.17.1 RETIRED: the engine derives them from the pack.
 - [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused statement is not onboarded.
 - [ ] T9114 ARBORA-FLEET-R041.17.3 A source without a single class is named.
+- [ ] T9766 ARBORA-FLEET-R041.17.4 A fleet goes into the engine in groups.
+- [ ] T9769 ARBORA-FLEET-R041.17.5 The policy judges the imports of a group together, and each on its own.
+- [ ] T9767 ARBORA-FLEET-R041.17.8 An import repeats a write that lost to another writer.
+- [ ] T9768 ARBORA-FLEET-R041.17.9 A connector that met a passing fault is tried again after a moment.
 - [x] T9490 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
 - [x] T9491 ARBORA-FLEET-R041.30 The first handshake brings the finished pack along.
 - [x] T9498 ARBORA-FLEET-R041.31 What follows from the bytes of a pack is derived in one pure call.
