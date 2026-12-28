@@ -1459,6 +1459,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R855.7` | `ARBORA-OPS-R855.7` (without a planner model the question is refused by name) | `ARBORA-OPS-R855.7` (a planner that does not answer stays a fault) | n/a: a read | n/a: no work of its own | n/a: a read changes nothing | n/a: the deadline of the engine call holds | `ARBORA-OPS-R855.7` (the rights of the caller are unchanged) | n/a: no stored form changes |
 | `ARBORA-OPS-R897.11` | ARBORA-OPS-R897.11 (a turn without text gives no conclusion) | ARBORA-OPS-R897.11 (without a model no task is taken) | ARBORA-OPS-R897.11 (the engine gives a task to one worker) | ARBORA-OPS-R897.11 (a conclusion and its citations are one write) | ARBORA-OPS-R897.11 (a repeated task proposes the same claim) | ARBORA-OPS-R897.11 (the lease of a task ends) | ARBORA-OPS-R897.11 (who may not read the turns does not read the conclusion) | ARBORA-OPS-R897.11 (a task of a stopped worker is given again) |
 | `ARBORA-OPS-R897.12` | ARBORA-OPS-R897.12 (a scope that does not contain the conversation shares nothing) | ARBORA-OPS-R897.12 (a failed sharing leaves the turn private and says so) | n/a: each turn is shared once by its writer | ARBORA-OPS-R897.12 (the turn is stored before it is shared) | ARBORA-OPS-R897.12 (a repeat shares the same turn with the same names) | n/a: one engine call with the limit of the pipeline | ARBORA-OPS-R897.12 (an unnamed member does not read the turn) | ARBORA-OPS-R897.12 (the sharing is stored in the engine) |
+| `ARBORA-OPS-R068.6` | ARBORA-OPS-R068.6 (a round without a budget is refused) | ARBORA-OPS-R068.6 (a model that does not answer pauses the round) | ARBORA-OPS-R068.6 (a second round for the same owner is refused) | ARBORA-OPS-R068.6 (a restart goes on from the last recorded state) | ARBORA-OPS-R068.6 (a repeated start with its key gives the same round) | ARBORA-OPS-R068.6 (tokens, calls and time are bounded by configuration) | ARBORA-OPS-R068.6 (a round acts with the rights of the person who set it up) | ARBORA-OPS-R068.6 (a schedule whose owner lost the right does not start) |
 
 ## Row test entries
 
@@ -1844,3 +1845,5 @@ Each entry names the test that proves the row Outcome.
   - Fixture: a recording engine behind the invoke pipeline.
   - Asserts: both views reach the engine as reads of the caller, with the tenant of the caller and the given cursor
   - Negative: a caller without the scope and the view `submit` never reach the engine.
+
+- `ARBORA-OPS-R068.6`: planned L4 `tests/integration/test_learning_round_served.py::test_a_round_promotes_one_and_refuses_one`.

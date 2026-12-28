@@ -1569,3 +1569,8 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Files: new: `tests/integration/test_reasoning_choice_served.py`.
   - Outcome: The test must send a marked reasoning text and search every store and log, with the switch off, on and ended.
   - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_no_store_holds_the_text_of_the_reasoning -q`.
+- [ ] T9811 [US1] ARBORA-OPS-R068.6 Serve the scheduled learning run.
+  - Files: `arbora/api/ops/harness.py`, new: `tests/integration/test_learning_round_served.py`.
+  - Outcome: The test must run a round with one good and one bad proposal, pause and stop it, restart in the middle and end one at its budget.
+  - Refusal triggers: LEARNING_BUDGET_EXHAUSTED, LEARNING_ALREADY_RUNNING, ACCESS_DENIED.
+  - Accept: `pytest tests/integration/test_learning_round_served.py::test_a_round_promotes_one_and_refuses_one -q`.
