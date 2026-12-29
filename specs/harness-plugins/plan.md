@@ -103,14 +103,16 @@ The bundle holds no agent files: a registered agent runs through `act` with `age
 | `opencode` | generated server plugin, `package.json` | set at plugin setup | session `context` and `compaction` hooks, end event | global plugin discovery directory | read at setup |
 | `codex` | `.codex-plugin/plugin.json` | `.mcp.json`, streamable HTTP | `command` hooks, runner | plugin command line | rerun install |
 | `grok` | shared layout and `.grok-plugin/marketplace.json` | `.mcp.json` | `command` hooks, runner | user plugin directory | rerun install |
+| `devin` | `.devin-plugin/plugin.json` | `.mcp.json`, `http`, OAuth client ID, callback port | `command` hooks, runner; top-level hook event keys | `devin plugins install --local` links the folder | rerun install |
+| `google-antigravity` | `plugin.json` at the tree root | `mcp_config.json`, streamable HTTP | `command` hooks, runner; `SessionStart` answers `injectSteps` | `agy plugin install` unpacks read-only | rerun install |
 
 ### Lifecycle point map
 
-| Lifecycle point | Operation | `claude-code` event | `opencode` hook | `codex` and `grok` event |
-|---|---|---|---|---|
-| first prompt | `workstream.attach` | `UserPromptSubmit` | session `context` | `UserPromptSubmit` |
-| before compaction | `workstream.checkpoint` | `PreCompact` | session `compaction` | `PreCompact` |
-| session end | `workstream.detach` | `SessionEnd` | session end event | none: no session end event |
+| Lifecycle point | Operation | `claude-code` event | `opencode` hook | `codex` and `grok` event | `devin` event | `google-antigravity` event |
+|---|---|---|---|---|---|---|
+| first prompt | `workstream.attach` | `UserPromptSubmit` | session `context` | `UserPromptSubmit` | `UserPromptSubmit` | `SessionStart` |
+| before compaction | `workstream.checkpoint` | `PreCompact` | session `compaction` | `PreCompact` | `PreCompact` | none: no compaction event |
+| session end | `workstream.detach` | `SessionEnd` | session end event | none: no session end event | `SessionEnd` | none: no session end event |
 
 The `claude-code` launch-time start event fires before MCP servers connect. So attach runs on the first prompt. Attach is idempotent on the harness session ID, so later prompts return an empty context fast.
 

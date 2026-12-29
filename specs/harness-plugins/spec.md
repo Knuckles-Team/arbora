@@ -13,7 +13,7 @@ References: [PIPE-RELEASE-R028](https://github.com/Knuckles-Team/pipelines/blob/
 
 A developer works in a coding harness. One install gives that harness the whole platform through the one door. The door is the arbora MCP server with the six intent tools: `find`, `ask`, `why`, `write`, `act` and `manage`. The fleet is reached through `fleet.call`. Skills, prompts and agents come from the registry, never from hand-kept copies.
 
-Arbora generates the plugin on the developer's machine at install time. The bundle is never committed. One harness-neutral core feeds one renderer per harness. The first targets are `claude-code` and `opencode`. The next targets are `codex` and `grok`.
+Arbora generates the plugin on the developer's machine at install time. The bundle is never committed. One harness-neutral core feeds one renderer per harness. The first targets are `claude-code` and `opencode`. The next targets are `codex` and `grok`. The targets after them are `devin` and `google-antigravity`.
 
 Two harnesses on one workspace share one workstream. A session in one harness leaves a checkpoint. A later session in another harness receives that checkpoint at attach. The state lives in the engine. Arbora serves it.
 
