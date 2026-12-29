@@ -14,10 +14,12 @@ def test_profile_table_is_closed_and_complete() -> None:
         "opencode",
         "codex",
         "grok",
+        "devin",
+        "google-antigravity",
         "hosted",
     ]
     with pytest.raises(KeyError):
-        profile("devin")
+        profile("no-such-harness")
     native = [p for p in PROFILES if p.id != "hosted"]
     hosted = profile("hosted")
     assert hosted.hook_kind is HookKind.NONE
@@ -37,12 +39,26 @@ def test_profile_table_is_closed_and_complete() -> None:
         "opencode",
         "codex",
         "grok",
+        "devin",
+        "google-antigravity",
     }
     assert profile("codex").event(Lifecycle.SESSION_END) is None
+    # The devin layout has no commands part and its skill tool is the lowercase
+    # ``skill``, so no skill-end hook renders (R027).
+    assert profile("devin").event(Lifecycle.SKILL_END) is None
+    assert profile("devin").event(Lifecycle.BEFORE_COMPACTION) == "PreCompact"
+    assert profile("devin").event(Lifecycle.SESSION_END) == "SessionEnd"
+    assert Part.COMMANDS not in profile("devin").parts
+    # The harness documents no compaction and no session end event (R028).
+    antigravity = profile("google-antigravity")
+    assert antigravity.event(Lifecycle.FIRST_PROMPT) == "SessionStart"
+    assert antigravity.event(Lifecycle.BEFORE_COMPACTION) is None
+    assert antigravity.event(Lifecycle.SESSION_END) is None
+    assert antigravity.event(Lifecycle.SKILL_END) is None
     from arbora.identity.client_contract import DEFAULT_NATIVE_REDIRECT_URIS
 
-    for harness in ("claude-code", "opencode"):
-        assert profile(harness).callback in DEFAULT_NATIVE_REDIRECT_URIS
+    for prof in native:
+        assert prof.callback in DEFAULT_NATIVE_REDIRECT_URIS
 
 
 @pytest.mark.spec("ARBORA-HOST-R008.6")

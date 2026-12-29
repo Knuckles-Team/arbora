@@ -12,7 +12,12 @@ import json
 from pathlib import Path
 from types import MappingProxyType
 
-from arbora.core.harness_profiles import NATIVE_CLIENT_ID, HookKind, profile
+from arbora.core.harness_profiles import (
+    NATIVE_CLIENT_ID,
+    HarnessProfile,
+    HookKind,
+    profile,
+)
 from arbora.harness_plugins.compose import HOSTED_FILES, SERVER_NAME, LocalDoor
 
 
@@ -40,6 +45,31 @@ def _check_hooks(root: Path, kind: HookKind) -> list[str]:
     return problems
 
 
+def _check_devin_hooks(root: Path, kind: HookKind) -> list[str]:
+    """The devin hook file holds top-level event keys, with no wrapper (R027)."""
+    problems = []
+    for event, groups in _json(root / "hooks/hooks.json").items():
+        for group in groups:
+            for handler in group.get("hooks", []):
+                if handler.get("type") != kind.value:
+                    problems.append(f"{event}: hook type {handler.get('type')}")
+    return problems
+
+
+def _check_antigravity_hooks(root: Path, kind: HookKind) -> list[str]:
+    """``hooks.json`` holds named hook groups; the events hold flat handlers (R028)."""
+    problems = []
+    for group_name, events in _json(root / "hooks.json").items():
+        if not isinstance(events, dict):
+            problems.append(f"{group_name}: hook group is not an object")
+            continue
+        for event, handlers in events.items():
+            for handler in handlers:
+                if handler.get("type") != kind.value:
+                    problems.append(f"{event}: hook type {handler.get('type')}")
+    return problems
+
+
 def _is_local_entry(entry: dict, harness: str) -> bool:
     """Whether ``entry`` is the local stdio door of the profile (R016.2)."""
     door = LocalDoor()
@@ -55,6 +85,14 @@ def _is_local_entry(entry: dict, harness: str) -> bool:
 _OAUTH_CLIENT_KEY = MappingProxyType({"opencode": "client_id"})
 
 
+def _native_client(entry: dict, harness: str) -> object:
+    """The client ID the remote door entry names, in the harness's own shape."""
+    if harness == "devin":
+        # The devin remote entry names the client in ``oauthClientId`` (R027).
+        return entry.get("oauthClientId")
+    return entry.get("oauth", {}).get(_OAUTH_CLIENT_KEY.get(harness, "clientId"))
+
+
 def _door_problems(entry: dict, harness: str) -> list[str]:
     """What is wrong with the one door entry: a local door names no client, a remote one does."""
     if "Authorization" in json.dumps(entry) or "headers" in entry:
@@ -63,11 +101,27 @@ def _door_problems(entry: dict, harness: str) -> list[str]:
         if {"url", "oauth", "clientId", "client_id"} & set(entry):
             return ["local door entry names a URL or a client"]
         return []
-    oauth = entry.get("oauth", {})
-    client = oauth.get(_OAUTH_CLIENT_KEY.get(harness, "clientId"))
-    if client != NATIVE_CLIENT_ID:
+    if _native_client(entry, harness) != NATIVE_CLIENT_ID:
         return ["door entry does not name the native client"]
     return []
+
+
+def _door_and_hook_problems(prof: HarnessProfile, root: Path) -> list[str]:
+    """The door entry and the hook file of a tree outside opencode.
+
+    Each harness reads its door from a file of its own (R027, R028); the
+    other trees read .mcp.json. Each names its hooks in its own shape.
+    """
+    door_file = "mcp_config.json" if prof.id == "google-antigravity" else ".mcp.json"
+    server = _json(root / door_file)["mcpServers"].get(SERVER_NAME, {})
+    problems = _door_problems(server, prof.id)
+    if prof.id == "google-antigravity":
+        problems += _check_antigravity_hooks(root, prof.hook_kind)
+    elif prof.id == "devin":
+        problems += _check_devin_hooks(root, prof.hook_kind)
+    else:
+        problems += _check_hooks(root, prof.hook_kind)
+    return problems
 
 
 def validate_tree(harness: str, root: Path) -> list[str]:
@@ -100,10 +154,7 @@ def validate_tree(harness: str, root: Path) -> list[str]:
         if not (root / "server.ts").is_file():
             problems.append("missing server.ts")
         return problems
-    server = _json(root / ".mcp.json")["mcpServers"].get(SERVER_NAME, {})
-    problems += _door_problems(server, harness)
-    problems += _check_hooks(root, prof.hook_kind)
-    return problems
+    return _door_and_hook_problems(prof, root)
 
 
 __all__ = ["validate_tree"]

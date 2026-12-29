@@ -28,7 +28,14 @@ def test_recipe_lists_every_registered_connector_with_names_only(
     assert "arbora plugin connector add zeta" in recipe
     assert "`ZETA_URL`, `ZETA_TOKEN`" in recipe
     assert "--endpoint" in recipe and 'find` with `intent="zeta tools"' in recipe
-    for harness in ("claude-code", "opencode", "codex", "grok"):
+    for harness in (
+        "claude-code",
+        "opencode",
+        "codex",
+        "grok",
+        "devin",
+        "google-antigravity",
+    ):
         tree = tmp_path / harness
         render(
             compose_bundle(profile(harness), skill_roots=[skill_root]),

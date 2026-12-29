@@ -97,7 +97,7 @@ def test_local_door_entry_per_profile_has_no_url_or_oauth(
             "env": {"ARBORA_PLUGIN_HARNESS": harness},
         }
 
-    for harness in ("claude-code", "codex", "grok"):
+    for harness in ("claude-code", "codex", "grok", "devin", "google-antigravity"):
         assert door_entry(LocalDoor(), profile(harness)) == stdio(harness)
     opencode = {
         "type": "local",
@@ -114,11 +114,12 @@ def test_local_door_entry_per_profile_has_no_url_or_oauth(
             continue
         tree = tmp_path / prof.id
         render(compose_bundle(prof, skill_roots=[skill_root]), tree)
-        written = json.loads(
-            (
-                tree / ("bundle.json" if prof.id == "opencode" else ".mcp.json")
-            ).read_text()
-        )
+        # The harness ignores .mcp.json; its door lives in mcp_config.json.
+        door_file = {
+            "opencode": "bundle.json",
+            "google-antigravity": "mcp_config.json",
+        }.get(prof.id, ".mcp.json")
+        written = json.loads((tree / door_file).read_text())
         entry = (
             written["door"]["entry"]
             if prof.id == "opencode"

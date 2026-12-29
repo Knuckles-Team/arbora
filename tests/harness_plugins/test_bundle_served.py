@@ -38,7 +38,7 @@ def test_console_builds_every_profile_and_each_validates(home: Path) -> None:
         "hosted_redirect_uris": ["https://vendor.example.test/oauth/callback"],
     }
     env = {**os.environ, "ARBORA_IDENTITY_CLIENT_CONTRACT": json.dumps(contract)}
-    assert len(profile_ids()) == 5
+    assert len(profile_ids()) == 7
     for harness in profile_ids():
         done = arbora(
             "plugin",

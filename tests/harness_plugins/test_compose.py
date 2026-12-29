@@ -53,7 +53,14 @@ def test_bundle_carries_the_declared_skills_and_the_extras(skill_root: Path) -> 
 
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R003.1")
 def test_mcp_entry_names_native_client_and_profile_callback(skill_root: Path) -> None:
-    for harness in ("claude-code", "opencode", "codex", "grok"):
+    for harness in (
+        "claude-code",
+        "opencode",
+        "codex",
+        "grok",
+        "devin",
+        "google-antigravity",
+    ):
         spec = compose_bundle(
             profile(harness), base_url=ENDPOINT + "/", skill_roots=[skill_root]
         )
@@ -68,7 +75,14 @@ def test_mcp_entry_names_native_client_and_profile_callback(skill_root: Path) ->
 
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.1")
 def test_no_endpoint_selects_the_local_stdio_door(skill_root: Path) -> None:
-    for harness in ("claude-code", "opencode", "codex", "grok"):
+    for harness in (
+        "claude-code",
+        "opencode",
+        "codex",
+        "grok",
+        "devin",
+        "google-antigravity",
+    ):
         spec = compose_bundle(profile(harness), skill_roots=[skill_root])
         assert spec.door == LocalDoor("arbora", ("--transport", "stdio"))
     layer_only = compose_bundle(

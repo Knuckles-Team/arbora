@@ -37,10 +37,20 @@ def auth_required_note(profile: HarnessProfile) -> str:
     return f"arbora: AUTH_REQUIRED - run `arbora plugin login --harness {profile.id}` to share this session's workstream."
 
 
+def _session_id(hook: Mapping[str, Any]) -> str:
+    """The harness session id; the harnesses name the field differently."""
+    return str(
+        hook.get("session_id")
+        or hook.get("sessionID")
+        or hook.get("conversationId")
+        or ""
+    )
+
+
 def params_for(
     point: Lifecycle, profile: HarnessProfile, hook: Mapping[str, Any]
 ) -> dict[str, Any]:
-    session = str(hook.get("session_id") or hook.get("sessionID") or "")
+    session = _session_id(hook)
     if point is Lifecycle.FIRST_PROMPT:
         return {
             "harness": profile.id,
@@ -73,7 +83,7 @@ def skill_log_body(hook: Mapping[str, Any], now_ns: int) -> dict[str, Any] | Non
     skill = (
         str(tool_input.get("skill") or "") if isinstance(tool_input, Mapping) else ""
     )
-    session = str(hook.get("session_id") or hook.get("sessionID") or "")
+    session = _session_id(hook)
     if not skill or not session:
         return None
     response = hook.get("tool_response")
@@ -99,12 +109,25 @@ def skill_log_body(hook: Mapping[str, Any], now_ns: int) -> dict[str, Any] | Non
     return {"resourceLogs": [{"scopeLogs": [{"logRecords": [record]}]}]}
 
 
+#: The hook stdout shapes of the harnesses that do not read ``hookSpecificOutput``.
+_HOOK_FORMS: Mapping[str, Callable[[str], str]] = MappingProxyType(
+    {
+        "opencode": lambda context: json.dumps({"context": context}),
+        # A SessionStart handler answers with injected steps (R028).
+        "google-antigravity": lambda context: json.dumps(
+            {"injectSteps": [{"userMessage": context}]}
+        ),
+    }
+)
+
+
 def output_form(point: Lifecycle, profile: HarnessProfile, context: str) -> str:
     """Hook stdout in the form the harness reads."""
     if not context:
         return ""
-    if profile.id == "opencode":
-        return json.dumps({"context": context})
+    form = _HOOK_FORMS.get(profile.id)
+    if form is not None:
+        return form(context)
     event = profile.event(point) or ""
     return json.dumps(
         {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}

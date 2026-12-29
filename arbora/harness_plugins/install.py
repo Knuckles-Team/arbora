@@ -290,22 +290,56 @@ def plugin_dir(profile: HarnessProfile, home: Path) -> Path:
     return home / f".{profile.id}" / "plugins" / PLUGIN_NAME
 
 
+def _harness_install(profile: HarnessProfile, target: Path) -> list[str]:
+    """The CLI command that registers a copied tree, empty when none exists."""
+    if profile.id == "devin":
+        return ["devin", "plugins", "install", "--local", str(target), "-y"]
+    if profile.id == "google-antigravity":
+        return ["agy", "plugin", "install", str(target)]
+    return []
+
+
+def _register_with_harness(
+    profile: HarnessProfile, target: Path, run: Runner | None
+) -> None:
+    """The harness CLI registers the copied tree (R027, R028); a failed
+    harness command fails the install, as it does for claude-code."""
+    if run is None:
+        return
+    argv = _harness_install(profile, target)
+    if argv and run(argv) != 0:
+        raise RuntimeError(f"harness command failed: {' '.join(argv)}")
+
+
 def place_tree(
-    profile: HarnessProfile, tree: Path, home: Path, record: InstallRecord
+    profile: HarnessProfile,
+    tree: Path,
+    home: Path,
+    record: InstallRecord,
+    run: Runner | None = None,
 ) -> list[str]:
     target = plugin_dir(profile, home)
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(tree, target)
     record.place = str(target)
+    _register_with_harness(profile, target, run)
     return sorted(str(p) for p in target.rglob("*") if p.is_file())
+
+
+def _unregister(record: InstallRecord, run: Runner) -> None:
+    """Undo the registrations that live outside the placed files."""
+    if record.harness == "claude-code":
+        run(["claude", "plugin", "uninstall", f"{PLUGIN_NAME}@{MARKETPLACE}"])
+        run(["claude", "plugin", "marketplace", "remove", MARKETPLACE])
+    if record.harness == "devin":
+        # Best effort: the CLI unregister is not part of the placed files.
+        run(["devin", "plugins", "remove", PLUGIN_NAME])
 
 
 def unplace(record: InstallRecord, run: Runner) -> None:
     """Delete only what arbora placed."""
-    if record.harness == "claude-code":
-        run(["claude", "plugin", "uninstall", f"{PLUGIN_NAME}@{MARKETPLACE}"])
-        run(["claude", "plugin", "marketplace", "remove", MARKETPLACE])
+    _unregister(record, run)
     for name in record.files:
         Path(name).unlink(missing_ok=True)
     place = Path(record.place)

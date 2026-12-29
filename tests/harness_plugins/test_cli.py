@@ -61,7 +61,10 @@ def test_refusals_exit_two_and_write_nothing(
 
     before = files()
     cases = [
-        (["bundle", "--harness", "devin", "--endpoint", ENDPOINT], "HARNESS_UNKNOWN"),
+        (
+            ["bundle", "--harness", "no-such-harness", "--endpoint", ENDPOINT],
+            "HARNESS_UNKNOWN",
+        ),
         (["bundle", "--harness", "hosted"], "ENDPOINT_UNSET"),
         (
             [
@@ -93,6 +96,8 @@ def test_targets_prints_the_matrix(capsys: pytest.CaptureFixture[str]) -> None:
         "opencode",
         "codex",
         "grok",
+        "devin",
+        "google-antigravity",
         "hosted",
     }
 

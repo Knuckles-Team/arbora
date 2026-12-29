@@ -338,7 +338,9 @@ def install_command(args: argparse.Namespace) -> int:
     if args.harness == "claude-code":
         record.files = inst.place_claude_code(record, inst.run_harness_cli)
     else:
-        record.files = inst.place_tree(prof, tree, _home(), record)
+        record.files = inst.place_tree(
+            prof, tree, _home(), record, inst.run_harness_cli
+        )
     record.state = inst.transition(state, inst.InstallEvent.INSTALL)
     config.installs[args.harness] = record
     inst.save_config(config)
