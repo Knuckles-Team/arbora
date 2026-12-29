@@ -1,7 +1,7 @@
 """Render one deterministic plugin tree per harness profile.
 
-``ARBORA-HARNESS-PLUGINS-R001.3``, ``R001.6``, ``R005``, ``R006``, ``R008`` and
-``R009``. :func:`render` writes the files of one profile layout, checks the tree
+``ARBORA-HARNESS-PLUGINS-R001.3``, ``R001.6``, ``R005``, ``R006``, ``R008``,
+``R009``, ``R027`` and ``R028``. :func:`render` writes the files of one profile layout, checks the tree
 (no secret, no path outside the tree) and returns its digest: SHA-256 over the
 sorted relative paths and file bytes, the manifest excluded. The digest is the
 bundle version; the manifest carries it. Every key and list is sorted, so two
@@ -217,6 +217,35 @@ def _shared_parts(spec: BundleSpec, root: Path, prof: HarnessProfile) -> None:
     _write_layered_config(spec, root)
 
 
+def _remote_entry(door: RemoteDoor, prof: HarnessProfile) -> dict[str, Any]:
+    """The streamable HTTP entry of a remote door in the profile's own shape."""
+    if prof.id == "opencode":
+        return {
+            "type": "remote",
+            "url": door.url,
+            "oauth": {"client_id": door.client_id, "redirect_uri": door.callback},
+        }
+    if prof.id == "codex":
+        return {"type": "http", "url": door.url, "oauth": {"clientId": door.client_id}}
+    if prof.id == "devin":
+        # The documented remote fields; a plugin entry may carry a client ID,
+        # never a secret. The CLI manages its own OAuth redirect (R027).
+        return {
+            "url": door.url,
+            "transport": "http",
+            "oauthClientId": door.client_id,
+        }
+    if prof.id == "google-antigravity":
+        # The harness ignores .mcp.json; the entry lives in mcp_config.json
+        # (R028). A manual oauth block names the pre-registered native client.
+        return {"serverUrl": door.url, "oauth": {"clientId": door.client_id}}
+    oauth: dict[str, Any] = {
+        "clientId": door.client_id,
+        "callbackPort": door.callback_port,
+    }
+    return {"type": "http", "url": door.url, "oauth": oauth}
+
+
 def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
     """The MCP entry of the door in the profile's own shape (ARBORA-HARNESS-PLUGINS-R016.2).
 
@@ -233,19 +262,7 @@ def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
                 "environment": env,
             }
         return {"command": door.command, "args": list(door.args), "env": env}
-    if prof.id == "opencode":
-        return {
-            "type": "remote",
-            "url": door.url,
-            "oauth": {"client_id": door.client_id, "redirect_uri": door.callback},
-        }
-    if prof.id == "codex":
-        return {"type": "http", "url": door.url, "oauth": {"clientId": door.client_id}}
-    oauth: dict[str, Any] = {
-        "clientId": door.client_id,
-        "callbackPort": door.callback_port,
-    }
-    return {"type": "http", "url": door.url, "oauth": oauth}
+    return _remote_entry(door, prof)
 
 
 def _door_urls(spec: BundleSpec) -> tuple[str, ...]:
@@ -310,6 +327,60 @@ def render_codex(spec: BundleSpec, root: Path) -> None:
     server = door_entry(spec.door, prof)
     _write(root, ".mcp.json", _dump({"mcpServers": {SERVER_NAME: server}}))
     _write(root, "hooks/hooks.json", _dump(hook_entries(spec.hooks, prof)))
+    _write_layered_config(spec, root)
+
+
+def render_devin(spec: BundleSpec, root: Path) -> None:
+    """Skills, the door entry and command hooks in the devin layout (R027).
+
+    The devin hook file holds top-level event keys with no wrapper, and the
+    harness has no commands part, so no command file is written.
+    """
+    prof = profile("devin")
+    _copy_skills(spec, root, "skills")
+    server = door_entry(spec.door, prof)
+    _write(root, ".mcp.json", _dump({"mcpServers": {SERVER_NAME: server}}))
+    events = hook_entries(spec.hooks, prof)["hooks"]
+    _write(
+        root,
+        "hooks/hooks.json",
+        _dump(
+            {
+                event: [
+                    {**group, "matcher": group.get("matcher", "")} for group in groups
+                ]
+                for event, groups in events.items()
+            }
+        ),
+    )
+    _write_layered_config(spec, root)
+
+
+def render_google_antigravity(spec: BundleSpec, root: Path) -> None:
+    """Skills, the door entry and the SessionStart hook group (R028).
+
+    The harness ignores ``.mcp.json``, so the door lives in ``mcp_config.json``.
+    ``hooks.json`` holds one named hook group; ``SessionStart`` takes a flat
+    handler array. The harness documents no compaction and no session end
+    event, so only the first-prompt intent renders.
+    """
+    prof = profile("google-antigravity")
+    _copy_skills(spec, root, "skills")
+    server = door_entry(spec.door, prof)
+    _write(root, "mcp_config.json", _dump({"mcpServers": {SERVER_NAME: server}}))
+    events = hook_entries(spec.hooks, prof)["hooks"]
+    _write(
+        root,
+        "hooks.json",
+        _dump(
+            {
+                PLUGIN_NAME: {
+                    event: [handler for group in groups for handler in group["hooks"]]
+                    for event, groups in events.items()
+                }
+            }
+        ),
+    )
     _write_layered_config(spec, root)
 
 
@@ -421,6 +492,8 @@ RENDERERS: Mapping[str, Callable[[BundleSpec, Path], None]] = MappingProxyType(
         "opencode": render_opencode,
         "codex": render_codex,
         "grok": render_grok,
+        "devin": render_devin,
+        "google-antigravity": render_google_antigravity,
         "hosted": render_hosted,
     }
 )
@@ -521,7 +594,9 @@ __all__ = [
     "render",
     "render_claude_code",
     "render_codex",
+    "render_devin",
     "render_grok",
+    "render_google_antigravity",
     "render_hosted",
     "render_opencode",
     "skill_tree",

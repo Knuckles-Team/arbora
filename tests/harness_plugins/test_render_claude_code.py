@@ -132,7 +132,10 @@ def test_statusline_prints_one_line_quickly(
 
 # spec: ARBORA-HARNESS-PLUGINS-R005.1
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R005.1")
-@pytest.mark.parametrize("harness", ["claude-code", "codex", "grok", "opencode"])
+@pytest.mark.parametrize(
+    "harness",
+    ["claude-code", "codex", "grok", "opencode", "devin", "google-antigravity"],
+)
 def test_no_bundle_writes_an_agent_file(
     harness: str, skill_root: Path, tmp_path: Path
 ) -> None:

@@ -103,6 +103,25 @@ def test_runner_maps_events_and_always_exits_zero(
     )
     assert json.loads(opencode) == {"context": "last checkpoint"}
 
+    # The Antigravity SessionStart hook reads conversationId and answers
+    # with injected steps (R028).
+    antigravity = hook_runner.run(
+        Lifecycle.FIRST_PROMPT,
+        profile("google-antigravity"),
+        json.dumps({"conversationId": "ag-1", "cwd": "/w/p"}),
+        base_url=ENDPOINT,
+        store=store,
+        post=door,
+    )
+    assert json.loads(antigravity) == {
+        "injectSteps": [{"userMessage": "last checkpoint"}]
+    }
+    assert door.calls[-1][1] == {
+        "harness": "google-antigravity",
+        "harness_session_id": "ag-1",
+        "workspace_root": "/w/p",
+    }
+
     def broken(*_a: object) -> httpx.Response:
         raise httpx.ConnectError("down")
 
