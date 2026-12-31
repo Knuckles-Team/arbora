@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="stack-title stack-desc">
+  <title id="stack-title">Arbora owned layers under one door</title>
+  <desc id="stack-desc">The fleet stack: entry doors — Overstory, Tuig, Axil and messaging — sit above Arbora, which authenticates, composes, routes, supervises and projects. Below it, Meristem applies the decisions it receives and owns no store, Medulla carries the durable multimodal state with OWL and SHACL reasoning and provenance, and Scion SDK defines the connector contracts and transports. The fleet is the admitted connector services Arbora supervises, and it carries source effects.</desc>
+  <style>
+    .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    .box { fill: var(--popover, #ffffff); stroke-width: 2.5; }
+    .entry { stroke: var(--chart-2, #2a5c75); }
+    .hub { stroke: var(--primary, #04bd88); stroke-width: 3; }
+    .owner { stroke: var(--chart-1, #3e634f); }
+    .fleet { stroke: var(--chart-3, #78520a); }
+    .label { fill: var(--foreground, #111111); font-weight: 800; text-anchor: middle; }
+    .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    .role { fill: var(--muted-foreground, #738170); text-anchor: middle; }
+    .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .flow { fill: none; stroke: var(--line-strong, #245f70); stroke-width: 3; }
+    text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="8" y="8" width="1304" height="824" rx="24"/>
+  <text class="kicker" x="60" y="72" font-size="26">the fleet stack</text>
+  <text class="title" x="60" y="112" font-size="38">Owned layers under one door</text>
+  <g class="connections" data-backdrop="1">
+    <path class="flow" data-flow="1" d="M660 268 L660 300"/>
+    <path class="flow" data-flow="1" d="M400 448 L400 486"/>
+    <path class="flow" data-flow="1" d="M660 448 L660 486"/>
+    <path class="flow" data-flow="1" d="M920 448 L920 486"/>
+    <path class="flow" data-flow="1" d="M400 616 L400 654"/>
+    <path class="flow" data-flow="1" d="M660 616 L660 654"/>
+    <path class="flow" data-flow="1" d="M920 616 L920 654"/>
+  </g>
+  <g data-node="Entry doors">
+    <rect class="box entry" x="280" y="168" width="760" height="100" rx="16"/>
+    <text class="label" x="660" y="210" font-size="30">Entry doors</text>
+    <text class="role" x="660" y="244" font-size="20">Overstory · Tuig · Axil · messaging</text>
+  </g>
+  <g data-node="Arbora">
+    <rect class="box hub" x="280" y="300" width="760" height="148" rx="18"/>
+    <text class="label" x="660" y="352" font-size="40">Arbora</text>
+    <text class="role" x="660" y="390" font-size="20">authenticates · composes · routes</text>
+    <text class="role" x="660" y="418" font-size="20">supervises · projects</text>
+  </g>
+  <g data-node="Meristem">
+    <rect class="box owner" x="280" y="486" width="240" height="130" rx="16"/>
+    <text class="label" x="400" y="540" font-size="28">Meristem</text>
+    <text class="role" x="400" y="574" font-size="18">applies decisions</text>
+  </g>
+  <g data-node="Medulla">
+    <rect class="box owner" x="540" y="486" width="240" height="130" rx="16"/>
+    <text class="label" x="660" y="540" font-size="28">Medulla</text>
+    <text class="role" x="660" y="574" font-size="18">durable state · reasoning</text>
+  </g>
+  <g data-node="Scion SDK">
+    <rect class="box owner" x="800" y="486" width="240" height="130" rx="16"/>
+    <text class="label" x="920" y="540" font-size="28">Scion SDK</text>
+    <text class="role" x="920" y="574" font-size="18">connector contracts</text>
+  </g>
+  <g data-node="The fleet">
+    <rect class="box fleet" x="280" y="654" width="760" height="100" rx="16"/>
+    <text class="label" x="660" y="696" font-size="30">The fleet</text>
+    <text class="role" x="660" y="730" font-size="20">admitted connector services</text>
+  </g>
+</svg>

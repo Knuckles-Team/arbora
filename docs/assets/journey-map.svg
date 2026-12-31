@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="map-title map-desc">
+  <title id="map-title">UC-Q1 the leaked token, hop by hop</title>
+  <desc id="map-desc">The twenty-one hops of catalogue question UC-Q1 in five phases. The leak: github-agent and lgtm-mcp. The reach: openbao-mcp, vaultwarden-mcp, keycloak-agent and okta-agent. The surface: container-manager-mcp, portainer-agent, caddy-mcp, cloudflare-mcp, technitium-dns-mcp, dockerhub-api and uptime-kuma-agent. Governance: ciso-assistant-api, onetrust-api, servicenow-api and mattermost-mcp. Medulla reasons: medulla-owl-reasoner, medulla-shacl, medulla-prover and medulla-decision-outcomes. Every hop carries a join: EXISTS, INFERRABLE or a dashed MISSING gap.</desc>
+  <style>
+    .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    .col { fill: var(--popover, #ffffff); stroke-width: 2.5; }
+    .phase-leak { stroke: var(--chart-4, #963f37); }
+    .phase-reach { stroke: var(--chart-2, #2a5c75); }
+    .phase-surface { stroke: var(--chart-3, #78520a); }
+    .phase-gov { stroke: var(--chart-1, #3e634f); }
+    .phase-medulla { stroke: var(--primary, #04bd88); stroke-width: 3; }
+    .chip { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 1.5; }
+    .chip-medulla { fill: var(--accent, #dde9d8); stroke: var(--primary, #04bd88); stroke-width: 1.5; }
+    .legend { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 2; stroke-dasharray: 10 7; }
+    .label { fill: var(--foreground, #111111); font-weight: 800; text-anchor: middle; }
+    .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    .chip-text { fill: var(--foreground, #111111); font-weight: 600; text-anchor: middle; }
+    .phase { fill: var(--foreground, #111111); font-weight: 800; text-anchor: middle; text-transform: uppercase; letter-spacing: 0.06em; }
+    .role { fill: var(--muted-foreground, #738170); text-anchor: middle; }
+    .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .flow { fill: none; stroke: var(--line-strong, #245f70); stroke-width: 3; }
+    text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="8" y="8" width="1304" height="824" rx="24"/>
+  <text class="kicker" x="60" y="72" font-size="26">uc-q1 · one question, twenty-one hops</text>
+  <text class="title" x="60" y="112" font-size="38">The leaked token, hop by hop</text>
+  <g class="connections" data-backdrop="1">
+    <path class="flow" data-flow="1" d="M284 430 L304 430"/>
+    <path class="flow" data-flow="1" d="M536 430 L556 430"/>
+    <path class="flow" data-flow="1" d="M788 430 L808 430"/>
+    <path class="flow" data-flow="1" d="M1040 430 L1060 430"/>
+  </g>
+  <g data-node="the leak">
+    <rect class="col phase-leak" x="52" y="150" width="232" height="580" rx="16"/>
+    <text class="phase" x="168" y="192" font-size="21">the leak</text>
+    <g data-node="github-agent">
+      <rect class="chip" x="68" y="224" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="168" y="251" font-size="15">github-agent</text>
+    </g>
+    <g data-node="lgtm-mcp">
+      <rect class="chip" x="68" y="274" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="168" y="301" font-size="15">lgtm-mcp</text>
+    </g>
+  </g>
+  <g data-node="the reach">
+    <rect class="col phase-reach" x="304" y="150" width="232" height="580" rx="16"/>
+    <text class="phase" x="420" y="192" font-size="21">the reach</text>
+    <g data-node="openbao-mcp">
+      <rect class="chip" x="320" y="224" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="420" y="251" font-size="15">openbao-mcp</text>
+    </g>
+    <g data-node="vaultwarden-mcp">
+      <rect class="chip" x="320" y="274" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="420" y="301" font-size="15">vaultwarden-mcp</text>
+    </g>
+    <g data-node="keycloak-agent">
+      <rect class="chip" x="320" y="324" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="420" y="351" font-size="15">keycloak-agent</text>
+    </g>
+    <g data-node="okta-agent">
+      <rect class="chip" x="320" y="374" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="420" y="401" font-size="15">okta-agent</text>
+    </g>
+  </g>
+  <g data-node="the surface">
+    <rect class="col phase-surface" x="556" y="150" width="232" height="580" rx="16"/>
+    <text class="phase" x="672" y="192" font-size="21">the surface</text>
+    <g data-node="container-manager-mcp">
+      <rect class="chip" x="572" y="224" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="672" y="251" font-size="15">container-manager-mcp</text>
+    </g>
+    <g data-node="portainer-agent">
+      <rect class="chip" x="572" y="274" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="672" y="301" font-size="15">portainer-agent</text>
+    </g>
+    <g data-node="caddy-mcp">
+      <rect class="chip" x="572" y="324" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="672" y="351" font-size="15">caddy-mcp</text>
+    </g>
+    <g data-node="cloudflare-mcp">
+      <rect class="chip" x="572" y="374" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="672" y="401" font-size="15">cloudflare-mcp</text>
+    </g>
+    <g data-node="technitium-dns-mcp">
+      <rect class="chip" x="572" y="424" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="672" y="451" font-size="15">technitium-dns-mcp</text>
+    </g>
+    <g data-node="dockerhub-api">
+      <rect class="chip" x="572" y="474" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="672" y="501" font-size="15">dockerhub-api</text>
+    </g>
+    <g data-node="uptime-kuma-agent">
+      <rect class="chip" x="572" y="524" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="672" y="551" font-size="15">uptime-kuma-agent</text>
+    </g>
+  </g>
+  <g data-node="governance">
+    <rect class="col phase-gov" x="808" y="150" width="232" height="580" rx="16"/>
+    <text class="phase" x="924" y="192" font-size="21">governance</text>
+    <g data-node="ciso-assistant-api">
+      <rect class="chip" x="824" y="224" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="924" y="251" font-size="15">ciso-assistant-api</text>
+    </g>
+    <g data-node="onetrust-api">
+      <rect class="chip" x="824" y="274" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="924" y="301" font-size="15">onetrust-api</text>
+    </g>
+    <g data-node="servicenow-api">
+      <rect class="chip" x="824" y="324" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="924" y="351" font-size="15">servicenow-api</text>
+    </g>
+    <g data-node="mattermost-mcp">
+      <rect class="chip" x="824" y="374" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="924" y="401" font-size="15">mattermost-mcp</text>
+    </g>
+  </g>
+  <g data-node="medulla reasons">
+    <rect class="col phase-medulla" x="1060" y="150" width="232" height="580" rx="16"/>
+    <text class="phase" x="1176" y="192" font-size="21">medulla reasons</text>
+    <g data-node="medulla-owl-reasoner">
+      <rect class="chip-medulla" x="1076" y="224" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="1176" y="251" font-size="15">medulla-owl-reasoner</text>
+    </g>
+    <g data-node="medulla-shacl">
+      <rect class="chip-medulla" x="1076" y="274" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="1176" y="301" font-size="15">medulla-shacl</text>
+    </g>
+    <g data-node="medulla-prover">
+      <rect class="chip-medulla" x="1076" y="324" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="1176" y="351" font-size="15">medulla-prover</text>
+    </g>
+    <g data-node="medulla-decision-outcomes">
+      <rect class="chip-medulla" x="1076" y="374" width="200" height="42" rx="10"/>
+      <text class="chip-text" x="1176" y="401" font-size="15">medulla-decision-outcomes</text>
+    </g>
+  </g>
+  <g data-node="join">
+    <rect class="legend" x="380" y="750" width="560" height="64" rx="14"/>
+    <text class="label" x="660" y="778" font-size="24">join</text>
+    <text class="role" x="660" y="802" font-size="16">EXISTS · INFERRABLE · MISSING (dashed)</text>
+  </g>
+</svg>

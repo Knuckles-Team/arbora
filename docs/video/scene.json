@@ -1,10 +1,6 @@
 {
   "title": "Arbora",
-  "palette": {
-    "bg1": "#0b1026",
-    "bg2": "#1b2a6b",
-    "accent": "#ffd166",
-    "subject": "#ff9f43",
-    "text": "#f5f7ff"
-  }
+  "tagline": "The process the operator runs to open the Knuckles agent platform.",
+  "theme": "light",
+  "logo": "docs/assets/brands/arbora-logo-v1.png"
 }

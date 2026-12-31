@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="door-title door-desc">
+  <title id="door-title">Arbora one request, five clear owners</title>
+  <desc id="door-desc">One request runs through five owners in order: Receive gathers the call, Authorize verifies identity, tenant, scope and action policy, Delegate sends agent work to Meristem and source work to an admitted connector, Commit sends governed reads and mutations to Medulla with evidence and provenance, and Project returns the result through the caller's transport. The server registers exactly ten resident tools: find, ask, why, write, act, manage, find_tools, load_tools, unload_tools and multiplexer_status. A write that could only refuse asks a question: a person answers in the approval inbox or resends the call with its plan_ref.</desc>
+  <style>
+    .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    .box { fill: var(--popover, #ffffff); stroke-width: 2.5; }
+    .step { stroke: var(--chart-2, #2a5c75); }
+    .tool { stroke: var(--chart-1, #3e634f); }
+    .gate { stroke: var(--chart-4, #963f37); stroke-dasharray: 10 7; }
+    .label { fill: var(--foreground, #111111); font-weight: 800; text-anchor: middle; }
+    .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    .role { fill: var(--muted-foreground, #738170); text-anchor: middle; }
+    .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .band { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    .flow { fill: none; stroke: var(--line-strong, #245f70); stroke-width: 3; }
+    text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="8" y="8" width="1304" height="824" rx="24"/>
+  <text class="kicker" x="60" y="72" font-size="26">inside the door</text>
+  <text class="title" x="60" y="112" font-size="38">One request, five clear owners</text>
+  <g class="connections" data-backdrop="1">
+    <path class="flow" data-flow="1" d="M296 235 L316 235"/>
+    <path class="flow" data-flow="1" d="M532 235 L552 235"/>
+    <path class="flow" data-flow="1" d="M768 235 L788 235"/>
+    <path class="flow" data-flow="1" d="M1004 235 L1024 235"/>
+  </g>
+  <g data-node="Receive">
+    <rect class="box step" x="80" y="170" width="216" height="130" rx="16"/>
+    <text class="label" x="188" y="225" font-size="28">Receive</text>
+    <text class="role" x="188" y="260" font-size="17">the call arrives</text>
+  </g>
+  <g data-node="Authorize">
+    <rect class="box step" x="316" y="170" width="216" height="130" rx="16"/>
+    <text class="label" x="424" y="225" font-size="28">Authorize</text>
+    <text class="role" x="424" y="260" font-size="17">identity · scope · policy</text>
+  </g>
+  <g data-node="Delegate">
+    <rect class="box step" x="552" y="170" width="216" height="130" rx="16"/>
+    <text class="label" x="660" y="225" font-size="28">Delegate</text>
+    <text class="role" x="660" y="260" font-size="17">Meristem · connectors</text>
+  </g>
+  <g data-node="Commit">
+    <rect class="box step" x="788" y="170" width="216" height="130" rx="16"/>
+    <text class="label" x="896" y="225" font-size="28">Commit</text>
+    <text class="role" x="896" y="260" font-size="17">Medulla · evidence</text>
+  </g>
+  <g data-node="Project">
+    <rect class="box step" x="1024" y="170" width="216" height="130" rx="16"/>
+    <text class="label" x="1132" y="225" font-size="28">Project</text>
+    <text class="role" x="1132" y="260" font-size="17">the caller's transport</text>
+  </g>
+  <g data-node="ten resident tools">
+    <text class="band" x="80" y="380" font-size="26">ten resident tools</text>
+  </g>
+  <g data-node="find">
+    <rect class="box tool" x="80" y="400" width="180" height="64" rx="14"/>
+    <text class="label" x="170" y="440" font-size="24">find</text>
+  </g>
+  <g data-node="ask">
+    <rect class="box tool" x="276" y="400" width="180" height="64" rx="14"/>
+    <text class="label" x="366" y="440" font-size="24">ask</text>
+  </g>
+  <g data-node="why">
+    <rect class="box tool" x="472" y="400" width="180" height="64" rx="14"/>
+    <text class="label" x="562" y="440" font-size="24">why</text>
+  </g>
+  <g data-node="write">
+    <rect class="box tool" x="668" y="400" width="180" height="64" rx="14"/>
+    <text class="label" x="758" y="440" font-size="24">write</text>
+  </g>
+  <g data-node="act">
+    <rect class="box tool" x="864" y="400" width="180" height="64" rx="14"/>
+    <text class="label" x="954" y="440" font-size="24">act</text>
+  </g>
+  <g data-node="manage">
+    <rect class="box tool" x="1060" y="400" width="180" height="64" rx="14"/>
+    <text class="label" x="1150" y="440" font-size="24">manage</text>
+  </g>
+  <g data-node="find_tools">
+    <rect class="box tool" x="80" y="484" width="270" height="64" rx="14"/>
+    <text class="label" x="215" y="524" font-size="24">find_tools</text>
+  </g>
+  <g data-node="load_tools">
+    <rect class="box tool" x="370" y="484" width="270" height="64" rx="14"/>
+    <text class="label" x="505" y="524" font-size="24">load_tools</text>
+  </g>
+  <g data-node="unload_tools">
+    <rect class="box tool" x="660" y="484" width="270" height="64" rx="14"/>
+    <text class="label" x="795" y="524" font-size="24">unload_tools</text>
+  </g>
+  <g data-node="multiplexer_status">
+    <rect class="box tool" x="950" y="484" width="290" height="64" rx="14"/>
+    <text class="label" x="1095" y="524" font-size="24">multiplexer_status</text>
+  </g>
+  <g data-node="approval inbox">
+    <rect class="box gate" x="300" y="620" width="720" height="110" rx="18"/>
+    <text class="label" x="660" y="666" font-size="28">approval inbox</text>
+    <text class="role" x="660" y="700" font-size="20">a person answers · plan_ref</text>
+  </g>
+</svg>
