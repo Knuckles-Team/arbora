@@ -1,16 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="hops-title hops-desc">
+<svg xmlns="http://www.w3.org/2000/svg" id="deep-journey-hops" viewBox="0 0 1320 840" role="img" aria-labelledby="hops-title hops-desc">
   <title id="hops-title">UC-Q1 the twenty-one hops, system by system</title>
   <desc id="hops-desc">The deep dive into the walk: every one of the twenty-one hops as a row carrying the system it touches and the join that maps it on main. The leak: github-agent and lgtm-mcp. The reach: openbao-mcp, vaultwarden-mcp, keycloak-agent and okta-agent. The surface: container-manager-mcp, portainer-agent, caddy-mcp, cloudflare-mcp, technitium-dns-mcp, dockerhub-api and uptime-kuma-agent. Governance: ciso-assistant-api, onetrust-api, servicenow-api and mattermost-mcp. Medulla reasons: medulla-owl-reasoner, medulla-shacl, medulla-prover and medulla-decision-outcomes.</desc>
   <style>
-    .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
-    .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-    .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
-    .phase { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; text-transform: uppercase; letter-spacing: 0.06em; }
-    .hop-num { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: start; }
-    .hop-system { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
-    .hop-join { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
-    .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
-    text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+    /* The style block of an inline SVG paints the whole document: every
+       rule carries the sheet id as its scope, so the sheet never leaks
+       onto the overview beneath it or onto the beats that hide it. */
+    #deep-journey-hops .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-journey-hops .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #deep-journey-hops .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #deep-journey-hops .phase { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; text-transform: uppercase; letter-spacing: 0.06em; }
+    #deep-journey-hops .hop-num { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: start; }
+    #deep-journey-hops .hop-system { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-journey-hops .hop-join { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-journey-hops .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #deep-journey-hops text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
   </style>
   <rect class="sheet" data-backdrop="1" x="8" y="8" width="1304" height="824" rx="24"/>
   <text class="kicker" x="60" y="66" font-size="24">uc-q1 · the deep dive</text>
