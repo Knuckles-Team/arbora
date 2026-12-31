@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="breadth-title breadth-desc">
   <title id="breadth-title">The catalogue: thirty questions, one proof ground</title>
-  <desc id="breadth-desc">The use-case catalogue holds thirty questions across fourteen domains — security, engineering, finance, privacy, earth, science, home, hardware, cities, media, identity, data, robotics and quantum. Thirteen questions walk over twenty hops and five over thirty hops; the showcase, UC-Q9, walks fifteen thousand acres in thirty-nine hops. Every connector is a hop and every join is marked.</desc>
+  <desc id="breadth-desc">The use-case catalogue holds thirty questions across fourteen domains — security, engineering, finance, privacy, earth, science, home, hardware, cities, media, identity, data, robotics and quantum. Thirteen questions walk over twenty hops and five over thirty hops; the flagship, Fifteen thousand acres, walks thirty-nine hops at full depth. Every connector is a hop and every join is marked.</desc>
   <style>
     .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
     .stat { fill: var(--popover, #ffffff); stroke-width: 2.5; }
@@ -35,9 +35,9 @@
     <text class="label" x="810" y="248" font-size="28">5 over 30 hops</text>
     <text class="role" x="810" y="290" font-size="18">the long ones</text>
   </g>
-  <g data-node="UC-Q9">
+  <g data-node="Fifteen thousand acres">
     <rect class="stat showcase" x="975" y="180" width="270" height="150" rx="18"/>
-    <text class="label" x="1110" y="248" font-size="34">UC-Q9</text>
+    <text class="label" x="1110" y="248" font-size="20">Fifteen thousand acres</text>
     <text class="role" x="1110" y="290" font-size="18">39 hops · full depth</text>
   </g>
   <g data-node="domains">

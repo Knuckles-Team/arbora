@@ -71,7 +71,7 @@
     {
       "beat": "doors",
       "source": "docs/architecture.md",
-      "text": "In plain words, the platform edge is one process: people and machines enter through many doors, and Arbora is the one door that governs them all.",
+      "text": "The whole picture: the platform edge is one process: people and machines enter through many doors, and Arbora is the one door that governs them all.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/front-doors.svg"
@@ -162,7 +162,7 @@
     {
       "beat": "one-door",
       "source": "docs/mcp-server.md",
-      "text": "In plain words, one request is owned five times, ten resident tools are the whole door, every other capability rides act, manage or a connector, and provenance rides home.",
+      "text": "Step back: one request is owned five times, ten resident tools are the whole door, every other capability rides act, manage or a connector, and provenance rides home.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg"
@@ -239,10 +239,117 @@
     {
       "beat": "stack",
       "source": "docs/architecture.md",
-      "text": "In plain words, the fleet stack is one process over owned layers: Meristem applies decisions, Medulla holds the state, and the fleet carries admitted connectors.",
+      "text": "The takeaway: the fleet stack is one process over owned layers: Meristem applies decisions, Medulla holds the state, and the fleet carries admitted connectors.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/fleet-stack.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Where does the fleet sit? The runtime answers: people arrive through five doors.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "People"
+        ]
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Overstory, Tuig, Axil, Understory and messaging channels each reach the data through one door.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Overstory",
+          "Tuig",
+          "Axil",
+          "Understory",
+          "Messaging"
+        ]
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Arbora means the governed gateway that composes and gates every call; Meristem means the agent control plane above it.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Arbora",
+          "Meristem"
+        ]
+      },
+      "terms": [
+        "Arbora",
+        "Meristem"
+      ]
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "MCP, REST, ACP and A2A clients enter the same gateway; external agents never bypass it.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "MCP / REST / ACP / A2A clients"
+        ]
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Medulla sits beneath both: the durable knowledge, evidence and reasoning layer they stand on.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Medulla"
+        ]
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Source systems plug in through Scion SDK, which means typed and governed source integration, so origin is never a guess.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Scion SDK",
+          "Source systems"
+        ]
+      },
+      "terms": [
+        "Scion SDK"
+      ]
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Arbora City, the 3D ecosystem city, reads through Arbora only, the same door as every client.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Arbora City"
+        ]
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "In short: Arbora is the one gated door for every call, Meristem runs the agents above it, and Scion SDK brings source systems in typed and governed.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg"
       },
       "summary": true
     },
@@ -336,7 +443,7 @@
     {
       "beat": "journey",
       "source": "catalogue:UC-Q1",
-      "text": "In plain words, the twenty-one hops are one walk: every hop a system, every join a mapping, from the leaked token to the sealed outcome.",
+      "text": "The short version: the twenty-one hops are one walk: every hop a system, every join a mapping, from the leaked token to the sealed outcome.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/journey-map.svg"
@@ -409,7 +516,7 @@
     {
       "beat": "close",
       "source": "catalogue:UC-Q1",
-      "text": "In plain words, OWL derives the closure, SHACL guards the state, Lean proves the order, and every action waits for its approval gate.",
+      "text": "Put simply: OWL derives the closure, SHACL guards the state, Lean proves the order, and every action waits for its approval gate.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/journey-close.svg"
@@ -434,12 +541,12 @@
     {
       "beat": "breadth",
       "source": "catalogue:UC-Q9",
-      "text": "Thirteen walk over twenty hops and five over thirty; the showcase, UC-Q9, walks fifteen thousand acres in thirty-nine hops.",
+      "text": "Thirteen walk over twenty hops and five over thirty; the flagship question walks fifteen thousand acres in thirty-nine hops.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/breadth.svg",
         "light": [
-          "UC-Q9",
+          "Fifteen thousand acres",
           "13 over 20 hops",
           "5 over 30 hops"
         ]
@@ -448,7 +555,7 @@
     {
       "beat": "breadth",
       "source": "catalogue:UC-Q9",
-      "text": "In plain words, the catalogue is the proof ground: thirty questions, every connector a hop, every join marked.",
+      "text": "Bottom line: the catalogue is the proof ground: thirty questions, every connector a hop, every join marked.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/breadth.svg"
