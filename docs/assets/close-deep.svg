@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="deep-title deep-desc">
+  <title id="deep-title">Proven, guarded, approved</title>
+  <desc id="deep-desc">The deep dive into the close of UC-Q1: OWL derives the reachability closure from token to secret to service to hostname, SHACL refuses any exposed secret without an owner, a rotation and a revocation, Lean proves the rotation order, and four approval-gated actions close the incident.</desc>
+  <style>
+    .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    .body { fill: var(--foreground, #111111); font-weight: 400; text-anchor: start; }
+    .sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    .end { text-anchor: end; }
+    .chip { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    .chip-accent { stroke-width: 3; }
+    .chip-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    .chip-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    .band { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 2; stroke-dasharray: 10 7; }
+    text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="8" y="8" width="1304" height="824" rx="24"/>
+  <text class="kicker" x="60" y="64" font-size="24">uc-q1 closed · the deep dive</text>
+  <text class="title" x="60" y="102" font-size="34">Proven, guarded, approved</text>
+    <rect x="46" y="152" width="5" height="66" rx="2" style="fill: #04bd88"/>
+    <text class="head" x="64" y="168" font-size="16">OWL</text>
+    <text class="sub" x="64" y="190" font-size="13.5">ontology rules derive the reachability closure: token to secret to service to hostname</text>
+    <rect x="46" y="228" width="5" height="66" rx="2" style="fill: #3e634f"/>
+    <text class="head" x="64" y="244" font-size="16">SHACL</text>
+    <text class="sub" x="64" y="266" font-size="13.5">shape rules refuse any exposed secret without an owner, a rotation and a revocation</text>
+    <rect x="46" y="304" width="5" height="66" rx="2" style="fill: #2a5c75"/>
+    <text class="head" x="64" y="320" font-size="16">Lean</text>
+    <text class="sub" x="64" y="342" font-size="13.5">the proof assistant checks the rotation order never leaves a running service without a valid credential</text>
+    <rect x="46" y="380" width="5" height="66" rx="2" style="fill: #963f37"/>
+    <text class="head" x="64" y="396" font-size="16">Approval gates</text>
+    <text class="sub" x="64" y="418" font-size="13.5">four actions close the incident; a named person approves before anything moves</text>
+    <text class="head" x="60" y="494" font-size="15">the closure OWL derives</text>
+    <rect class="chip chip-accent" x="40" y="514" width="262" height="56" rx="12" style="stroke: #963f37"/>
+    <text class="chip-label" x="171" y="547" font-size="13">token</text>
+    <line class="connector" x1="306" y1="542" x2="322" y2="542"/>
+    <polygon class="arrow" points="332,542 320,536 320,548"/>
+    <rect class="chip" x="336" y="514" width="262" height="56" rx="12"/>
+    <text class="chip-label" x="467" y="547" font-size="13">secret</text>
+    <line class="connector" x1="602" y1="542" x2="618" y2="542"/>
+    <polygon class="arrow" points="628,542 616,536 616,548"/>
+    <rect class="chip" x="632" y="514" width="262" height="56" rx="12"/>
+    <text class="chip-label" x="763" y="547" font-size="13">service</text>
+    <line class="connector" x1="898" y1="542" x2="914" y2="542"/>
+    <polygon class="arrow" points="924,542 912,536 912,548"/>
+    <rect class="chip" x="928" y="514" width="262" height="56" rx="12"/>
+    <text class="chip-label" x="1059" y="547" font-size="13">hostname</text>
+    <text class="caption" x="660" y="806" font-size="16">proven by OWL, guarded by SHACL, proven safe by Lean, and sealed behind approval gates</text>
+</svg>

@@ -39,7 +39,8 @@
           "Tuig",
           "Axil",
           "Messaging"
-        ]
+        ],
+        "detail": "docs/assets/doors-deep.svg"
       }
     },
     {
@@ -53,7 +54,8 @@
           "MCP",
           "REST",
           "A2A"
-        ]
+        ],
+        "detail": "docs/assets/doors-deep.svg"
       }
     },
     {
@@ -65,7 +67,8 @@
         "ref": "docs/assets/front-doors.svg",
         "light": [
           "Arbora"
-        ]
+        ],
+        "detail": "docs/assets/doors-deep.svg"
       }
     },
     {
@@ -88,7 +91,8 @@
         "light": [
           "Receive",
           "Authorize"
-        ]
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
       }
     },
     {
@@ -100,7 +104,8 @@
         "ref": "docs/assets/one-door.svg",
         "light": [
           "Delegate"
-        ]
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
       },
       "terms": [
         "connector"
@@ -115,7 +120,8 @@
         "ref": "docs/assets/one-door.svg",
         "light": [
           "Commit"
-        ]
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
       },
       "terms": [
         "provenance"
@@ -130,7 +136,8 @@
         "ref": "docs/assets/one-door.svg",
         "light": [
           "Project"
-        ]
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
       }
     },
     {
@@ -144,7 +151,8 @@
           "ten resident tools",
           "act",
           "manage"
-        ]
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
       }
     },
     {
@@ -156,7 +164,8 @@
         "ref": "docs/assets/one-door.svg",
         "light": [
           "approval inbox"
-        ]
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
       }
     },
     {
@@ -190,7 +199,8 @@
         "ref": "docs/assets/fleet-stack.svg",
         "light": [
           "Meristem"
-        ]
+        ],
+        "detail": "docs/assets/stack-deep.svg"
       },
       "terms": [
         "Meristem"
@@ -205,7 +215,8 @@
         "ref": "docs/assets/fleet-stack.svg",
         "light": [
           "Medulla"
-        ]
+        ],
+        "detail": "docs/assets/stack-deep.svg"
       }
     },
     {
@@ -218,7 +229,8 @@
         "light": [
           "Scion SDK",
           "The fleet"
-        ]
+        ],
+        "detail": "docs/assets/stack-deep.svg"
       },
       "terms": [
         "fleet"
@@ -233,7 +245,8 @@
         "ref": "docs/assets/fleet-stack.svg",
         "light": [
           "Arbora"
-        ]
+        ],
+        "detail": "docs/assets/stack-deep.svg"
       }
     },
     {
@@ -271,7 +284,8 @@
           "Axil",
           "Understory",
           "Messaging"
-        ]
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
       }
     },
     {
@@ -284,7 +298,8 @@
         "light": [
           "Arbora",
           "Meristem"
-        ]
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
       },
       "terms": [
         "Arbora",
@@ -300,7 +315,8 @@
         "ref": "docs/assets/runtime-architecture.svg",
         "light": [
           "MCP / REST / ACP / A2A clients"
-        ]
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
       }
     },
     {
@@ -312,7 +328,8 @@
         "ref": "docs/assets/runtime-architecture.svg",
         "light": [
           "Medulla"
-        ]
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
       }
     },
     {
@@ -325,7 +342,8 @@
         "light": [
           "Scion SDK",
           "Source systems"
-        ]
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
       },
       "terms": [
         "Scion SDK"
@@ -340,7 +358,8 @@
         "ref": "docs/assets/runtime-architecture.svg",
         "light": [
           "Arbora City"
-        ]
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
       }
     },
     {
@@ -383,7 +402,8 @@
         "ref": "docs/assets/journey-map.svg",
         "light": [
           "join"
-        ]
+        ],
+        "detail": "docs/assets/journey-hops.svg"
       },
       "terms": [
         "join"
@@ -403,7 +423,8 @@
           "github-agent",
           "openbao-mcp",
           "vaultwarden-mcp"
-        ]
+        ],
+        "detail": "docs/assets/journey-hops.svg"
       }
     },
     {
@@ -421,7 +442,8 @@
           "caddy-mcp",
           "cloudflare-mcp",
           "technitium-dns-mcp"
-        ]
+        ],
+        "detail": "docs/assets/journey-hops.svg"
       }
     },
     {
@@ -437,7 +459,8 @@
           "onetrust-api",
           "servicenow-api",
           "mattermost-mcp"
-        ]
+        ],
+        "detail": "docs/assets/journey-hops.svg"
       }
     },
     {
@@ -459,7 +482,8 @@
         "ref": "docs/assets/journey-close.svg",
         "light": [
           "OWL"
-        ]
+        ],
+        "detail": "docs/assets/close-deep.svg"
       },
       "terms": [
         "OWL"
@@ -474,7 +498,8 @@
         "ref": "docs/assets/journey-close.svg",
         "light": [
           "SHACL"
-        ]
+        ],
+        "detail": "docs/assets/close-deep.svg"
       },
       "terms": [
         "SHACL"
@@ -489,7 +514,8 @@
         "ref": "docs/assets/journey-close.svg",
         "light": [
           "Lean"
-        ]
+        ],
+        "detail": "docs/assets/close-deep.svg"
       },
       "terms": [
         "Lean"
@@ -504,7 +530,8 @@
         "ref": "docs/assets/journey-close.svg",
         "light": [
           "Approval gates"
-        ]
+        ],
+        "detail": "docs/assets/close-deep.svg"
       },
       "terms": [
         "approval gate"
@@ -532,7 +559,8 @@
         "ref": "docs/assets/breadth.svg",
         "light": [
           "30 questions"
-        ]
+        ],
+        "detail": "docs/assets/breadth-deep.svg"
       },
       "terms": [
         "catalogue"
@@ -549,7 +577,8 @@
           "Fifteen thousand acres",
           "13 over 20 hops",
           "5 over 30 hops"
-        ]
+        ],
+        "detail": "docs/assets/breadth-deep.svg"
       }
     },
     {
