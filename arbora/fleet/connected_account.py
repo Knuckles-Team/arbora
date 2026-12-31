@@ -103,8 +103,10 @@ class AccountAuth(httpx.Auth):
         self._call.refuse_sign_in(why, on_call=_method_of(request) == _CALLS_THE_TOOL)
 
     def auth_flow(self, request: Any) -> Generator[Any, Any]:
+        # The flow drives only asynchronously, so the sync path refuses: the
+        # raise lands on the first drive of httpx's sync_auth_flow, exactly
+        # where a refusing generator would raise, without a dead yield.
         raise RuntimeError("the connection to a connector is asynchronous")
-        yield request  # makes it a generator, as the base class says
 
 
 def _way(server: str) -> str:
