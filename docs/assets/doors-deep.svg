@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="deep-title deep-desc">
   <title id="deep-title">Seven doors into one process</title>
-  <desc id="deep-desc">The deep dive into the front doors: the four people doors — Overstory in the browser, Tuig in the terminal, Axil on the desktop and messaging channels — and the three machine doors, MCP, REST and A2A, all converging on one Arbora process, served by one FastMCP loop and one fleet multiplexer, with connector credentials kept inside connector services.</desc>
+  <desc id="deep-desc">The deep dive into the front doors: the four people doors — Overstory, Tuig, Axil and messaging channels — and the three machine doors, MCP, REST and A2A, all converging on one Arbora process, served by one FastMCP loop and one fleet multiplexer, with connector credentials kept inside connector services.</desc>
   <style>
     .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
     .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -8,7 +8,6 @@
     .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
     .body { fill: var(--foreground, #111111); font-weight: 400; text-anchor: start; }
     .sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
-    .end { text-anchor: end; }
     .chip { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
     .chip-accent { stroke-width: 3; }
     .chip-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
@@ -23,38 +22,37 @@
   <text class="kicker" x="60" y="64" font-size="24">the front doors · the deep dive</text>
   <text class="title" x="60" y="102" font-size="34">Seven doors into one process</text>
     <text class="head" x="60" y="150" font-size="15">people · four doors</text>
-    <rect x="46" y="170" width="5" height="56" rx="2" style="fill: #2a5c75"/>
-    <text class="head" x="64" y="186" font-size="16">Overstory</text>
-    <text class="sub" x="64" y="208" font-size="13.5">the browser: the web app where people do the work</text>
-    <rect x="46" y="236" width="5" height="56" rx="2" style="fill: #2a5c75"/>
-    <text class="head" x="64" y="252" font-size="16">Tuig</text>
-    <text class="sub" x="64" y="274" font-size="13.5">the terminal: the command line for people who live there</text>
-    <rect x="46" y="302" width="5" height="56" rx="2" style="fill: #2a5c75"/>
-    <text class="head" x="64" y="318" font-size="16">Axil</text>
-    <text class="sub" x="64" y="340" font-size="13.5">the desktop: the native app on the desk</text>
-    <rect x="46" y="368" width="5" height="56" rx="2" style="fill: #2a5c75"/>
-    <text class="head" x="64" y="384" font-size="16">Messaging</text>
-    <text class="sub" x="64" y="406" font-size="13.5">messaging channels: chat as a front door</text>
+    <rect x="46" y="168" width="5" height="46" rx="2" style="fill: #2a5c75"/>
+    <text class="head" x="64" y="184" font-size="16">Overstory</text>
+    <text class="sub" x="64" y="206" font-size="13.5">the browser</text>
+    <rect x="46" y="224" width="5" height="46" rx="2" style="fill: #2a5c75"/>
+    <text class="head" x="64" y="240" font-size="16">Tuig</text>
+    <text class="sub" x="64" y="262" font-size="13.5">the terminal</text>
+    <rect x="46" y="280" width="5" height="46" rx="2" style="fill: #2a5c75"/>
+    <text class="head" x="64" y="296" font-size="16">Axil</text>
+    <text class="sub" x="64" y="318" font-size="13.5">the desktop</text>
+    <rect x="46" y="336" width="5" height="46" rx="2" style="fill: #2a5c75"/>
+    <text class="head" x="64" y="352" font-size="16">Messaging</text>
+    <text class="sub" x="64" y="374" font-size="13.5">messaging channels</text>
     <text class="head" x="660" y="150" font-size="15">machines · three doors</text>
-    <rect x="660" y="170" width="5" height="56" rx="2" style="fill: #78520a"/>
-    <text class="head" x="678" y="186" font-size="16">MCP</text>
-    <text class="sub" x="678" y="208" font-size="13.5">model context protocol clients, typed and governed</text>
-    <rect x="660" y="236" width="5" height="56" rx="2" style="fill: #78520a"/>
-    <text class="head" x="678" y="252" font-size="16">REST</text>
-    <text class="sub" x="678" y="274" font-size="13.5">plain HTTP services calling the same process</text>
-    <rect x="660" y="302" width="5" height="56" rx="2" style="fill: #78520a"/>
-    <text class="head" x="678" y="318" font-size="16">A2A</text>
-    <text class="sub" x="678" y="340" font-size="13.5">agent-to-agent callers, arriving as peers</text>
-    <line class="connector" x1="60" y1="440" x2="1260" y2="440"/>
-    <text class="head" x="60" y="476" font-size="15">serving them all</text>
-    <rect class="chip" x="60" y="496" width="380" height="64" rx="12"/>
-    <text class="chip-label" x="250" y="524" font-size="13">One FastMCP loop</text>
-    <text class="chip-sub" x="250" y="543" font-size="11.5">the one loop every request runs on</text>
-    <rect class="chip" x="470" y="496" width="380" height="64" rx="12"/>
-    <text class="chip-label" x="660" y="524" font-size="13">One fleet multiplexer</text>
-    <text class="chip-sub" x="660" y="543" font-size="11.5">the one multiplexer fanning out to the fleet</text>
-    <rect class="chip" x="880" y="496" width="380" height="64" rx="12"/>
-    <text class="chip-label" x="1070" y="524" font-size="13">Credentials stay inside</text>
-    <text class="chip-sub" x="1070" y="543" font-size="11.5">connector credentials never sit at the edge</text>
-    <text class="caption" x="660" y="780" font-size="16">seven doors, one process: people and machines enter through many doors; Arbora is the one door that governs them all</text>
+    <rect x="660" y="168" width="5" height="46" rx="2" style="fill: #78520a"/>
+    <text class="head" x="678" y="184" font-size="16">MCP</text>
+    <text class="sub" x="678" y="206" font-size="13.5">model context clients</text>
+    <rect x="660" y="224" width="5" height="46" rx="2" style="fill: #78520a"/>
+    <text class="head" x="678" y="240" font-size="16">REST</text>
+    <text class="sub" x="678" y="262" font-size="13.5">HTTP services</text>
+    <rect x="660" y="280" width="5" height="46" rx="2" style="fill: #78520a"/>
+    <text class="head" x="678" y="296" font-size="16">A2A</text>
+    <text class="sub" x="678" y="318" font-size="13.5">agent-to-agent callers</text>
+    <line class="connector" x1="60" y1="410" x2="1260" y2="410"/>
+    <text class="head" x="60" y="446" font-size="15">serving them all</text>
+    <rect class="chip" x="60" y="466" width="380" height="60" rx="12"/>
+    <text class="chip-label" x="250" y="492" font-size="13">One FastMCP loop</text>
+    <text class="chip-sub" x="250" y="511" font-size="11.5">the one loop</text>
+    <rect class="chip" x="470" y="466" width="380" height="60" rx="12"/>
+    <text class="chip-label" x="660" y="492" font-size="13">One fleet multiplexer</text>
+    <text class="chip-sub" x="660" y="511" font-size="11.5">the one fan-out</text>
+    <rect class="chip" x="880" y="466" width="380" height="60" rx="12"/>
+    <text class="chip-label" x="1070" y="492" font-size="13">Credentials stay inside</text>
+    <text class="chip-sub" x="1070" y="511" font-size="11.5">connectors, never the edge</text>
 </svg>
