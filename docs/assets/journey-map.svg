@@ -35,11 +35,11 @@
     <text class="phase" x="168" y="192" font-size="18">the leak</text>
     <g data-node="github-agent">
       <rect class="chip" x="60" y="224" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="168" y="251" font-size="14">github-agent</text>
+      <text class="chip-text" x="168" y="251" font-size="13">github-agent</text>
     </g>
     <g data-node="lgtm-mcp">
       <rect class="chip" x="60" y="274" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="168" y="301" font-size="14">lgtm-mcp</text>
+      <text class="chip-text" x="168" y="301" font-size="13">lgtm-mcp</text>
     </g>
   </g>
   <g data-node="the reach">
@@ -47,19 +47,19 @@
     <text class="phase" x="420" y="192" font-size="18">the reach</text>
     <g data-node="openbao-mcp">
       <rect class="chip" x="312" y="224" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="420" y="251" font-size="14">openbao-mcp</text>
+      <text class="chip-text" x="420" y="251" font-size="13">openbao-mcp</text>
     </g>
     <g data-node="vaultwarden-mcp">
       <rect class="chip" x="312" y="274" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="420" y="301" font-size="14">vaultwarden-mcp</text>
+      <text class="chip-text" x="420" y="301" font-size="13">vaultwarden-mcp</text>
     </g>
     <g data-node="keycloak-agent">
       <rect class="chip" x="320" y="324" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="420" y="351" font-size="14">keycloak-agent</text>
+      <text class="chip-text" x="420" y="351" font-size="13">keycloak-agent</text>
     </g>
     <g data-node="okta-agent">
       <rect class="chip" x="320" y="374" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="420" y="401" font-size="14">okta-agent</text>
+      <text class="chip-text" x="420" y="401" font-size="13">okta-agent</text>
     </g>
   </g>
   <g data-node="the surface">
@@ -67,31 +67,31 @@
     <text class="phase" x="672" y="192" font-size="18">the surface</text>
     <g data-node="container-manager-mcp">
       <rect class="chip" x="564" y="224" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="672" y="251" font-size="14">container-manager-mcp</text>
+      <text class="chip-text" x="672" y="251" font-size="13">container-manager-mcp</text>
     </g>
     <g data-node="portainer-agent">
       <rect class="chip" x="564" y="274" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="672" y="301" font-size="14">portainer-agent</text>
+      <text class="chip-text" x="672" y="301" font-size="13">portainer-agent</text>
     </g>
     <g data-node="caddy-mcp">
       <rect class="chip" x="572" y="324" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="672" y="351" font-size="14">caddy-mcp</text>
+      <text class="chip-text" x="672" y="351" font-size="13">caddy-mcp</text>
     </g>
     <g data-node="cloudflare-mcp">
       <rect class="chip" x="572" y="374" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="672" y="401" font-size="14">cloudflare-mcp</text>
+      <text class="chip-text" x="672" y="401" font-size="13">cloudflare-mcp</text>
     </g>
     <g data-node="technitium-dns-mcp">
       <rect class="chip" x="572" y="424" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="672" y="451" font-size="14">technitium-dns-mcp</text>
+      <text class="chip-text" x="672" y="451" font-size="13">technitium-dns-mcp</text>
     </g>
     <g data-node="dockerhub-api">
       <rect class="chip" x="572" y="474" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="672" y="501" font-size="14">dockerhub-api</text>
+      <text class="chip-text" x="672" y="501" font-size="13">dockerhub-api</text>
     </g>
     <g data-node="uptime-kuma-agent">
       <rect class="chip" x="572" y="524" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="672" y="551" font-size="14">uptime-kuma-agent</text>
+      <text class="chip-text" x="672" y="551" font-size="13">uptime-kuma-agent</text>
     </g>
   </g>
   <g data-node="governance">
@@ -99,19 +99,19 @@
     <text class="phase" x="924" y="192" font-size="18">governance</text>
     <g data-node="ciso-assistant-api">
       <rect class="chip" x="816" y="224" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="924" y="251" font-size="14">ciso-assistant-api</text>
+      <text class="chip-text" x="924" y="251" font-size="13">ciso-assistant-api</text>
     </g>
     <g data-node="onetrust-api">
       <rect class="chip" x="816" y="274" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="924" y="301" font-size="14">onetrust-api</text>
+      <text class="chip-text" x="924" y="301" font-size="13">onetrust-api</text>
     </g>
     <g data-node="servicenow-api">
       <rect class="chip" x="824" y="324" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="924" y="351" font-size="14">servicenow-api</text>
+      <text class="chip-text" x="924" y="351" font-size="13">servicenow-api</text>
     </g>
     <g data-node="mattermost-mcp">
       <rect class="chip" x="824" y="374" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="924" y="401" font-size="14">mattermost-mcp</text>
+      <text class="chip-text" x="924" y="401" font-size="13">mattermost-mcp</text>
     </g>
   </g>
   <g data-node="medulla reasons">
@@ -119,19 +119,19 @@
     <text class="phase" x="1176" y="192" font-size="18">medulla reasons</text>
     <g data-node="medulla-owl-reasoner">
       <rect class="chip-medulla" x="1068" y="224" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="1176" y="251" font-size="14">medulla-owl-reasoner</text>
+      <text class="chip-text" x="1176" y="251" font-size="13">medulla-owl-reasoner</text>
     </g>
     <g data-node="medulla-shacl">
       <rect class="chip-medulla" x="1068" y="274" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="1176" y="301" font-size="14">medulla-shacl</text>
+      <text class="chip-text" x="1176" y="301" font-size="13">medulla-shacl</text>
     </g>
     <g data-node="medulla-prover">
       <rect class="chip-medulla" x="1076" y="324" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="1176" y="351" font-size="14">medulla-prover</text>
+      <text class="chip-text" x="1176" y="351" font-size="13">medulla-prover</text>
     </g>
     <g data-node="medulla-decision-outcomes">
       <rect class="chip-medulla" x="1076" y="374" width="216" height="42" rx="10"/>
-      <text class="chip-text" x="1176" y="401" font-size="14">medulla-decision-outcomes</text>
+      <text class="chip-text" x="1176" y="401" font-size="13">medulla-decision-outcomes</text>
     </g>
   </g>
   <g data-node="join">

@@ -81,7 +81,7 @@
     {
       "beat": "one-door",
       "source": "docs/architecture.md",
-      "text": "One request, five clear owners, in order: Receive gathers the call; Authorize verifies identity, tenant, scope and policy before any work moves.",
+      "text": "One request, five clear owners, in order: Receive gathers the call; Authorize verifies identity, tenant, scope and policy.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
@@ -136,7 +136,7 @@
     {
       "beat": "one-door",
       "source": "docs/mcp-server.md",
-      "text": "The server registers exactly ten resident tools: find, ask, why, write, act, manage, plus find_tools, load_tools, unload_tools, multiplexer_status; the rest rides act, manage or HTTP.",
+      "text": "The server registers exactly ten resident tools: find, ask, why, write, act, manage, plus find_tools, load_tools, unload_tools, multiplexer_status.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
@@ -150,7 +150,7 @@
     {
       "beat": "one-door",
       "source": "docs/mcp-server.md",
-      "text": "A write that could only refuse asks a question: a person answers in the approval inbox or resends with its plan_ref.",
+      "text": "A write that could only refuse asks a question: a person answers in the approval inbox.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
@@ -162,7 +162,7 @@
     {
       "beat": "one-door",
       "source": "docs/mcp-server.md",
-      "text": "In plain words, one request is owned five times, ten resident tools are the whole door, every other capability rides a connector, and provenance rides home.",
+      "text": "In plain words, one request is owned five times, ten resident tools are the whole door, every other capability rides act, manage or a connector, and provenance rides home.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg"
