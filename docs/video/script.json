@@ -81,23 +81,7 @@
     {
       "beat": "one-door",
       "source": "docs/architecture.md",
-      "text": "One request, five clear owners, and Arbora runs them in order: Receive, Authorize, Delegate, Commit, Project.",
-      "scene": {
-        "kind": "diagram",
-        "ref": "docs/assets/one-door.svg",
-        "light": [
-          "Receive",
-          "Authorize",
-          "Delegate",
-          "Commit",
-          "Project"
-        ]
-      }
-    },
-    {
-      "beat": "one-door",
-      "source": "docs/architecture.md",
-      "text": "Receive gathers the call; Authorize verifies identity, tenant, scope and action policy before any work moves.",
+      "text": "One request, five clear owners, in order: Receive gathers the call; Authorize verifies identity, tenant, scope and policy before any work moves.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
@@ -110,7 +94,7 @@
     {
       "beat": "one-door",
       "source": "docs/architecture.md",
-      "text": "Delegate sends agent work to Meristem and source work to an admitted connector, which means a governed service holding a vendor's credentials.",
+      "text": "Delegate sends agent work to Meristem and source work to an admitted connector, simply a governed service holding a vendor's credentials.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
@@ -125,7 +109,7 @@
     {
       "beat": "one-door",
       "source": "docs/architecture.md",
-      "text": "Commit sends governed reads and mutations to Medulla with evidence and provenance, which means the trail back to every source.",
+      "text": "Commit sends governed reads and mutations to Medulla with provenance, which means the trail back to every source.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
@@ -152,23 +136,12 @@
     {
       "beat": "one-door",
       "source": "docs/mcp-server.md",
-      "text": "The server registers exactly ten resident tools: find, ask, why, write, act, manage, plus find_tools, load_tools, unload_tools, multiplexer_status.",
+      "text": "The server registers exactly ten resident tools: find, ask, why, write, act, manage, plus find_tools, load_tools, unload_tools, multiplexer_status; the rest rides act, manage or HTTP.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
         "light": [
-          "ten resident tools"
-        ]
-      }
-    },
-    {
-      "beat": "one-door",
-      "source": "docs/mcp-server.md",
-      "text": "Every other capability is reached through act or manage, or the generated HTTP surface mounted alongside.",
-      "scene": {
-        "kind": "diagram",
-        "ref": "docs/assets/one-door.svg",
-        "light": [
+          "ten resident tools",
           "act",
           "manage"
         ]
@@ -177,7 +150,7 @@
     {
       "beat": "one-door",
       "source": "docs/mcp-server.md",
-      "text": "A write that could only refuse asks a question: a person answers in the approval inbox or resends the call with its plan_ref.",
+      "text": "A write that could only refuse asks a question: a person answers in the approval inbox or resends with its plan_ref.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg",
@@ -189,7 +162,7 @@
     {
       "beat": "one-door",
       "source": "docs/mcp-server.md",
-      "text": "In plain words, one request is owned five times, ten resident tools are the whole door, every other capability rides act, manage or the connector, and provenance rides home.",
+      "text": "In plain words, one request is owned five times, ten resident tools are the whole door, every other capability rides a connector, and provenance rides home.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/one-door.svg"
