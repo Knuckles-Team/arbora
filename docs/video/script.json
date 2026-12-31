@@ -276,7 +276,7 @@
     {
       "beat": "question",
       "source": "catalogue:UC-Q1",
-      "text": "A deploy token was pushed to a public repository. What can it reach, who and what is exposed, which controls failed — and close it.",
+      "text": "A deploy token was pushed to a public repository: what can it reach, who and what is exposed, which controls failed, and close it.",
       "scene": {
         "kind": "quote",
         "ref": "sentence"
