@@ -20,7 +20,7 @@ __all__ = ["CALLBACK", "people_issuer", "redirect_address", "web_client", "web_s
 
 CALLBACK = "/auth/callback"
 _CLIENT = "WEBUI_OIDC_CLIENT_ID"
-_SECRET = "WEBUI_OIDC_CLIENT_SECRET"
+_SECRET = "WEBUI_OIDC_CLIENT_SECRET"  # sanitizer:ignore - environment-variable name constant, not a credential value
 _REDIRECT = "WEBUI_OIDC_REDIRECT_URI"
 _SESSION_KEY = "WEBUI_SESSION_KEY"
 _ISSUER = "WEBUI_OIDC_ISSUER"
