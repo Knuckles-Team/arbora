@@ -12,6 +12,10 @@ drift_id: object = None
 repair_id: object = None
 contextual: object = None
 run_ref: object = None
+# type_ref is the wire shape of the not-served ontology tools: the schema
+# declares the parameter and the body refuses, so the name carries the
+# wire, never the body (as contextual does for the retired ingest tools).
+type_ref: object = None
 _ = (
     after_agent_id,
     after_version_id,
@@ -22,4 +26,5 @@ _ = (
     repair_id,
     contextual,
     run_ref,
+    type_ref,
 )
