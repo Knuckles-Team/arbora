@@ -18,33 +18,33 @@
   <text class="kicker" x="60" y="72" font-size="26">the platform edge</text>
   <text class="title" x="60" y="112" font-size="38">One process, many doors</text>
   <g class="connections" data-backdrop="1">
-    <path class="flow" data-flow="1" d="M400 158 C430 158 430 380 460 380"/>
-    <path class="flow" data-flow="1" d="M400 274 C430 274 430 400 460 400"/>
-    <path class="flow" data-flow="1" d="M400 390 C430 390 430 420 460 420"/>
-    <path class="flow" data-flow="1" d="M400 506 C430 506 430 440 460 440"/>
+    <path class="flow" data-flow="1" d="M400 202 C430 202 430 380 460 380"/>
+    <path class="flow" data-flow="1" d="M400 318 C430 318 430 400 460 400"/>
+    <path class="flow" data-flow="1" d="M400 434 C430 434 430 420 460 420"/>
+    <path class="flow" data-flow="1" d="M400 550 C430 550 430 440 460 440"/>
     <path class="flow" data-flow="1" d="M920 218 C890 218 890 390 860 390"/>
     <path class="flow" data-flow="1" d="M920 348 C890 348 890 410 860 410"/>
     <path class="flow" data-flow="1" d="M920 478 C890 478 890 430 860 430"/>
   </g>
   <g data-node="Overstory">
-    <rect class="box door" x="60" y="110" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="152" font-size="30">Overstory</text>
-    <text class="role" x="230" y="184" font-size="20">browser interaction</text>
+    <rect class="box door" x="60" y="154" width="340" height="96" rx="16"/>
+    <text class="label" x="230" y="196" font-size="30">Overstory</text>
+    <text class="role" x="230" y="228" font-size="20">browser interaction</text>
   </g>
   <g data-node="Tuig">
-    <rect class="box door" x="60" y="226" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="268" font-size="30">Tuig</text>
-    <text class="role" x="230" y="300" font-size="20">terminal and headless</text>
+    <rect class="box door" x="60" y="270" width="340" height="96" rx="16"/>
+    <text class="label" x="230" y="312" font-size="30">Tuig</text>
+    <text class="role" x="230" y="344" font-size="20">terminal and headless</text>
   </g>
   <g data-node="Axil">
-    <rect class="box door" x="60" y="342" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="384" font-size="30">Axil</text>
-    <text class="role" x="230" y="416" font-size="20">desktop GUI</text>
+    <rect class="box door" x="60" y="386" width="340" height="96" rx="16"/>
+    <text class="label" x="230" y="428" font-size="30">Axil</text>
+    <text class="role" x="230" y="460" font-size="20">desktop GUI</text>
   </g>
   <g data-node="Messaging">
-    <rect class="box door" x="60" y="458" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="500" font-size="30">Messaging</text>
-    <text class="role" x="230" y="532" font-size="20">chat and voice</text>
+    <rect class="box door" x="60" y="502" width="340" height="96" rx="16"/>
+    <text class="label" x="230" y="544" font-size="30">Messaging</text>
+    <text class="role" x="230" y="576" font-size="20">chat and voice</text>
   </g>
   <g data-node="MCP">
     <rect class="box machine" x="920" y="170" width="340" height="96" rx="16"/>
