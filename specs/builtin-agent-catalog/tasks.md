@@ -124,3 +124,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The run must have the shipped instructions and only the client tools.
   - Refusal triggers: `folder_needed`.
   - Accept: `pytest tests/builtin_agents/test_folder_coder.py -q`.
+- [ ] T9125 [US1] ARBORA-BUILTIN-R080 A built-in agent designs networks for a device and asks before it deploys

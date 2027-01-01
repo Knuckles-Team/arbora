@@ -47,6 +47,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T042 [US2] ARBORA-MONITORING-R041 Build and prove: One dead-man notice is the only message that bypasses the agent, and it says the triage path is down.
 - [ ] T043 [US4] ARBORA-MONITORING-R042 Build and prove: After an action runs, a follow-up reports the outcome and the way back.
 - [ ] T044 [US1] ARBORA-MONITORING-R043 Use the alert case of the engine.
+- [ ] T045 [US4] ARBORA-MONITORING-R025 Build and prove: Every other fix goes through the governed action door.
+- [ ] T046 [US4] ARBORA-MONITORING-R031 Build and prove: A heal target resolves from the inventory and never from alert labels alone.
   - Files: `arbora/monitoring/cases.py`, new: `tests/monitoring/test_cases.py`.
   - Outcome: The test must send two alerts of one cause, a repeat after the end inside and outside the window, and one more than the engine allows.
   - Refusal triggers: CASE_RATE_LIMITED, CASE_TRANSITION_REFUSED, CASE_REOPEN_EXHAUSTED.

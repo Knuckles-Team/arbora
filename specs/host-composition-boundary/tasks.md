@@ -150,7 +150,7 @@
 - [x] T151 ARBORA-HOST-R008.1005 Evidence.
 - [x] T152 ARBORA-HOST-R008.1007 Behaviour of correlation and probes.
 - [ ] T153 ARBORA-HOST-R008.1008 Refusals of trace export and asset reading.
-- [ ] T900 ARBORA-HOST-R008.1009 The trace export signs in from the settings of Arbora, and a refusal is reported once.
+- [ ] T9137 ARBORA-HOST-R008.1009 The trace export signs in from the settings of Arbora, and a refusal is reported once.
 - [x] T154 ARBORA-HOST-R010.7.2.3 Attest runtime ownership.
 - [x] T155 ARBORA-HOST-R010.7.2.4 Revalidate borrowed runtime at ASGI startup.
 - [ ] T156 ARBORA-HOST-R001.2.1.1 Shared TaskPlan evaluation admission.
@@ -183,7 +183,7 @@
 - [ ] T181 [US1] ARBORA-HOST-R039.2 The fleet field of the host context. Size: M, 1 PR, 5 hours.
 - [ ] T182 [US1] ARBORA-HOST-R039.3 The policy field of the host context. Size: M, 1 PR, 5 hours.
 - [ ] T183 [US1] ARBORA-HOST-R039.4 The observability field of the host context. Size: L, 3 PRs, 1 day.
-- [x] T210 [US1] ARBORA-HOST-R039.4.1 Gateway latency evidence is stored on every transport, as the host's own write. Evidence: `tests/observability/test_observability_state.py::test_a_network_host_stores_the_window_as_its_own_service_write`, `tests/observability/test_gateway_health_evidence_live_path.py::test_a_lost_window_is_counted_and_logged_once`.
+- [ ] T9136 [US1] ARBORA-HOST-R039.4.1 Gateway latency evidence is stored on every transport, as the host's own write. Evidence: `tests/observability/test_observability_state.py::test_a_network_host_stores_the_window_as_its_own_service_write`, `tests/observability/test_gateway_health_evidence_live_path.py::test_a_lost_window_is_counted_and_logged_once`.
 - [ ] T184 [US1] ARBORA-HOST-R039.5 The caches field of the host context. Size: L, 3 PRs, 1 day.
 - [ ] T185 [US1] ARBORA-HOST-R039.6 The browser field of the host context. Size: S, 1 PR, 3 hours.
 - [ ] T186 [US1] ARBORA-HOST-R039.7 The gateway field of the host context. Size: L, 3 PRs, 1 day.
@@ -242,6 +242,8 @@
 - [ ] T9133 [US1] ARBORA-HOST-R031.4 The terminal commit carries the measured token usage of the run.
   - Files: `arbora/a2a/run_worker.py`, `arbora/a2a/run_capacity.py`, `tests/a2a/test_run_capacity.py`.
   - Types: `completion_usage(block: Mapping[str, Any] | None) -> dict[str, int] | None`; the commit of a run gains `usage: Mapping[str, Any] | None`.
+- [ ] T9134 [US1] ARBORA-HOST-R054 The metrics show when each background loop last finished a tick.
+- [x] T9761 [US1] ARBORA-HOST-R055 Check that each call on a port of the invoke services has a target. Evidence: `tests/architecture/test_service_calls_exist.py::test_each_call_on_a_port_of_the_services_has_a_target`.
   - Wire: `CommitWorkItemResult.run_completion.usage` with the optional integers `total_tokens`, `input_tokens`, `output_tokens` and `requests` that the engine type already holds. Wire change: no.
   - Refusal triggers: none, because the row refuses nothing (`Refuses: none.`).
   - Semantics: concurrency: one terminal commit for each run under its fence; idempotency: the commit key is the existing key of the item and fence, so a replay sends the same usage; durability: usage and outcome are one engine commit.
@@ -306,6 +308,5 @@
   - Files: `arbora/a2a/library_reads.py`.
 - [x] T9737 [US1] ARBORA-HOST-R053.8 Ask each equal question of one approval list once.
 - [x] T9745 [US1] ARBORA-HOST-R053.9 Write a team only for a run whose channel is down, in one change.
-- [x] T9761 [US1] ARBORA-HOST-R055 Check that each call on a port of the invoke services has a target. Evidence: `tests/architecture/test_service_calls_exist.py::test_each_call_on_a_port_of_the_services_has_a_target`.
 - [ ] T9766 [US1] ARBORA-HOST-R056 The scrape shows what is served and which loops still work. Bound to tests/observability/test_loop_rounds.py::test_a_loop_that_stopped_is_named. Size: S, 1 PR, 3 hours.
   - Files: `arbora/api/ops/approval_host.py`, `arbora/api/ops/approvals.py`.

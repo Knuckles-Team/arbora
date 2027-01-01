@@ -429,6 +429,8 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R047.4` | ARBORA-HOST-R047.4 (an unknown name fails the build) | ARBORA-HOST-R047.4 (the registry is the reference) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | n/a: a text grants nothing | ARBORA-HOST-R047.4 (a corrected setting or text and a new start) |
 | `ARBORA-HOST-R047.5` | ARBORA-HOST-R047.5 (an unknown profile is refused) | ARBORA-HOST-R047.5 (n/a: the command needs no service) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.5 (a secret value is masked) | ARBORA-HOST-R047.5 (a corrected setting or text and a new start) |
 | `ARBORA-HOST-R047.6` | n/a: the test sends valid calls | ARBORA-HOST-R047.6 (an engine that does not start ends the start with its reason) | n/a: one host at a time | n/a: a start is whole or stops | n/a: each write has its own key | ARBORA-HOST-R047.6 (the start has the deadline of the test) | n/a: one local person | n/a: an empty home has no older data |
+| `ARBORA-HOST-R054` | ARBORA-HOST-R054 (a loop outside the list is refused) | ARBORA-HOST-R054 (without the metrics extra the gauges do nothing) | n/a: one writer for each loop | ARBORA-HOST-R054 (a failed tick has finished) | n/a: a gauge holds the last value only | ARBORA-HOST-R054 (a hanging tick keeps the old time) | n/a: `/metrics` keeps its own check | n/a: no stored format |
+| `ARBORA-HOST-R055` | ARBORA-HOST-R055 (a name that the class does not have fails the test) | n/a: no new dependency | n/a: a static check | n/a: the check passes whole or fails | n/a: repeatable | n/a: no deadline of its own | n/a: no authority is exercised | n/a: no migration |
 
 ## Row test entries
 
@@ -450,6 +452,10 @@ Each entry names the test that proves the row Outcome.
   - Negative: a release that the engine answers `stale_fence`, and one that it answers `expired`, are logged and never turn the committed run into an error.
 - `ARBORA-HOST-R031.4`: `tests/a2a/test_run_capacity.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out` (L3, planned) proves the Outcome.
   - Tests: `tests/a2a/test_run_capacity.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`
+- `ARBORA-HOST-R054`: `tests/observability/test_loop_ticks.py::test_a_running_loop_moves_and_a_hanging_one_keeps_its_time` (planned) (L2) proves the Outcome.
+- `ARBORA-HOST-R055`: `tests/architecture/test_service_calls_exist.py::test_each_call_on_a_port_of_the_services_has_a_target` (planned) (L2), and `test_the_reader_sees_a_call_without_a_target` in the same file.
+- `ARBORA-HOST-R039.4.1`: Test: `tests/observability/test_observability_state.py::test_a_network_host_stores_the_window_as_its_own_service_write` (L2), `tests/observability/test_gateway_health_evidence_live_path.py::test_a_lost_window_is_counted_and_logged_once` (L1).
+- `ARBORA-HOST-R008.1009`: Tests: `tests/observability/test_telemetry.py::test_the_configured_key_pair_signs_the_export_in`; `tests/observability/test_telemetry.py::test_an_explicit_header_wins_over_the_configured_pair`; `tests/observability/test_telemetry.py::test_a_refused_export_is_reported_once_and_counted`.
   - Fixture: `commit_engine_double`, an engine that records `CommitWorkItemResult`; one run for each end (succeeded, failed, stopped at the budget, cancelled) with a usage block of 100 input and 50 output tokens in 3 requests.
   - Asserts: each of the four commits carries `total_tokens` 150, `input_tokens` 100, `output_tokens` 50 and `requests` 3; a block with `usage_known` false and 2 requests sends only `requests` 2; a block with only `total_tokens` sends no input or output count.
   - Negative: a run with no block sends no `usage`; a count of -1 is left out; no unknown count is ever sent as 0.

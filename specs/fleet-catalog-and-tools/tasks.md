@@ -910,6 +910,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Refusal triggers: LIFECYCLE_SECRET_LEAKED.
   - Accept: `pytest tests/integration/test_person_lifecycle.py::test_one_welcome_is_sent_after_its_approval -q`.
 - [ ] T9229 [US1] ARBORA-FLEET-R150.7 Copy and compare.
+- [ ] T9230 [US1] ARBORA-FLEET-R040.6 Publish the registered, served and refused connector counts after each onboarding pass. Size: S, 1 PR, 2 hours.
+- [ ] T9231 [US1] ARBORA-FLEET-R100.2 Serve the lifecycle and song-list cases as ordinary use-case prompts. Size: S, 1 PR, 3 hours.
+- [ ] T9232 [US1] ARBORA-FLEET-R140.3.1 the risk-flagged confirmation through the one confirmation mechanism and the zero-round-trip proof for unflagged actions.
   - Files: new: `tests/fleet/test_graph_mirror_copy.py`.
   - Outcome: The test must copy a graph to a stand-in store, cut the copy in the middle, change one record there, compare, repair, and read a graph in as a source.
   - Refusal triggers: MIRROR_WRITE_INVALID.

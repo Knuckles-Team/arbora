@@ -1566,6 +1566,19 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_better_first_attempt_is_returned -q`.
 - [ ] T9198 [US1] ARBORA-OPS-R930.6 Filter the reasoning.
 - [x] T9199 ARBORA-OPS-R855.7 A free question without a planner model is refused by name.
+- [ ] T9200 [US1] ARBORA-OPS-R937 One administrator alone can run a whole installation, in every sign-in mode (rollup).
+- [ ] T9201 [US1] ARBORA-OPS-R937.1 Arbora derives for each operation and mode how one administrator reaches its end.
+- [ ] T9202 [US1] ARBORA-OPS-R937.2 A test walks every operation as the lone administrator, in each mode.
+- [ ] T9203 [US1] ARBORA-OPS-R938 An operation that can never succeed is not offered (rollup).
+- [ ] T9204 [US1] ARBORA-OPS-R938.1 Let `find` leave out what this installation can never do, and say why when asked by name.
+- [ ] T9205 [US1] ARBORA-OPS-R938.2 Each engine kind, class and method that arbora names exists in the engine.
+- [ ] T9206 [US1] ARBORA-OPS-R925 Serve `model.infer` over the engine inference method. Size: M, 1 PR, 4 hours.
+- [ ] T9207 [US1] ARBORA-OPS-R993.2 Verify a call-bound approval proof from the receipt. Size: S, 1 PR, 3 hours.
+- [ ] T9208 [US1] ARBORA-OPS-R070.4 Serve builder.register, builder.list and builder.drain over the engine's builder records.
+- [ ] T9209 [US1] ARBORA-OPS-R070.5 Dispatch release.build by target to an eligible builder and verify the returned receipt.
+- [ ] T9210 [US1] ARBORA-OPS-R070.6 Add the hosted builder adapter behind the same job contract.
+- [ ] T9211 [US1] ARBORA-OPS-R070.7 Serve release.test for a built wheel on a builder that can test.
+- [ ] T9212 [US1] ARBORA-OPS-R949 the `computer.models.list` and `computer.model.bind` operations and the role bindings stamped onto the grant.
   - Files: new: `tests/integration/test_reasoning_choice_served.py`.
   - Outcome: The test must send a marked reasoning text and search every store and log, with the switch off, on and ended.
   - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_no_store_holds_the_text_of_the_reasoning -q`.

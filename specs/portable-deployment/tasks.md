@@ -602,6 +602,7 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
   - Refusal triggers: SETTINGS_INCOMPLETE.
   - Accept: `pytest tests/deployment/test_chart_operations.py::test_a_setting_of_the_engine_reaches_only_the_engine -q`.
 - [ ] T9237 [US1] ARBORA-DEPLOY-R603.1 Remove undeclared roles.
+- [ ] T9238 [US3] ARBORA-DEPLOY-R605.23 Hot-path proof: one request provisions dev and prod on one machine and on three hosts.
   - Files: `arbora/identity/declaration_reconcile.py`, new: `tests/identity/test_reconcile_removal.py`.
   - Outcome: The test must confirm a list, refuse it, name a foreign role, the last administrator and a login without one right.
   - Refusal triggers: IDENTITY_RIGHTS_INCOMPLETE, LAST_ADMINISTRATOR.

@@ -153,6 +153,7 @@ that owns the behaviour (`ARBORA-BUILTIN-R001` to `ARBORA-BUILTIN-R005`, `ARBORA
 | `ARBORA-BUILTIN-R082` | A duplicate id or a bad tier raises `CatalogError` (`ARBORA-BUILTIN-R001`). | n/a: the catalog is package data. | n/a: frozen tuple, lock-free reads. | n/a: all-or-nothing load (`ARBORA-BUILTIN-R001`). | n/a: loading is pure. | n/a: one small record. | n/a: public package data. | Older tenants gain the entry on the next ensure (`ARBORA-BUILTIN-R002`). |
 | `ARBORA-BUILTIN-R083` | A document without `instructions.core_directive` fails content validation (`ARBORA-BUILTIN-R004`). | n/a: static data. | n/a: read-only package data. | n/a: a malformed document fails the wheel boot gate. | n/a: serving is stateless. | n/a: one document. | Prompt visibility follows the content publication rules (`ARBORA-BUILTIN-R004`). | n/a: a new document. |
 | `ARBORA-BUILTIN-R084` | A handoff without a case id refuses `CASE_ID_REQUIRED` (`ARBORA-BUILTIN-R084`). | A missing receiving agent is ensured by the registrar (`ARBORA-BUILTIN-R003`). | Two handoffs for one case run as two plan runs under the case lease (`ARBORA-BUILTIN-R082`). | A failed receiving run is recorded as a gap in the case (`ARBORA-BUILTIN-R084`). | A repeated handoff returns the stored plan run (`ARBORA-BUILTIN-R082`). | The plan run holds the budget of the case (`ARBORA-BUILTIN-R082`). | The receiving agent runs with the case authority only (`ARBORA-BUILTIN-R084`). | n/a: no stored format changes. |
+| `ARBORA-BUILTIN-R080` | ARBORA-BUILTIN-R080 (an unknown capability class refuses CATALOG_INVALID). | ARBORA-BUILTIN-R080 (an agent is offered only when its classes have providers). | n/a: the catalog is static data. | n/a: the catalog loads whole or fails closed. | n/a: loading is repeatable. | n/a: loading has no wait. | n/a: the read follows the scope of ARBORA-BUILTIN-R005. | n/a: no stored format changes. |
 
 ## Negative and boundary cases
 
@@ -212,6 +213,7 @@ released package is recorded separately by the release gate.
 Each entry names the test that proves the row Outcome.
 
 - `ARBORA-BUILTIN-R085`: `tests/builtin_agents/test_catalog.py::test_the_network_designer_is_a_valid_tier_two_agent_with_a_served_prompt` (L2, planned) proves the Outcome.
+- `ARBORA-BUILTIN-R080`: Test: `tests/builtin_agents/test_network_designer.py::test_the_network_designer_requires_capability_classes_and_names_no_connector` (planned) and `tests/builtin_agents/test_network_designer.py::test_a_deploy_call_without_a_receipt_is_refused_by_the_door` (planned) (served). A test loads the catalog and reads the entry and the prompt. It asserts the classes, the confirmation step and no connector name.
   - Tests: `tests/builtin_agents/test_catalog.py::test_the_network_designer_is_a_valid_tier_two_agent_with_a_served_prompt`
   - Fixture: the shipped `catalog.json` and the prompt directory of the checkout.
   - Asserts: the catalog loads 22 agents; `network-designer` is tier 2 and requires `graph` and `hosts`; `arbora/prompts/builtin-network-designer.json` exists and serves `Agent:network-designer`; the guardrail list holds `no direct write`.
