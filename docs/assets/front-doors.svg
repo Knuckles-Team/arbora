@@ -1,77 +1,90 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 840" role="img" aria-labelledby="doors-title doors-desc">
-  <title id="doors-title">Arbora one process, many doors</title>
-  <desc id="doors-desc">People arrive through Overstory in the browser, Tuig in the terminal, Axil on the desktop and messaging channels; machines arrive through MCP, REST and A2A. Every door converges on one Arbora process, the platform edge, which authenticates, composes, routes, supervises and projects over one FastMCP loop and one fleet multiplexer.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" id="ov-front-doors" viewBox="0 0 1680 765" role="img" aria-labelledby="ov-front-doors-title ov-front-doors-desc">
+  <title id="ov-front-doors-title">One process, many doors</title>
+  <desc id="ov-front-doors-desc">The platform edge: people arrive through Overstory in the browser, Tuig in the terminal, Axil on the desktop, Understory on the phone and messaging channels; machines arrive through MCP, REST and A2A. Every door converges on the one Arbora process, served by one FastMCP loop and one fleet multiplexer.</desc>
   <style>
-    .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
-    .hub { fill: var(--popover, #ffffff); stroke: var(--primary, #04bd88); stroke-width: 3; }
-    .box { fill: var(--popover, #ffffff); stroke-width: 2.5; }
-    .label { fill: var(--foreground, #111111); font-weight: 800; text-anchor: middle; }
-    .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
-    .role { fill: var(--muted-foreground, #738170); text-anchor: middle; }
-    .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-    .flow { fill: none; stroke: var(--line-strong, #245f70); stroke-width: 3; }
-    .door { stroke: var(--chart-2, #2a5c75); }
-    .machine { stroke: var(--chart-3, #78520a); }
-    text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+    #ov-front-doors .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-front-doors .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-front-doors .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #ov-front-doors .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #ov-front-doors .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-front-doors .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #ov-front-doors .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #ov-front-doors .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-front-doors .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #ov-front-doors .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #ov-front-doors .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #ov-front-doors .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #ov-front-doors text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
   </style>
-  <rect class="sheet" data-backdrop="1" x="8" y="8" width="1304" height="824" rx="24"/>
-  <text class="kicker" x="60" y="72" font-size="26">the platform edge</text>
-  <text class="title" x="60" y="112" font-size="38">One process, many doors</text>
-  <g class="connections" data-backdrop="1">
-    <path class="flow" data-flow="1" d="M400 202 C430 202 430 380 460 380"/>
-    <path class="flow" data-flow="1" d="M400 318 C430 318 430 400 460 400"/>
-    <path class="flow" data-flow="1" d="M400 434 C430 434 430 420 460 420"/>
-    <path class="flow" data-flow="1" d="M400 550 C430 550 430 440 460 440"/>
-    <path class="flow" data-flow="1" d="M400 666 C430 666 430 450 460 450"/>
-    <path class="flow" data-flow="1" d="M920 218 C890 218 890 390 860 390"/>
-    <path class="flow" data-flow="1" d="M920 348 C890 348 890 410 860 410"/>
-    <path class="flow" data-flow="1" d="M920 478 C890 478 890 430 860 430"/>
-  </g>
-  <g data-node="Overstory">
-    <rect class="box door" x="60" y="154" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="196" font-size="30">Overstory</text>
-    <text class="role" x="230" y="228" font-size="20">browser interaction</text>
-  </g>
-  <g data-node="Tuig">
-    <rect class="box door" x="60" y="270" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="312" font-size="30">Tuig</text>
-    <text class="role" x="230" y="344" font-size="20">terminal and headless</text>
-  </g>
-  <g data-node="Axil">
-    <rect class="box door" x="60" y="386" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="428" font-size="30">Axil</text>
-    <text class="role" x="230" y="460" font-size="20">desktop GUI</text>
-  </g>
-  <g data-node="Messaging">
-    <rect class="box door" x="60" y="502" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="544" font-size="30">Messaging</text>
-    <text class="role" x="230" y="576" font-size="20">chat and voice</text>
-  </g>
-  <g data-node="Understory">
-    <rect class="box door" x="60" y="618" width="340" height="96" rx="16"/>
-    <text class="label" x="230" y="660" font-size="30">Understory</text>
-    <text class="role" x="230" y="692" font-size="20">phone and mobile</text>
-  </g>
-  <g data-node="MCP">
-    <rect class="box machine" x="920" y="170" width="340" height="96" rx="16"/>
-    <text class="label" x="1090" y="212" font-size="30">MCP</text>
-    <text class="role" x="1090" y="244" font-size="20">agent clients</text>
-  </g>
-  <g data-node="REST">
-    <rect class="box machine" x="920" y="300" width="340" height="96" rx="16"/>
-    <text class="label" x="1090" y="342" font-size="30">REST</text>
-    <text class="role" x="1090" y="374" font-size="20">HTTP surface</text>
-  </g>
-  <g data-node="A2A">
-    <rect class="box machine" x="920" y="430" width="340" height="96" rx="16"/>
-    <text class="label" x="1090" y="472" font-size="30">A2A</text>
-    <text class="role" x="1090" y="504" font-size="20">agent-to-agent</text>
-  </g>
-  <g data-node="Arbora">
-    <rect class="hub" x="460" y="330" width="400" height="180" rx="20"/>
-    <text class="label" x="660" y="402" font-size="52">Arbora</text>
-    <text class="role" x="660" y="440" font-size="22">authenticates · composes · routes</text>
-    <text class="role" x="660" y="470" font-size="22">supervises · projects</text>
-  </g>
-  <text class="role" x="660" y="760" font-size="24">one FastMCP loop · one fleet multiplexer</text>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #2a5c75"/>
+      <text class="kicker" x="51" y="40" font-size="15">the platform edge · arbora</text>
+      <text class="title" x="51" y="71" font-size="28">One process, many doors</text>
+    </g>
+    <g data-node="Overstory">
+      <rect class="panel" x="7" y="84" width="332" height="264" rx="12"/>
+      <rect x="21" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="173" y="218" font-size="17.5">Overstory</text>
+      <text class="p-sub" x="173" y="244" font-size="13.0">browser interaction</text>
+    </g>
+    <g data-node="Tuig">
+      <rect class="panel" x="340" y="84" width="332" height="264" rx="12"/>
+      <rect x="354" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="506" y="218" font-size="17.5">Tuig</text>
+      <text class="p-sub" x="506" y="244" font-size="13.0">terminal and headless</text>
+    </g>
+    <g data-node="Axil">
+      <rect class="panel" x="673" y="84" width="332" height="264" rx="12"/>
+      <rect x="687" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="839" y="218" font-size="17.5">Axil</text>
+      <text class="p-sub" x="839" y="244" font-size="13.0">desktop GUI</text>
+    </g>
+    <g data-node="Understory">
+      <rect class="panel" x="1006" y="84" width="332" height="264" rx="12"/>
+      <rect x="1020" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="1172" y="218" font-size="17.5">Understory</text>
+      <text class="p-sub" x="1172" y="244" font-size="13.0">phone and mobile</text>
+    </g>
+    <g data-node="Messaging">
+      <rect class="panel" x="1339" y="84" width="332" height="264" rx="12"/>
+      <rect x="1353" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="1505" y="218" font-size="17.5">Messaging</text>
+      <text class="p-sub" x="1505" y="244" font-size="13.0">chat and voice</text>
+    </g>
+    <g data-node="Arbora">
+      <rect class="panel" x="7" y="349" width="872" height="176" rx="12"/>
+      <rect x="21" y="362" width="844" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="443" y="439" font-size="17.5">Arbora</text>
+      <text class="p-sub" x="443" y="465" font-size="13.0">authenticates · composes · routes · supervises · projects</text>
+    </g>
+      <rect class="panel" x="880" y="349" width="396" height="176" rx="12"/>
+      <rect x="894" y="362" width="368" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="1078" y="445" font-size="17.5">one FastMCP loop</text>
+      <rect class="panel" x="1277" y="349" width="396" height="176" rx="12"/>
+      <rect x="1291" y="362" width="368" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="1475" y="445" font-size="17.5">one fleet multiplexer</text>
+    <g data-node="MCP">
+      <rect class="panel" x="7" y="526" width="555" height="176" rx="12"/>
+      <rect x="21" y="539" width="527" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="284" y="616" font-size="17.5">MCP</text>
+      <text class="p-sub" x="284" y="642" font-size="13.0">agent clients</text>
+    </g>
+    <g data-node="REST">
+      <rect class="panel" x="563" y="526" width="555" height="176" rx="12"/>
+      <rect x="577" y="539" width="527" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="840" y="616" font-size="17.5">REST</text>
+      <text class="p-sub" x="840" y="642" font-size="13.0">HTTP surface</text>
+    </g>
+    <g data-node="A2A">
+      <rect class="panel" x="1119" y="526" width="555" height="176" rx="12"/>
+      <rect x="1133" y="539" width="527" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="1396" y="616" font-size="17.5">A2A</text>
+      <text class="p-sub" x="1396" y="642" font-size="13.0">agent-to-agent</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="702" width="1666" height="56" rx="12"/>
+      <text class="caption" x="840" y="736" font-size="16">every door enters the same gateway</text>
+    </g>
 </svg>
