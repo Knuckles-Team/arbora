@@ -569,14 +569,14 @@
     {
       "beat": "breadth",
       "source": "catalogue:UC-Q9",
-      "text": "Thirteen walk over twenty hops and five over thirty; the flagship question walks fifteen thousand acres in thirty-nine hops.",
+      "text": "The questions are real work in plain words: wildfire approaching the sites, an executive leaving today, a third-party breach to contain, notify and seal.",
       "scene": {
         "kind": "diagram",
         "ref": "docs/assets/breadth.svg",
         "light": [
-          "Fifteen thousand acres",
-          "13 over 20 hops",
-          "5 over 30 hops"
+          "Wildfire approaching the sites",
+          "An executive leaves today",
+          "The third-party breach"
         ],
         "detail": "docs/assets/breadth-deep.svg"
       }

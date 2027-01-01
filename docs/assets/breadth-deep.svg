@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" id="deep-thirty-questions-fourteen-domains" viewBox="0 0 1320 840" role="img" aria-labelledby="deep-title deep-desc">
   <title id="deep-title">Thirty questions, fourteen domains</title>
-  <desc id="deep-desc">The deep dive into the catalogue: the fourteen domains the thirty questions span and the hop bands — thirteen questions over twenty hops, five over thirty, and the UC-Q9 flagship at thirty-nine hops.</desc>
+  <desc id="deep-desc">The deep dive into the catalogue: the fourteen domains the thirty questions span, and the questions themselves in plain words — wildfire approaching the sites, a family reunion, an executive leaving today, a home network misbehaving, a third-party breach, a media library in a mess — with every connector a hop and every join marked.</desc>
   <style>
     #deep-thirty-questions-fourteen-domains .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
     #deep-thirty-questions-fourteen-domains .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -51,15 +51,21 @@
     <text class="chip-label" x="1005" y="272" font-size="11.5">quantum</text>
     <rect class="chip" x="1098" y="238" width="161" height="58" rx="12"/>
     <text class="chip-label" x="1178" y="272" font-size="11.5">robotics</text>
-    <text class="head" x="60" y="350" font-size="15">the hop bands</text>
-    <rect class="chip" x="60" y="370" width="380" height="60" rx="12"/>
-    <text class="chip-label" x="250" y="396" font-size="13">13 questions</text>
-    <text class="chip-sub" x="250" y="415" font-size="11.5">20 hops</text>
-    <rect class="chip" x="470" y="370" width="380" height="60" rx="12"/>
-    <text class="chip-label" x="660" y="396" font-size="13">5 questions</text>
-    <text class="chip-sub" x="660" y="415" font-size="11.5">30 hops</text>
-    <rect class="chip chip-accent" x="880" y="370" width="380" height="60" rx="12" style="stroke: #04bd88"/>
-    <text class="chip-label" x="1070" y="396" font-size="13">UC-Q9 flagship</text>
-    <text class="chip-sub" x="1070" y="415" font-size="11.5">39 hops</text>
-    <text class="caption" x="660" y="490" font-size="16">every connector a hop · every join marked</text>
+    <text class="head" x="60" y="340" font-size="15">the questions, in plain words</text>
+    <rect class="chip" x="60" y="358" width="590" height="56" rx="12"/>
+    <text class="chip-label" x="355" y="391" font-size="12.5">Wildfire approaching the sites</text>
+    <rect class="chip" x="670" y="358" width="590" height="56" rx="12"/>
+    <text class="chip-label" x="965" y="391" font-size="12.5">Plan the family reunion</text>
+    <rect class="chip" x="60" y="424" width="590" height="56" rx="12"/>
+    <text class="chip-label" x="355" y="457" font-size="12.5">An executive leaves today: offboard without breaking anything</text>
+    <rect class="chip" x="670" y="424" width="590" height="56" rx="12"/>
+    <text class="chip-label" x="965" y="457" font-size="12.5">The home network misbehaves: find it, fix it, keep it fixed</text>
+    <rect class="chip" x="60" y="490" width="590" height="56" rx="12"/>
+    <text class="chip-label" x="355" y="523" font-size="12.5">The third-party breach: contain, notify, seal</text>
+    <rect class="chip" x="670" y="490" width="590" height="56" rx="12"/>
+    <text class="chip-label" x="965" y="523" font-size="12.5">The media library is a mess: organize it, index it, and make it talk</text>
+    <rect class="chip chip-accent" x="60" y="586" width="1200" height="64" rx="12" style="stroke: #04bd88"/>
+    <text class="chip-label" x="660" y="614" font-size="13">the proof ground</text>
+    <text class="chip-sub" x="660" y="633" font-size="11.5">thirty questions · every connector a hop · every join marked</text>
+    <text class="caption" x="660" y="700" font-size="16">every question real work, in plain words</text>
 </svg>

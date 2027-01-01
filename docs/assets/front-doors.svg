@@ -22,6 +22,7 @@
     <path class="flow" data-flow="1" d="M400 318 C430 318 430 400 460 400"/>
     <path class="flow" data-flow="1" d="M400 434 C430 434 430 420 460 420"/>
     <path class="flow" data-flow="1" d="M400 550 C430 550 430 440 460 440"/>
+    <path class="flow" data-flow="1" d="M400 666 C430 666 430 450 460 450"/>
     <path class="flow" data-flow="1" d="M920 218 C890 218 890 390 860 390"/>
     <path class="flow" data-flow="1" d="M920 348 C890 348 890 410 860 410"/>
     <path class="flow" data-flow="1" d="M920 478 C890 478 890 430 860 430"/>
@@ -45,6 +46,11 @@
     <rect class="box door" x="60" y="502" width="340" height="96" rx="16"/>
     <text class="label" x="230" y="544" font-size="30">Messaging</text>
     <text class="role" x="230" y="576" font-size="20">chat and voice</text>
+  </g>
+  <g data-node="Understory">
+    <rect class="box door" x="60" y="618" width="340" height="96" rx="16"/>
+    <text class="label" x="230" y="660" font-size="30">Understory</text>
+    <text class="role" x="230" y="692" font-size="20">phone and mobile</text>
   </g>
   <g data-node="MCP">
     <rect class="box machine" x="920" y="170" width="340" height="96" rx="16"/>
