@@ -240,6 +240,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9738 [US1] ARBORA-A2A-R043.11 A program answers a question about a large text, and names the limit that stopped it. Bound to tests/scenarios/test_program_real_boot.py::test_a_person_and_an_agent_ask_about_a_large_text. Size: S, 1 PR, 3 hours.
   - Files: `arbora/api/contracts/agent_control_plane.py`, `arbora/api/ops/agents.py`.
 - [ ] T9739 [US1] ARBORA-A2A-R043.12 The engine plans how a program reads a large text. Bound to tests/scenarios/test_program_real_boot.py::test_the_engine_plans_the_parts_of_a_large_text. Size: M, 1 PR, 8 hours.
+- [x] T9808 ARBORA-A2A-R043.13 A task is found by the run id that a graph shows.
   - Release: the release after the current one.
 - [ ] T9720 [US1] ARBORA-A2A-R050 Private data leaves by an address only with the word of the person.
   - Files: `arbora/agent_host/`, new: `tests/agent_runs/test_private_addresses.py`.
@@ -261,3 +262,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The content must be gone from the engine after the end.
   - Refusal triggers: RUN_NOT_RESUMABLE.
   - Accept: `pytest tests/a2a/test_checkpoint_content.py -q`.
+- [ ] T9861 [US1] ARBORA-A2A-R050.1 A label of a server can make a result more private, never less.
+  - Files: `arbora/fleet/`, `arbora/a2a/`, `tests/agent_runs/test_result_labels.py`.
+  - Outcome: The judgement must know the label also after a restart.
+  - Refusal triggers: none.
+  - Accept: `pytest tests/agent_runs/test_result_labels.py -q`.

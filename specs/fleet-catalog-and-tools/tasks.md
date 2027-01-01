@@ -998,3 +998,40 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Outcome: The recall must find what belongs to the record, and show no foreign one.
   - Refusal triggers: NOT_FOUND.
   - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.
+- [ ] T9860 [US1] ARBORA-FLEET-R172 Arbora states the MCP revisions of its door and of each server behind it.
+  - Files: `arbora/mcp_server/backing/server_factory.py`, `arbora/fleet/`, `docs/`, `tests/mcp_server/test_protocol_revisions.py`.
+  - Outcome: A reader must know which client works before the first try.
+  - Refusal triggers: MCP_REVISION_UNSUPPORTED.
+  - Accept: `pytest tests/mcp_server/test_protocol_revisions.py -q`.
+- [ ] T9861 [US1] ARBORA-FLEET-R173 Each enabled connector is an app that a person can use at every front door. Size: L, 1 PR, 8 hours.
+  - Files: new: `tests/fleet/test_connector_apps_served.py`.
+  - Outcome: The person must see each enabled connector with what they may do there.
+  - Refusal triggers: NOT_FOUND, FORBIDDEN, UNAVAILABLE.
+  - Accept: `tests/fleet/test_connector_apps_served.py::test_two_people_see_the_app_by_their_own_rights`.
+- [ ] T9862 [US1] ARBORA-FLEET-R173.1 An action in an app is the same call as the call of an agent. Size: M, 1 PR, 6 hours.
+  - Files: new: `tests/fleet/test_connector_apps_served.py`.
+  - Outcome: The system behind must get one call, in the name of that person.
+  - Refusal triggers: CONFIRMATION_REQUIRED, FORBIDDEN, INTERACTION_REQUIRED.
+  - Accept: `tests/fleet/test_connector_apps_served.py::test_a_person_and_an_agent_make_the_same_call`.
+- [ ] T9863 [US1] ARBORA-FLEET-R173.2 A person and an agent work side by side in the same app. Size: L, 2 PRs, 12 hours.
+  - Files: new: `tests/fleet/test_connector_app_side_by_side.py`.
+  - Outcome: Each must see within the same view what the other one did.
+  - Refusal triggers: FORBIDDEN, REVISION_CONFLICT.
+  - Accept: `tests/fleet/test_connector_app_side_by_side.py::test_an_agent_fills_a_form_and_the_person_sends_it`.
+- [ ] T9864 [US1] ARBORA-FLEET-R173.3 One address opens the same thing at every front door. Size: M, 1 PR, 6 hours.
+  - Files: new: `tests/api/test_door_addresses.py`.
+  - Outcome: The same thing must open there with the same state.
+  - Refusal triggers: NOT_FOUND, INVALID_ARGUMENT.
+  - Accept: `tests/api/test_door_addresses.py::test_each_kind_of_address_opens_or_names_a_door_that_can`.
+- [ ] T9865 [US1] ARBORA-FLEET-R173.4 A chat offers the actions of an app in the form that the chat has. Size: M, 1 PR, 6 hours.
+  - Files: new: `tests/messaging/test_connector_app_in_chat.py`.
+  - Outcome: The person must be able to read and act there with their own rights.
+  - Refusal triggers: FORBIDDEN.
+  - Accept: `tests/messaging/test_connector_app_in_chat.py::test_a_person_reads_and_acts_in_a_private_chat`.
+- [ ] T9878 [US1] ARBORA-FLEET-R175 A person and their agent make tools that arbora serves. Size: L, 1 PR, 12 hours.
+- [ ] T9879 [US1] ARBORA-FLEET-R175.1 A made tool gives no right. Size: L, 1 PR, 12 hours.
+- [ ] T9880 [US1] ARBORA-FLEET-R175.2 A made tool cannot pose as another. Size: M, 1 PR, 6 hours.
+- [ ] T9881 [US1] ARBORA-FLEET-R175.3 A made tool is its person's until they share it. Size: M, 1 PR, 6 hours.
+- [ ] T9882 [US1] ARBORA-FLEET-R175.4 Versions, limits and setting aside. Size: M, 1 PR, 6 hours.
+- [ ] T9883 [US1] ARBORA-FLEET-R175.5 Trying a tool has no effect. Size: M, 1 PR, 6 hours.
+- [ ] T9884 [US1] ARBORA-FLEET-R175.6 The operations of made tools. Size: M, 1 PR, 6 hours.

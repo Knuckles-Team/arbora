@@ -2,7 +2,7 @@
 
 Governing [spec](spec.md) and [plan](plan.md). Rows: [requirements.md](requirements.md).
 
-Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run producer first. The `claude-code` and `opencode` renderers come before `codex` and `grok`. The workstream rows wait for `MEDULLA-IDENTITY-R723`.
+Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run producer first. The `claude-code` and `opencode` renderers come before `codex` and `grok`, and `devin` and `google-antigravity` come last. The workstream rows wait for `MEDULLA-IDENTITY-R723`.
 
 - [x] T001 [US1] ARBORA-HARNESS-PLUGINS-R001.1 Model: the closed harness profile table.
 - [x] T002 [US1] ARBORA-HARNESS-PLUGINS-R001.2 Core composer reads the registry and the content packages.
@@ -87,3 +87,5 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [ ] T082 [US5] ARBORA-HARNESS-PLUGINS-R024 Exactly one skill teaches how to use arbora, and it is true
 - [ ] T083 [US5] ARBORA-HARNESS-PLUGINS-R025 A declared, small list of direct tools an operator may pin; the default is empty
 - [ ] T084 [US5] ARBORA-HARNESS-PLUGINS-R026 The guide pages and the skill say the same thing
+- [x] T085 [US4] ARBORA-HARNESS-PLUGINS-R027 The devin renderer
+- [x] T086 [US4] ARBORA-HARNESS-PLUGINS-R028 The google-antigravity renderer

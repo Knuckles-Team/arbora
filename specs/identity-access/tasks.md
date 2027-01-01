@@ -228,9 +228,9 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T057 ARBORA-IDENTITY-R010.2.3 Scheduled group sync (rollup).
 - [x] T058 ARBORA-IDENTITY-R010.2.3.1 Pure sync plan.
 - [ ] T059 ARBORA-IDENTITY-R010.2.3.2 Scheduled directory sync apply.
-- [x] T059a ARBORA-IDENTITY-R010.2.3.3 The sync takes away what the directory no longer gives.
-- [ ] T059b ARBORA-IDENTITY-R010.2.3.4 The sync recognises people who are missing from the directory.
-- [x] T059c ARBORA-IDENTITY-R010.2.3.5 The sync leaves accounts alone whose name the provider gave.
+- [x] T9768 ARBORA-IDENTITY-R010.2.3.3 The sync takes away what the directory no longer gives.
+- [ ] T9769 ARBORA-IDENTITY-R010.2.3.4 The sync recognises people who are missing from the directory.
+- [x] T9770 ARBORA-IDENTITY-R010.2.3.5 The sync leaves accounts alone whose name the provider gave.
 - [ ] T060 ARBORA-IDENTITY-R010.2.4 Live directory probe.
 - [ ] T061 ARBORA-IDENTITY-R012 Native SAML service provider (rollup).
 - [x] T062 ARBORA-IDENTITY-R011.1 Typed SCIM service-credential model.
@@ -468,6 +468,11 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T9617 [US1] ARBORA-IDENTITY-R059.7 A connected account is renewed once for everybody, and says when the person has to sign in again. Bound to tests/fleet/test_connected_account_store.py. Size: M, 1 PR, 4 hours.
 - [x] T9632 [US1] ARBORA-IDENTITY-R059.8 A tool of a server that asks for a person's account can be called, and an administrator confirms it for everybody. Bound to tests/fleet/test_admitted_lists.py. Size: M, 1 PR, 4 hours.
 - [ ] T9636 [US1] ARBORA-IDENTITY-R059.9 An administrator confirms prompts and resources of such a server too. Size: S, 1 PR, 3 hours.
+- [ ] T9763 [US1] ARBORA-IDENTITY-R059.10 Each server says whose account a call uses. Size: M, 1 PR, 5 hours.
+- [ ] T9764 [US1] ARBORA-IDENTITY-R059.11 A person enters a key or a password for a connector on the page of arbora. Size: L, 1 PR, 8 hours.
+- [ ] T9765 [US1] ARBORA-IDENTITY-R059.12 Each call uses the account of the person it is for, and never the account of another. Size: L, 1 PR, 8 hours.
+- [ ] T9766 [US1] ARBORA-IDENTITY-R059.13 What comes in through a person's own account belongs to that person. Size: M, 1 PR, 6 hours.
+- [ ] T9767 [US1] ARBORA-IDENTITY-R059.14 A person sees at each front door which accounts they have and which are missing. Size: S, 1 PR, 4 hours.
 - [x] T9607 [US1] ARBORA-IDENTITY-R059 A person connects their account at a third-party server, with and without sign-in at arbora: the real boot in both modes. Bound to tests/identity/test_connect_real_boot.py. Size: S, 1 PR, 3 hours.
   - Files: `arbora/mcp_server/served_engine.py` and the background tasks of the host.
   - Release: the release after the current one.

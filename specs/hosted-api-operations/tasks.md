@@ -1574,3 +1574,15 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must run a round with one good and one bad proposal, pause and stop it, restart in the middle and end one at its budget.
   - Refusal triggers: LEARNING_BUDGET_EXHAUSTED, LEARNING_ALREADY_RUNNING, ACCESS_DENIED.
   - Accept: `pytest tests/integration/test_learning_round_served.py::test_a_round_promotes_one_and_refuses_one -q`.
+- [ ] T9866 [US1] ARBORA-OPS-R861.11 Dashboards are apps at `apps.*`. Size: L, 1 PR, 12 hours.
+- [ ] T9867 [US1] ARBORA-OPS-R861.12 Publish, versions, withdraw and erase. Size: M, 1 PR, 6 hours.
+- [ ] T9868 [US1] ARBORA-OPS-R861.13 An app gives no right. Size: M, 1 PR, 6 hours.
+- [ ] T9869 [US1] ARBORA-OPS-R861.14 Buttons and forms act like an agent. Size: L, 1 PR, 12 hours.
+- [ ] T9870 [US1] ARBORA-OPS-R861.15 The data of a block says its time and has a limit. Size: M, 1 PR, 6 hours.
+- [ ] T9871 [US1] ARBORA-OPS-R861.16 Records of an app are written by its person. Size: M, 1 PR, 6 hours.
+- [ ] T9872 [US1] ARBORA-OPS-R861.17 Share, export and import say what an app uses. Size: M, 1 PR, 6 hours.
+- [ ] T9873 [US1] ARBORA-OPS-R861.18 An agent builds and uses an app beside the person. Size: M, 1 PR, 6 hours.
+- [ ] T9874 [US1] ARBORA-OPS-R861.19 The old status page has its places before it goes. Size: M, 1 PR, 6 hours.
+- [ ] T9875 [US1] ARBORA-OPS-R861.20 Seven use cases accept the app work. Size: L, 1 PR, 12 hours.
+- [ ] T9876 [US1] ARBORA-OPS-R861.21 An open app is a session that an agent can join. Size: L, 1 PR, 12 hours.
+- [ ] T9877 [US1] ARBORA-OPS-R861.22 An agent's own tool is found, tried and shared. Size: M, 1 PR, 6 hours.
