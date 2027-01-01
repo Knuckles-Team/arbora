@@ -1,65 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" id="deep-five-owners-ten-tools-one-inbox" viewBox="0 0 1320 840" role="img" aria-labelledby="deep-title deep-desc">
+<svg xmlns="http://www.w3.org/2000/svg" id="deep-five-owners-ten-tools-one-inbox" viewBox="0 0 1680 765" role="img" aria-labelledby="deep-title deep-desc">
   <title id="deep-title">Five owners, ten tools, one inbox</title>
   <desc id="deep-desc">The deep dive into one request: the five owners in order — Receive, Authorize, Delegate, Commit and Project — plus the ten resident tools and the approval inbox.</desc>
   <style>
     #deep-five-owners-ten-tools-one-inbox .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-five-owners-ten-tools-one-inbox .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
     #deep-five-owners-ten-tools-one-inbox .kicker { fill: var(--primary-foreground, #16251a); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
     #deep-five-owners-ten-tools-one-inbox .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
     #deep-five-owners-ten-tools-one-inbox .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
     #deep-five-owners-ten-tools-one-inbox .body { fill: var(--foreground, #111111); font-weight: 400; text-anchor: start; }
     #deep-five-owners-ten-tools-one-inbox .sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
-    #deep-five-owners-ten-tools-one-inbox .chip { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
-    #deep-five-owners-ten-tools-one-inbox .chip-accent { stroke-width: 3; }
-    #deep-five-owners-ten-tools-one-inbox .chip-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
-    #deep-five-owners-ten-tools-one-inbox .chip-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #deep-five-owners-ten-tools-one-inbox .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #deep-five-owners-ten-tools-one-inbox .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #deep-five-owners-ten-tools-one-inbox .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-five-owners-ten-tools-one-inbox .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
     #deep-five-owners-ten-tools-one-inbox .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
     #deep-five-owners-ten-tools-one-inbox .arrow { fill: var(--border, #c5cfc1); stroke: none; }
     #deep-five-owners-ten-tools-one-inbox .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
-    #deep-five-owners-ten-tools-one-inbox .band { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 2; stroke-dasharray: 10 7; }
     #deep-five-owners-ten-tools-one-inbox text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
   </style>
-  <rect class="sheet" data-backdrop="1" x="8" y="8" width="1304" height="824" rx="24"/>
-  <text class="kicker" x="60" y="64" font-size="24">one request · the deep dive</text>
-  <text class="title" x="60" y="102" font-size="34">Five owners, ten tools, one inbox</text>
-    <text class="head" x="60" y="146" font-size="15">the five owners, in order</text>
-    <rect x="46" y="164" width="5" height="46" rx="2" style="fill: #2a5c75"/>
-    <text class="head" x="64" y="180" font-size="16">Receive</text>
-    <text class="sub" x="64" y="202" font-size="13.5">gathers the call</text>
-    <rect x="46" y="220" width="5" height="46" rx="2" style="fill: #3e634f"/>
-    <text class="head" x="64" y="236" font-size="16">Authorize</text>
-    <text class="sub" x="64" y="258" font-size="13.5">identity · tenant · scope · policy</text>
-    <rect x="46" y="276" width="5" height="46" rx="2" style="fill: #78520a"/>
-    <text class="head" x="64" y="292" font-size="16">Delegate</text>
-    <text class="sub" x="64" y="314" font-size="13.5">Meristem · admitted connector</text>
-    <rect x="46" y="332" width="5" height="46" rx="2" style="fill: #04bd88"/>
-    <text class="head" x="64" y="348" font-size="16">Commit</text>
-    <text class="sub" x="64" y="370" font-size="13.5">Medulla · provenance</text>
-    <rect x="46" y="388" width="5" height="46" rx="2" style="fill: #16251a"/>
-    <text class="head" x="64" y="404" font-size="16">Project</text>
-    <text class="sub" x="64" y="426" font-size="13.5">the caller's transport</text>
-    <line class="connector" x1="60" y1="452" x2="1260" y2="452"/>
-    <text class="head" x="60" y="486" font-size="15">ten resident tools</text>
-    <rect class="chip" x="60" y="504" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="155" y="531" font-size="13">find</text>
-    <rect class="chip" x="262" y="504" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="357" y="531" font-size="13">ask</text>
-    <rect class="chip" x="464" y="504" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="559" y="531" font-size="13">why</text>
-    <rect class="chip" x="666" y="504" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="761" y="531" font-size="13">write</text>
-    <rect class="chip" x="868" y="504" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="963" y="531" font-size="13">act</text>
-    <rect class="chip" x="60" y="560" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="155" y="587" font-size="13">manage</text>
-    <rect class="chip" x="262" y="560" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="357" y="587" font-size="13">find_tools</text>
-    <rect class="chip" x="464" y="560" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="559" y="587" font-size="13">load_tools</text>
-    <rect class="chip" x="666" y="560" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="761" y="587" font-size="13">unload_tools</text>
-    <rect class="chip" x="868" y="560" width="190" height="44" rx="12"/>
-    <text class="chip-label" x="963" y="587" font-size="13">multiplexer_status</text>
-    <rect class="chip chip-accent" x="60" y="640" width="1200" height="72" rx="12" style="stroke: #963f37"/>
-    <text class="chip-label" x="660" y="672" font-size="13">the approval inbox</text>
-    <text class="chip-sub" x="660" y="691" font-size="11.5">a write that could only refuse asks a question</text>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #2a5c75"/>
+      <text class="kicker" x="51" y="40" font-size="15">one request · the deep dive</text>
+      <text class="title" x="51" y="71" font-size="28">Five owners, ten tools, one inbox</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="84" width="332" height="285" rx="12"/>
+      <rect x="21" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="173" y="228" font-size="17.5">Receive</text>
+      <text class="p-sub" x="173" y="254" font-size="13.0">gathers the call</text>
+    </g>
+    <g>
+      <rect class="panel" x="340" y="84" width="332" height="285" rx="12"/>
+      <rect x="354" y="97" width="304" height="6" rx="3" style="fill: #3e634f"/>
+      <text class="p-label" x="506" y="228" font-size="17.5">Authorize</text>
+      <text class="p-sub" x="506" y="254" font-size="13.0">identity · tenant · scope · policy</text>
+    </g>
+    <g>
+      <rect class="panel" x="673" y="84" width="332" height="285" rx="12"/>
+      <rect x="687" y="97" width="304" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="839" y="228" font-size="17.5">Delegate</text>
+      <text class="p-sub" x="839" y="254" font-size="13.0">Meristem · admitted connector</text>
+    </g>
+    <g>
+      <rect class="panel" x="1006" y="84" width="332" height="285" rx="12"/>
+      <rect x="1020" y="97" width="304" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="1172" y="228" font-size="17.5">Commit</text>
+      <text class="p-sub" x="1172" y="254" font-size="13.0">Medulla · provenance</text>
+    </g>
+    <g>
+      <rect class="panel" x="1339" y="84" width="332" height="285" rx="12"/>
+      <rect x="1353" y="97" width="304" height="6" rx="3" style="fill: #16251a"/>
+      <text class="p-label" x="1505" y="228" font-size="17.5">Project</text>
+      <text class="p-sub" x="1505" y="254" font-size="13.0">the caller's transport</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="370" width="1666" height="212" rx="12"/>
+      <text class="kicker" x="31" y="408" font-size="15">ten resident tools</text>
+      <text class="p-label" x="193" y="465" font-size="15">
+        <tspan x="193" dy="0">find</tspan>
+      </text>
+      <text class="p-label" x="516" y="465" font-size="15">
+        <tspan x="516" dy="0">ask</tspan>
+      </text>
+      <text class="p-label" x="840" y="465" font-size="15">
+        <tspan x="840" dy="0">why</tspan>
+      </text>
+      <text class="p-label" x="1164" y="465" font-size="15">
+        <tspan x="1164" dy="0">write</tspan>
+      </text>
+      <text class="p-label" x="1487" y="465" font-size="15">
+        <tspan x="1487" dy="0">act</tspan>
+      </text>
+      <text class="p-label" x="193" y="537" font-size="15">
+        <tspan x="193" dy="0">manage</tspan>
+      </text>
+      <text class="p-label" x="516" y="537" font-size="15">
+        <tspan x="516" dy="0">find_tools</tspan>
+      </text>
+      <text class="p-label" x="840" y="537" font-size="15">
+        <tspan x="840" dy="0">load_tools</tspan>
+      </text>
+      <text class="p-label" x="1164" y="537" font-size="15">
+        <tspan x="1164" dy="0">unload_tools</tspan>
+      </text>
+      <text class="p-label" x="1487" y="537" font-size="15">
+        <tspan x="1487" dy="0">multiplexer_status</tspan>
+      </text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="583" width="1666" height="175" rx="12"/>
+      <rect x="21" y="596" width="1638" height="6" rx="3" style="fill: #963f37"/>
+      <text class="p-label" x="840" y="672" font-size="17.5">the approval inbox</text>
+      <text class="p-sub" x="840" y="698" font-size="13.0">a write that could only refuse asks a question</text>
+    </g>
 </svg>
