@@ -202,6 +202,10 @@ A caller recalls memory, asks what the graph believed at an earlier time, supers
 - **FR-018**: One served operation must take a fresh tenant to a first answered, grounded question and return a receipt of wall clock, steps and errors. Rows: `ARBORA-OPS-R898.9`.
 - **FR-019**: Comparisons run again on a new release, each week gets one evolution report, and a person signs off a release once. Rows: `ARBORA-OPS-R022.2.14`, `ARBORA-OPS-R022.2.15`, `ARBORA-OPS-R853.8`.
 - **FR-020**: Outreach leaves only through one gate that needs eligibility and the approval of a person. Rows: `ARBORA-OPS-R200`.
+- **FR-021**: A person must stop all background acts at any time, and only a person must lift the stop. Rows: `ARBORA-OPS-R022.2.24` to `ARBORA-OPS-R022.2.33`.
+- **FR-022**: Each person must read what waits for their review and must decide it once, side by side with others. Rows: `ARBORA-OPS-R918.61` to `ARBORA-OPS-R918.67`.
+- **FR-024**: An act that needs two approvers must run after two different people have approved it. Rows: `ARBORA-OPS-R918.3.1`, `ARBORA-OPS-R918.3.2`, `ARBORA-OPS-R918.3.3`.
+- **FR-023**: Each mode that lets arbora approve must state what it does, on every surface, as long as it is on. Rows: `ARBORA-OPS-R918.68` to `ARBORA-OPS-R918.71`.
 
 ## Success Criteria
 

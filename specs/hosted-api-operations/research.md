@@ -329,3 +329,16 @@ nobody reads the single text before it is sent.
 | Revocation during a call | The engine orders the revocation and `begin` | A call that had begun completes |
 | Another tenant | The grant reads as absent | None |
 | The engine does not answer | The call refuses | Unattended work stops |
+
+## Emergency stop, review list and modes (ARBORA-OPS-R022.2.24 to ARBORA-OPS-R022.2.33, ARBORA-OPS-R918.61 to ARBORA-OPS-R918.71)
+
+- Decision: the engine holds the state of the stop and refuses the grant of work in the same transaction. Rejected: pausing each schedule and cancelling each run from arbora, because new work can start between two steps and a restart loses the rest.
+- Decision: a second check stands directly before each outgoing call. The engine cannot see a call that a running worker is about to send.
+- Decision: a process without a fresh state refuses agents and lets people pass. The stop is for agents; a person must be able to repair the installation.
+- Decision: the host file can only stop. It works without the engine, and a file that cannot be read also stops.
+- Decision: nothing is chosen at the lift. A person who stopped in a hurry must not start by accident what they wanted to end.
+- Decision: a taken item is a courtesy between people. The lease transition alone prevents a second decision, so a lost take record is never a risk.
+- Decision: events carry no content. A stream then leaks nothing when a role is taken away, and one read keeps the masking rules in one place.
+- Decision: the name of the mode must be typed. A plain yes makes the second switch look like the first one.
+- Rules for two people cannot be satisfied today, because `ApprovalAuthority` records one person. No rule that arbora seeds asks for two; only `approvals.rules.set` can. `ARBORA-OPS-R918.3.1` closes this before the review list.
+- Decision: the first of two approvals leaves the lease open, and the second moves it. Rejected: two leases for one act, because the act then has two states that can differ.

@@ -736,6 +736,62 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
 - [ ] T9752 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9753 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
+- [ ] T9571 [US1] ARBORA-OPS-R918.61 Serve the review list and its count. Bound to tests/api/test_review_list_served.py. Size: M, 1 PR, 8 hours
+  - Files: `tests/api/test_review_list_served.py`.
+  - Refusal triggers: SCOPE_REQUIRED, INVALID_ARGUMENT.
+  - Accept: `pytest tests/api/test_review_list_served.py::test_the_list_holds_exactly_what_the_person_may_decide`.
+- [ ] T9572 [US1] ARBORA-OPS-R918.62 Take an item and give it back. Bound to tests/api/test_review_list_served.py. Size: M, 1 PR, 8 hours
+  - Files: `tests/api/test_review_list_served.py`.
+  - Refusal triggers: REVIEW_TAKEN, NOT_FOUND, PLAN_EXPIRED, RATE_LIMITED.
+  - Accept: `pytest tests/api/test_review_list_served.py::test_two_people_take_one_item_and_one_holds_it`.
+- [ ] T9573 [US1] ARBORA-OPS-R918.63 Hand an item on. Bound to tests/api/test_review_list_served.py. Size: S, 1 PR, 5 hours
+  - Files: `tests/api/test_review_list_served.py`.
+  - Refusal triggers: NOT_FOUND, SELF_APPROVAL, REVIEW_TAKEN, INVALID_ARGUMENT, RATE_LIMITED.
+  - Accept: `pytest tests/api/test_review_list_served.py::test_an_item_goes_only_to_somebody_who_may_decide_it`.
+- [ ] T9574 [US1] ARBORA-OPS-R918.64 Respect the take in the decision. Bound to tests/api/test_review_list_served.py. Size: S, 1 PR, 4 hours
+  - Files: `tests/api/test_review_list_served.py`.
+  - Refusal triggers: REVIEW_TAKEN, SELF_APPROVAL, ALREADY_DECIDED.
+  - Accept: `pytest tests/api/test_review_list_served.py::test_two_people_decide_at_once_and_one_decision_exists`.
+- [ ] T9575 [US1] ARBORA-OPS-R918.65 Serve the event stream. Bound to tests/api/test_review_list_served.py. Size: L, 1 PR, 10 hours
+  - Files: `tests/api/test_review_list_served.py`.
+  - Refusal triggers: RATE_LIMITED.
+  - Accept: `pytest tests/api/test_review_list_served.py::test_a_change_reaches_the_other_person_without_a_poll`.
+- [ ] T9576 [US1] ARBORA-OPS-R918.66 Decide who is a reviewer. Bound to tests/api/test_review_list_served.py. Size: S, 1 PR, 5 hours
+  - Files: `tests/api/test_review_list_served.py`.
+  - Refusal triggers: POLICY_DENIED.
+  - Accept: `pytest tests/api/test_review_list_served.py::test_an_agent_account_with_the_role_gets_no_item`.
+- [ ] T9577 [US1] ARBORA-OPS-R918.67 Prove the review list with two people. Bound to tests/api/test_review_list_served.py. Size: M, 1 PR, 6 hours
+  - Files: `tests/api/test_review_list_served.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/api/test_review_list_served.py::test_two_people_and_an_agent_share_thirty_items`.
+- [ ] T9578 [US1] ARBORA-OPS-R918.68 Build one text for each mode. Bound to tests/access/test_bypass_modes.py. Size: M, 1 PR, 6 hours
+  - Files: `tests/access/test_bypass_modes.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/access/test_bypass_modes.py::test_each_mode_states_what_runs_what_asks_and_until_when`.
+- [ ] T9579 [US1] ARBORA-OPS-R918.69 Ask for the name of the mode. Bound to tests/access/test_bypass_modes.py. Size: S, 1 PR, 4 hours
+  - Files: `tests/access/test_bypass_modes.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/access/test_bypass_modes.py::test_only_the_typed_name_of_the_mode_switches_it_on`.
+- [ ] T9580 [US1] ARBORA-OPS-R918.70 Name the mode in each record. Bound to tests/access/test_bypass_modes.py. Size: S, 1 PR, 3 hours
+  - Files: `tests/access/test_bypass_modes.py`.
+  - Refusal triggers: APPROVAL_REQUIRED.
+  - Accept: `pytest tests/access/test_bypass_modes.py::test_the_record_names_one_mode_before_the_act_runs`.
+- [ ] T9581 [US1] ARBORA-OPS-R918.71 Give each surface the active modes. Bound to tests/access/test_bypass_modes.py. Size: M, 1 PR, 5 hours
+  - Files: `tests/access/test_bypass_modes.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/access/test_bypass_modes.py::test_a_switch_reaches_status_stream_and_host_command`.
+- [ ] T9582 [US1] ARBORA-OPS-R918.3.1 Record each approval and count people. Bound to tests/api/test_two_person_approvals.py. Size: L, 1 PR, 10 hours
+  - Files: `tests/api/test_two_person_approvals.py`.
+  - Refusal triggers: ALREADY_APPROVED_BY_YOU, SELF_APPROVAL, APPROVAL_REQUIRED, PLAN_MISMATCH.
+  - Accept: `pytest tests/api/test_two_person_approvals.py::test_the_act_runs_only_after_two_different_people`.
+- [ ] T9583 [US1] ARBORA-OPS-R918.3.2 Show the count and open the item again. Bound to tests/api/test_two_person_approvals.py. Size: M, 1 PR, 5 hours
+  - Files: `tests/api/test_two_person_approvals.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/api/test_two_person_approvals.py::test_the_list_reads_one_of_two_and_the_item_is_open_again`.
+- [ ] T9584 [US1] ARBORA-OPS-R918.3.3 Prove the rule for two people. Bound to tests/api/test_two_person_approvals.py. Size: S, 1 PR, 4 hours
+  - Files: `tests/api/test_two_person_approvals.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/api/test_two_person_approvals.py::test_two_people_approve_and_nobody_else_counts`.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-OPS-R992.1 Bind the weakening theorem to the rule write path. Size: S, 1 PR, 3 hours.
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.
@@ -1411,7 +1467,6 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9551 [US1] ARBORA-OPS-R022.2.20 Forward five cron fields and a time zone. Bound to tests/api/test_schedule_ops.py. Size: S, 1 PR, 3 hours
 - [ ] T9552 [US1] ARBORA-OPS-R022.2.21 A signed webhook starts one named agent. Bound to tests/api/test_agent_triggers_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9553 [US1] ARBORA-OPS-R022.2.22 A run starts or schedules another agent. Bound to tests/api/test_scheduled_agent_run_served.py. Size: M, 1 PR, 6 hours
-- [ ] T9554 [US1] ARBORA-OPS-R022.2.23 One admission and one stop for all starts. Bound to tests/api/test_agent_starts_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9720 [US1] ARBORA-OPS-R022.2.34 An event in the graph starts one named agent. Bound to tests/api/test_event_triggers.py::test_one_event_starts_one_run_as_its_person. Size: M, 2 PRs, 12 hours. Release: the release after the current one.
 - [ ] T9721 [US1] ARBORA-OPS-R022.2.35 A goal is worked on unattended until it is met or stuck. Bound to tests/api/test_unattended_goal.py::test_a_goal_ends_met_or_stuck_with_one_summary. Size: M, 2 PRs, 16 hours. Release: the release after the current one.
 - [x] T9715 [US1] ARBORA-OPS-R022.2.36 One act of a person stops all their agents and lets no new one start. Bound to tests/fleet/test_agent_stop.py::test_one_act_ends_the_tree_and_no_agent_starts_until_it_is_taken_back. Size: M, 1 PR, 8 hours.
@@ -1420,6 +1475,47 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9742 [US1] ARBORA-OPS-R918.91 The log says why the engine refused. Bound to tests/api/test_nothing_was_sent.py::test_the_log_says_why_the_engine_refused_and_the_caller_reads_the_code. Size: S, 1 PR, 1 hour.
 - [ ] T9744 [US1] ARBORA-OPS-R918.92 The leave of an owner is a stored record. Next release. Bound to tests/api/test_ingest_maintenance_served.py::test_a_leave_is_checked_by_the_engine. Size: M, 1 PR, 1 day.
 - [x] T9810 [US1] ARBORA-OPS-R918.93 What arbora shows to its owner only, no other read shows. Bound to tests/test_real_boot_raw_reads.py::test_no_raw_read_shows_what_arbora_shows_to_its_owner_only. Size: S, 1 PR, 1 day.
+- [ ] T9554 [US1] ARBORA-OPS-R022.2.23 One admission for all starts. Bound to tests/api/test_agent_starts_served.py. Size: M, 1 PR, 6 hours
+- [ ] T9561 [US1] ARBORA-OPS-R022.2.24 Serve the stop over the work halt. Bound to tests/api/test_autonomy_stop_served.py. Size: M, 1 PR, 6 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: SCOPE_REQUIRED, INVALID_ARGUMENT.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_one_call_stops_the_person_or_the_installation`.
+- [ ] T9562 [US1] ARBORA-OPS-R022.2.25 Refuse each start with one code. Bound to tests/api/test_autonomy_stop_served.py. Size: M, 1 PR, 6 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: AUTONOMY_STOPPED.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_every_way_to_start_gives_one_code`.
+- [ ] T9563 [US1] ARBORA-OPS-R022.2.26 Check the stop directly before each outgoing call. Bound to tests/api/test_autonomy_stop_served.py. Size: L, 2 PRs, 12 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: AUTONOMY_STOPPED.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_no_agent_call_leaves_two_seconds_after_the_stop`.
+- [ ] T9564 [US1] ARBORA-OPS-R022.2.27 End running work and record open calls. Bound to tests/api/test_autonomy_stop_served.py. Size: L, 1 PR, 10 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_a_call_without_cancel_ends_as_unknown_and_is_never_sent_again`.
+- [ ] T9565 [US1] ARBORA-OPS-R022.2.28 Give each background loop a class. Bound to tests/fleet/test_loop_classes.py. Size: M, 1 PR, 6 hours
+  - Files: `tests/fleet/test_loop_classes.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/fleet/test_loop_classes.py::test_only_upkeep_loops_go_on_during_the_stop`.
+- [ ] T9566 [US1] ARBORA-OPS-R022.2.29 Let the own calls of a person pass. Bound to tests/api/test_autonomy_stop_served.py. Size: S, 1 PR, 4 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_a_person_reads_writes_and_approves_during_the_stop`.
+- [ ] T9567 [US1] ARBORA-OPS-R022.2.30 List what is held and lift with a choice. Bound to tests/api/test_autonomy_stop_served.py. Size: M, 1 PR, 8 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: SCOPE_REQUIRED, POLICY_DENIED, REVISION_CONFLICT.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_the_lift_starts_only_what_the_person_chose`.
+- [ ] T9568 [US1] ARBORA-OPS-R022.2.31 Serve the state and its changes. Bound to tests/api/test_autonomy_stop_served.py. Size: S, 1 PR, 4 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_a_change_reaches_every_open_stream_in_one_second`.
+- [ ] T9569 [US1] ARBORA-OPS-R022.2.32 Add the stop to the host command. Bound to tests/identity/test_stop_cli.py. Size: M, 1 PR, 8 hours
+  - Files: `tests/identity/test_stop_cli.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/identity/test_stop_cli.py::test_the_host_stops_all_agents_without_engine_and_page`.
+- [ ] T9570 [US1] ARBORA-OPS-R022.2.33 Count the acts after the stop. Bound to tests/api/test_autonomy_stop_served.py. Size: M, 1 PR, 8 hours
+  - Files: `tests/api/test_autonomy_stop_served.py`.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/api/test_autonomy_stop_served.py::test_a_busy_installation_acts_zero_times_after_the_stop`.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9620 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.

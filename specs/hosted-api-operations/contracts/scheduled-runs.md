@@ -3,18 +3,22 @@
 Seam between `ARBORA` and the engine. The engine owns the schedule, its timer, the delegation and the task queue. Arbora owns the run. This file holds no second definition of the engine behaviour.
 
 Provider: medulla MEDULLA-DURABLE-KERNEL-R887.1
+Provider: medulla MEDULLA-DURABLE-KERNEL-R887.2
 Provider: medulla MEDULLA-DURABLE-KERNEL-R914
 Provider: medulla MEDULLA-IDENTITY-R744.1
 Provider: medulla MEDULLA-PLACEMENT-R002.601
 Provider: medulla MEDULLA-PLACEMENT-R751.756
 Provider: medulla MEDULLA-PLACEMENT-R751.759
 Provider: medulla MEDULLA-PLACEMENT-R751.763
+Provider: medulla MEDULLA-PLACEMENT-R751.765
 Consumer: arbora ARBORA-OPS-R020.6.9
 Consumer: arbora ARBORA-OPS-R022.2.8
 Consumer: arbora ARBORA-OPS-R022.2.10
 Consumer: arbora ARBORA-OPS-R022.2.16
 Consumer: arbora ARBORA-OPS-R022.2.17
 Consumer: arbora ARBORA-OPS-R022.2.18
+Consumer: arbora ARBORA-OPS-R022.2.20
+Consumer: arbora ARBORA-OPS-R022.2.21
 
 ## Wire shape
 
