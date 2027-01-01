@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="ov-front-doors" viewBox="0 0 1680 765" role="img" aria-labelledby="ov-front-doors-title ov-front-doors-desc">
+  <title id="ov-front-doors-title">One process, many doors</title>
+  <desc id="ov-front-doors-desc">The platform edge: people arrive through Overstory in the browser, Tuig in the terminal, Axil on the desktop, Understory on the phone and messaging channels; machines arrive through MCP, REST and A2A. Every door converges on the one Arbora process, served by one FastMCP loop and one fleet multiplexer.</desc>
+  <style>
+    #ov-front-doors .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-front-doors .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-front-doors .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #ov-front-doors .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #ov-front-doors .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-front-doors .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #ov-front-doors .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #ov-front-doors .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-front-doors .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #ov-front-doors .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #ov-front-doors .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #ov-front-doors .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #ov-front-doors text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #2a5c75"/>
+      <text class="kicker" x="51" y="40" font-size="15">the platform edge · arbora</text>
+      <text class="title" x="51" y="71" font-size="28">One process, many doors</text>
+    </g>
+    <g data-node="Overstory">
+      <rect class="panel" x="7" y="84" width="332" height="264" rx="12"/>
+      <rect x="21" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="173" y="218" font-size="17.5">Overstory</text>
+      <text class="p-sub" x="173" y="244" font-size="13.0">browser interaction</text>
+    </g>
+    <g data-node="Tuig">
+      <rect class="panel" x="340" y="84" width="332" height="264" rx="12"/>
+      <rect x="354" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="506" y="218" font-size="17.5">Tuig</text>
+      <text class="p-sub" x="506" y="244" font-size="13.0">terminal and headless</text>
+    </g>
+    <g data-node="Axil">
+      <rect class="panel" x="673" y="84" width="332" height="264" rx="12"/>
+      <rect x="687" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="839" y="218" font-size="17.5">Axil</text>
+      <text class="p-sub" x="839" y="244" font-size="13.0">desktop GUI</text>
+    </g>
+    <g data-node="Understory">
+      <rect class="panel" x="1006" y="84" width="332" height="264" rx="12"/>
+      <rect x="1020" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="1172" y="218" font-size="17.5">Understory</text>
+      <text class="p-sub" x="1172" y="244" font-size="13.0">phone and mobile</text>
+    </g>
+    <g data-node="Messaging">
+      <rect class="panel" x="1339" y="84" width="332" height="264" rx="12"/>
+      <rect x="1353" y="97" width="304" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="1505" y="218" font-size="17.5">Messaging</text>
+      <text class="p-sub" x="1505" y="244" font-size="13.0">chat and voice</text>
+    </g>
+    <g data-node="Arbora">
+      <rect class="panel" x="7" y="349" width="872" height="176" rx="12"/>
+      <rect x="21" y="362" width="844" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="443" y="439" font-size="17.5">Arbora</text>
+      <text class="p-sub" x="443" y="465" font-size="13.0">authenticates · composes · routes · supervises · projects</text>
+    </g>
+      <rect class="panel" x="880" y="349" width="396" height="176" rx="12"/>
+      <rect x="894" y="362" width="368" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="1078" y="445" font-size="17.5">one FastMCP loop</text>
+      <rect class="panel" x="1277" y="349" width="396" height="176" rx="12"/>
+      <rect x="1291" y="362" width="368" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="1475" y="445" font-size="17.5">one fleet multiplexer</text>
+    <g data-node="MCP">
+      <rect class="panel" x="7" y="526" width="555" height="176" rx="12"/>
+      <rect x="21" y="539" width="527" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="284" y="616" font-size="17.5">MCP</text>
+      <text class="p-sub" x="284" y="642" font-size="13.0">agent clients</text>
+    </g>
+    <g data-node="REST">
+      <rect class="panel" x="563" y="526" width="555" height="176" rx="12"/>
+      <rect x="577" y="539" width="527" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="840" y="616" font-size="17.5">REST</text>
+      <text class="p-sub" x="840" y="642" font-size="13.0">HTTP surface</text>
+    </g>
+    <g data-node="A2A">
+      <rect class="panel" x="1119" y="526" width="555" height="176" rx="12"/>
+      <rect x="1133" y="539" width="527" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="1396" y="616" font-size="17.5">A2A</text>
+      <text class="p-sub" x="1396" y="642" font-size="13.0">agent-to-agent</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="702" width="1666" height="56" rx="12"/>
+      <text class="caption" x="840" y="736" font-size="16">every door enters the same gateway</text>
+    </g>
+</svg>

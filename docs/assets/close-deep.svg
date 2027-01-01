@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="deep-proven-guarded-approved" viewBox="0 0 1680 765" role="img" aria-labelledby="deep-title deep-desc">
+  <title id="deep-title">Proven, guarded, approved</title>
+  <desc id="deep-desc">The deep dive into the close of UC-Q1: OWL derives the reachability closure from token to secret to service to hostname, SHACL guards the state, Lean proves the rotation order, and four approval-gated actions close the incident.</desc>
+  <style>
+    #deep-proven-guarded-approved .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-proven-guarded-approved .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-proven-guarded-approved .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #deep-proven-guarded-approved .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #deep-proven-guarded-approved .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-proven-guarded-approved .body { fill: var(--foreground, #111111); font-weight: 400; text-anchor: start; }
+    #deep-proven-guarded-approved .sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #deep-proven-guarded-approved .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #deep-proven-guarded-approved .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #deep-proven-guarded-approved .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-proven-guarded-approved .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #deep-proven-guarded-approved .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #deep-proven-guarded-approved .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #deep-proven-guarded-approved .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #deep-proven-guarded-approved text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #04bd88"/>
+      <text class="kicker" x="51" y="40" font-size="15">uc-q1 closed · the deep dive</text>
+      <text class="title" x="51" y="71" font-size="28">Proven, guarded, approved</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="84" width="416" height="312" rx="12"/>
+      <rect x="21" y="97" width="388" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="215" y="242" font-size="17.5">OWL</text>
+      <text class="p-sub" x="215" y="268" font-size="13.0">derives the closure</text>
+    </g>
+    <g>
+      <rect class="panel" x="424" y="84" width="416" height="312" rx="12"/>
+      <rect x="438" y="97" width="388" height="6" rx="3" style="fill: #3e634f"/>
+      <text class="p-label" x="632" y="242" font-size="17.5">SHACL</text>
+      <text class="p-sub" x="632" y="268" font-size="13.0">guards the state</text>
+    </g>
+    <g>
+      <rect class="panel" x="841" y="84" width="416" height="312" rx="12"/>
+      <rect x="855" y="97" width="388" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="1049" y="242" font-size="17.5">Lean</text>
+      <text class="p-sub" x="1049" y="268" font-size="13.0">proves the order</text>
+    </g>
+    <g>
+      <rect class="panel" x="1258" y="84" width="416" height="312" rx="12"/>
+      <rect x="1272" y="97" width="388" height="6" rx="3" style="fill: #963f37"/>
+      <text class="p-label" x="1466" y="242" font-size="17.5">Approval gates</text>
+      <text class="p-sub" x="1466" y="268" font-size="13.0">a named person approves</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="397" width="1666" height="120" rx="10"/>
+      <rect x="21" y="447" width="6" height="20" rx="3" style="fill: #963f37"/>
+      <text class="head" x="41" y="463" font-size="15">the closure OWL derives</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="518" width="398" height="240" rx="12"/>
+      <text class="p-label" x="206" y="646" font-size="17.5">token</text>
+    </g>
+    <line class="connector" x1="406" y1="638" x2="420" y2="638"/>
+    <polygon class="arrow" points="428,638 420,633 420,643"/>
+    <g>
+      <rect class="panel" x="429" y="518" width="398" height="240" rx="12"/>
+      <text class="p-label" x="628" y="646" font-size="17.5">secret</text>
+    </g>
+    <line class="connector" x1="828" y1="638" x2="842" y2="638"/>
+    <polygon class="arrow" points="850,638 842,633 842,643"/>
+    <g>
+      <rect class="panel" x="851" y="518" width="398" height="240" rx="12"/>
+      <text class="p-label" x="1050" y="646" font-size="17.5">service</text>
+    </g>
+    <line class="connector" x1="1250" y1="638" x2="1264" y2="638"/>
+    <polygon class="arrow" points="1272,638 1264,633 1264,643"/>
+    <g>
+      <rect class="panel" x="1273" y="518" width="398" height="240" rx="12"/>
+      <text class="p-label" x="1472" y="646" font-size="17.5">hostname</text>
+    </g>
+</svg>

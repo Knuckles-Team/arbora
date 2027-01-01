@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="ov-runtime-architecture" viewBox="0 0 1680 765" role="img" aria-labelledby="ov-runtime-architecture-title ov-runtime-architecture-desc">
+  <title id="ov-runtime-architecture-title">Where the fleet sits</title>
+  <desc id="ov-runtime-architecture-desc">The runtime: people arrive through five doors — Overstory, Tuig, Axil, Understory and messaging; MCP, REST, ACP and A2A clients arrive as external agents; Arbora City reads through Arbora only. Arbora is the governed runtime gateway and composition host; Meristem is the agent control plane; Medulla holds durable knowledge, evidence and reasoning; Scion SDK brings sources in typed and governed from source systems.</desc>
+  <style>
+    #ov-runtime-architecture .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-runtime-architecture .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-runtime-architecture .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #ov-runtime-architecture .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #ov-runtime-architecture .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-runtime-architecture .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #ov-runtime-architecture .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #ov-runtime-architecture .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-runtime-architecture .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #ov-runtime-architecture .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #ov-runtime-architecture .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #ov-runtime-architecture .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #ov-runtime-architecture text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #04bd88"/>
+      <text class="kicker" x="51" y="40" font-size="15">the runtime · arbora</text>
+      <text class="title" x="51" y="71" font-size="28">Where the fleet sits</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="84" width="1666" height="158" rx="12"/>
+      <rect x="23" y="106" width="6" height="20" rx="3" style="fill: #2a5c75"/>
+      <text class="kicker" x="41" y="122" font-size="15">People</text>
+    <g data-node="Overstory">
+      <text class="p-label" x="193" y="188" font-size="14">Overstory</text>
+    </g>
+    <g data-node="Tuig">
+      <text class="p-label" x="516" y="188" font-size="14">Tuig</text>
+    </g>
+    <g data-node="Axil">
+      <text class="p-label" x="840" y="188" font-size="14">Axil</text>
+    </g>
+    <g data-node="Understory">
+      <text class="p-label" x="1164" y="188" font-size="14">Understory</text>
+    </g>
+    <g data-node="Messaging">
+      <text class="p-label" x="1487" y="188" font-size="14">Messaging</text>
+    </g>
+    </g>
+    <g data-node="Arbora">
+      <rect class="panel" x="7" y="243" width="613" height="237" rx="12"/>
+      <rect x="21" y="256" width="585" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="313" y="363" font-size="17.5">Arbora</text>
+      <text class="p-sub" x="313" y="389" font-size="13.0">governed runtime gateway · composition host</text>
+    </g>
+    <g data-node="MCP / REST / ACP / A2A clients">
+      <rect class="panel" x="621" y="243" width="613" height="237" rx="12"/>
+      <rect x="635" y="256" width="585" height="6" rx="3" style="fill: #963f37"/>
+      <text class="p-label" x="927" y="363" font-size="17.5">MCP / REST / ACP / A2A clients</text>
+      <text class="p-sub" x="927" y="389" font-size="13.0">external agents and applications</text>
+    </g>
+    <g data-node="Arbora City">
+      <rect class="panel" x="1235" y="243" width="438" height="237" rx="12"/>
+      <rect x="1249" y="256" width="410" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="1454" y="363" font-size="17.5">Arbora City</text>
+      <text class="p-sub" x="1454" y="389" font-size="13.0">3D ecosystem city · hosted by Arbora</text>
+    </g>
+    <g data-node="Meristem">
+      <rect class="panel" x="7" y="481" width="416" height="277" rx="12"/>
+      <rect x="21" y="494" width="388" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label" x="215" y="621" font-size="17.5">Meristem</text>
+      <text class="p-sub" x="215" y="647" font-size="13.0">agent control plane</text>
+    </g>
+    <g data-node="Medulla">
+      <rect class="panel" x="424" y="481" width="416" height="277" rx="12"/>
+      <rect x="438" y="494" width="388" height="6" rx="3" style="fill: #3e634f"/>
+      <text class="p-label" x="632" y="621" font-size="17.5">Medulla</text>
+      <text class="p-sub" x="632" y="647" font-size="13.0">durable knowledge · evidence · reasoning</text>
+    </g>
+    <g data-node="Scion SDK">
+      <rect class="panel" x="841" y="481" width="416" height="277" rx="12"/>
+      <rect x="855" y="494" width="388" height="6" rx="3" style="fill: #16251a"/>
+      <text class="p-label" x="1049" y="621" font-size="17.5">Scion SDK</text>
+      <text class="p-sub" x="1049" y="647" font-size="13.0">typed source integration</text>
+    </g>
+    <g data-node="Source systems">
+      <rect class="panel" x="1258" y="481" width="416" height="277" rx="12"/>
+      <rect x="1272" y="494" width="388" height="6" rx="3" style="fill: #963f37"/>
+      <text class="p-label" x="1466" y="621" font-size="17.5">Source systems</text>
+      <text class="p-sub" x="1466" y="647" font-size="13.0">governed external data</text>
+    </g>
+</svg>

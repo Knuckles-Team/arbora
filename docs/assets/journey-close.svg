@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="ov-journey-close" viewBox="0 0 1680 765" role="img" aria-labelledby="ov-journey-close-title ov-journey-close-desc">
+  <title id="ov-journey-close-title">Proven, guarded, approved</title>
+  <desc id="ov-journey-close-desc">The walk ends checked and closed: OWL derives the reachability closure, SHACL guards every exposed secret, Lean proves the rotation order, and four actions close the incident, each behind an approval gate — the security lead revokes sessions, the identity owner rolls and re-points, SRE on-call files the incident, and the compliance officer accepts the record.</desc>
+  <style>
+    #ov-journey-close .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-journey-close .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-journey-close .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #ov-journey-close .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #ov-journey-close .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-journey-close .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #ov-journey-close .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #ov-journey-close .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-journey-close .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #ov-journey-close .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #ov-journey-close .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #ov-journey-close .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #ov-journey-close text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #04bd88"/>
+      <text class="kicker" x="51" y="40" font-size="15">checked and closed</text>
+      <text class="title" x="51" y="71" font-size="28">Proven, guarded, approved</text>
+    </g>
+    <g data-node="OWL">
+      <rect class="panel" x="7" y="84" width="416" height="380" rx="12"/>
+      <rect x="21" y="97" width="388" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label" x="215" y="276" font-size="19">OWL</text>
+      <text class="p-sub" x="215" y="302" font-size="13.0">derives the reachability closure</text>
+    </g>
+    <g data-node="SHACL">
+      <rect class="panel" x="424" y="84" width="416" height="380" rx="12"/>
+      <rect x="438" y="97" width="388" height="6" rx="3" style="fill: #3e634f"/>
+      <text class="p-label" x="632" y="276" font-size="19">SHACL</text>
+      <text class="p-sub" x="632" y="302" font-size="13.0">guards every exposed secret</text>
+    </g>
+    <g data-node="Lean">
+      <rect class="panel" x="841" y="84" width="416" height="380" rx="12"/>
+      <rect x="855" y="97" width="388" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label" x="1049" y="276" font-size="19">Lean</text>
+      <text class="p-sub" x="1049" y="302" font-size="13.0">proves the rotation order</text>
+    </g>
+    <g data-node="Approval gates">
+      <rect class="panel" x="1258" y="84" width="416" height="380" rx="12"/>
+      <rect x="1272" y="97" width="388" height="6" rx="3" style="fill: #963f37"/>
+      <text class="p-label" x="1466" y="276" font-size="19">Approval gates</text>
+      <text class="p-sub" x="1466" y="302" font-size="13.0">a named person approves</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="465" width="1666" height="293" rx="12"/>
+      <rect x="23" y="487" width="6" height="20" rx="3" style="fill: #963f37"/>
+      <text class="kicker" x="41" y="503" font-size="15">before anything moves</text>
+      <text class="p-label" x="233" y="627" font-size="12.5">
+        <tspan x="233" dy="0">security lead</tspan>
+        <tspan x="233" dy="17.5">revoke sessions</tspan>
+      </text>
+      <text class="p-label" x="638" y="627" font-size="12.5">
+        <tspan x="638" dy="0">identity owner</tspan>
+        <tspan x="638" dy="17.5">roll and re-point</tspan>
+      </text>
+      <text class="p-label" x="1042" y="627" font-size="12.5">
+        <tspan x="1042" dy="0">SRE on-call</tspan>
+        <tspan x="1042" dy="17.5">file the incident</tspan>
+      </text>
+      <text class="p-label" x="1447" y="627" font-size="12.5">
+        <tspan x="1447" dy="0">compliance officer</tspan>
+        <tspan x="1447" dy="17.5">accepts the record</tspan>
+      </text>
+    </g>
+</svg>

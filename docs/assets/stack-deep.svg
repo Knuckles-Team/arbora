@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="deep-one-door-over-owned-layers" viewBox="0 0 1680 765" role="img" aria-labelledby="deep-title deep-desc">
+  <title id="deep-title">One door over owned layers</title>
+  <desc id="deep-desc">The deep dive into the fleet stack: Arbora the one running process, Meristem applying decisions and owning no store, Medulla holding the state with OWL, SHACL and provenance, Scion SDK the connector contracts and transports, and the fleet of admitted connectors carrying source effects; missing authority produces an explicit unavailable result.</desc>
+  <style>
+    #deep-one-door-over-owned-layers .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-one-door-over-owned-layers .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-one-door-over-owned-layers .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #deep-one-door-over-owned-layers .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #deep-one-door-over-owned-layers .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-one-door-over-owned-layers .body { fill: var(--foreground, #111111); font-weight: 400; text-anchor: start; }
+    #deep-one-door-over-owned-layers .sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #deep-one-door-over-owned-layers .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #deep-one-door-over-owned-layers .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #deep-one-door-over-owned-layers .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-one-door-over-owned-layers .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #deep-one-door-over-owned-layers .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #deep-one-door-over-owned-layers .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #deep-one-door-over-owned-layers .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #deep-one-door-over-owned-layers text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #04bd88"/>
+      <text class="kicker" x="51" y="40" font-size="15">the fleet stack · the deep dive</text>
+      <text class="title" x="51" y="71" font-size="28">One door over owned layers</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="84" width="832" height="224" rx="12"/>
+      <rect x="21" y="97" width="804" height="6" rx="3" style="fill: #04bd88"/>
+      <text class="p-label-l" x="37" y="198" font-size="19">Arbora</text>
+      <text class="p-sub-l" x="37" y="224" font-size="13.0">the one running process</text>
+    </g>
+    <g>
+      <rect class="panel" x="840" y="84" width="832" height="224" rx="12"/>
+      <rect x="854" y="97" width="804" height="6" rx="3" style="fill: #2a5c75"/>
+      <text class="p-label-l" x="870" y="198" font-size="19">Meristem</text>
+      <text class="p-sub-l" x="870" y="224" font-size="13.0">applies decisions · owns no store</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="309" width="832" height="224" rx="12"/>
+      <rect x="21" y="322" width="804" height="6" rx="3" style="fill: #3e634f"/>
+      <text class="p-label-l" x="37" y="423" font-size="19">Medulla</text>
+      <text class="p-sub-l" x="37" y="449" font-size="13.0">state · OWL · SHACL · provenance</text>
+    </g>
+    <g>
+      <rect class="panel" x="840" y="309" width="832" height="224" rx="12"/>
+      <rect x="854" y="322" width="804" height="6" rx="3" style="fill: #78520a"/>
+      <text class="p-label-l" x="870" y="423" font-size="19">Scion SDK</text>
+      <text class="p-sub-l" x="870" y="449" font-size="13.0">contracts · transports</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="534" width="832" height="224" rx="12"/>
+      <rect x="21" y="547" width="804" height="6" rx="3" style="fill: #963f37"/>
+      <text class="p-label-l" x="37" y="648" font-size="19">The fleet</text>
+      <text class="p-sub-l" x="37" y="674" font-size="13.0">admitted connectors · source effects</text>
+    </g>
+    <g>
+      <rect class="panel" x="840" y="534" width="832" height="224" rx="12"/>
+      <rect x="854" y="547" width="804" height="6" rx="3" style="fill: #16251a"/>
+      <text class="p-label-l" x="870" y="648" font-size="19">one governed effect</text>
+      <text class="p-sub-l" x="870" y="674" font-size="13.0">missing authority → an explicit unavailable result</text>
+    </g>
+</svg>

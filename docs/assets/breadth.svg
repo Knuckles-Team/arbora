@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="ov-breadth" viewBox="0 0 1680 765" role="img" aria-labelledby="ov-breadth-title ov-breadth-desc">
+  <title id="ov-breadth-title">Thirty questions, one proof ground</title>
+  <desc id="ov-breadth-desc">The catalogue is the proof ground: thirty questions across fourteen domains, thirteen walking over twenty hops or fewer, five walking over thirty, the home network question reaching fifteen thousand acres and the data-centre walk running thirty-nine hops at full depth. Real work in plain words — a wildfire approaching the sites, an executive leaving today, a third-party breach — every connector a hop, every join marked.</desc>
+  <style>
+    #ov-breadth .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-breadth .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-breadth .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #ov-breadth .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #ov-breadth .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-breadth .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #ov-breadth .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #ov-breadth .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-breadth .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #ov-breadth .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #ov-breadth .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #ov-breadth .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #ov-breadth text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #2a5c75"/>
+      <text class="kicker" x="51" y="40" font-size="15">the catalogue</text>
+      <text class="title" x="51" y="71" font-size="28">Thirty questions, one proof ground</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="84" width="1666" height="165" rx="12"/>
+      <rect x="23" y="106" width="6" height="20" rx="3" style="fill: #2a5c75"/>
+      <text class="kicker" x="41" y="122" font-size="15">30 questions</text>
+      <text class="p-label" x="233" y="191" font-size="13.5">13 over 20 hops</text>
+      <text class="p-label" x="638" y="191" font-size="13.5">5 over 30 hops</text>
+      <text class="p-label" x="1042" y="191" font-size="13.5">Fifteen thousand acres</text>
+      <text class="p-label" x="1447" y="191" font-size="13.5">39 hops · full depth</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="250" width="1666" height="286" rx="12"/>
+      <text class="kicker" x="31" y="288" font-size="15">fourteen domains</text>
+      <text class="p-label" x="147" y="363" font-size="12.5">security</text>
+      <text class="p-label" x="378" y="363" font-size="12.5">identity</text>
+      <text class="p-label" x="609" y="354" font-size="12.5">
+        <tspan x="609" dy="0">enterprise-</tspan>
+        <tspan x="609" dy="17.5">architecture-privacy</tspan>
+      </text>
+      <text class="p-label" x="840" y="363" font-size="12.5">engineering</text>
+      <text class="p-label" x="1071" y="363" font-size="12.5">finance</text>
+      <text class="p-label" x="1302" y="363" font-size="12.5">earth-and-safety</text>
+      <text class="p-label" x="1533" y="363" font-size="12.5">science-research</text>
+      <text class="p-label" x="147" y="472" font-size="12.5">home-and-family</text>
+      <text class="p-label" x="378" y="472" font-size="12.5">making-hardware</text>
+      <text class="p-label" x="609" y="472" font-size="12.5">land-and-cities</text>
+      <text class="p-label" x="840" y="472" font-size="12.5">data-platforms</text>
+      <text class="p-label" x="1071" y="472" font-size="12.5">media</text>
+      <text class="p-label" x="1302" y="472" font-size="12.5">quantum</text>
+      <text class="p-label" x="1533" y="472" font-size="12.5">robotics</text>
+    </g>
+    <g data-node="Wildfire approaching the sites">
+      <rect class="panel" x="7" y="537" width="555" height="220" rx="12"/>
+      <text class="p-label" x="284" y="655" font-size="14.5">Wildfire approaching the sites</text>
+    </g>
+    <g data-node="An executive leaves today">
+      <rect class="panel" x="563" y="537" width="555" height="220" rx="12"/>
+      <text class="p-label" x="840" y="655" font-size="14.5">An executive leaves today</text>
+    </g>
+    <g data-node="The third-party breach">
+      <rect class="panel" x="1119" y="537" width="555" height="220" rx="12"/>
+      <text class="p-label" x="1396" y="655" font-size="14.5">The third-party breach</text>
+    </g>
+</svg>

@@ -17,7 +17,7 @@ come only from this repository's own documents.
 
 **Acceptance Scenarios**:
 
-1. **Given** the default branch carries `docs/video/script.json`, `docs/video/scene.json` and `docs/video/digest.json`, **When** the video release `video-0.1.0` is cut from the gated offline render, **Then** the release serves the video, its poster and the audit record at stable URLs, the README video block links them by release asset URL once the release exists, the Pages deploy carries zero video bytes, and the narration runs between 60 and 120 seconds.
+1. **Given** the default branch carries `docs/video/script.json`, `docs/video/scene.json` and `docs/video/digest.json`, **When** the video release `video-0.1.0` is cut from the gated offline render, **Then** the release serves the video, its poster and the audit record at stable URLs, the README video block links them by release asset URL once the release exists, the Pages deploy carries zero video bytes, and the narration stays inside the production skill's length gates: at most an hour overall and no single visual held past its cap.
 
 ### Edge Cases
 
@@ -29,20 +29,23 @@ come only from this repository's own documents.
 ## Requirements
 
 - **FR-001** (rows `ARBORA-VIDEO-R001`, `ARBORA-VIDEO-R001.1`): The repository commits `docs/video/script.json` (one sentence per
-  beat) and `docs/video/scene.json` (title and palette) as the single source of the
+  beat, each naming the document it echoes) and `docs/video/scene.json` (title, tagline and the painted face) as the single source of the
   narrated video; a bound test validates their shape, their grounding and the
   absence of private content.
 - **FR-002** (row `ARBORA-VIDEO-R001.2`): The video publishes as a release asset of the dedicated immutable
   `video-<version>` release and the README video block links it by release asset URL once the release exists; the scene content digest records the
   re-render rule and the Pages deploy carries zero video bytes.
+- **FR-003** (rows `ARBORA-VIDEO-R001.3`, `ARBORA-VIDEO-R001.5`): Every sentence declares the scene that
+  paints it, and the committed narration is complete, closed and ramped: no lazy list, every diagram
+  act closed with its plain summary, every declared term ramped at first use.
 
 ## Success Criteria
 
-- **SC-001** (row `ARBORA-VIDEO-R001`): The rendered video is 1920x1080 at 30 fps and its narration lasts
-  between 60 and 120 seconds.
+- **SC-001** (row `ARBORA-VIDEO-R001`): The rendered video is 1920x1080 at 30 fps and its narration stays
+  inside the production skill's length gates: at most an hour overall and no single visual held past
+  its cap.
 - **SC-002** (row `ARBORA-VIDEO-R001.1`): Every committed sentence holds at most 32 words and the committed
-  source holds at most 40 sentences, so one video stays inside one minute and a
-  half.
+  source holds at most 40 sentences, so the script stays bounded by construction.
 
 ## Assumptions
 

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="deep-thirty-questions-fourteen-domains" viewBox="0 0 1680 765" role="img" aria-labelledby="deep-title deep-desc">
+  <title id="deep-title">Thirty questions, fourteen domains</title>
+  <desc id="deep-desc">The deep dive into the catalogue: the fourteen domains the thirty questions span, and the questions themselves in plain words — wildfire approaching the sites, a family reunion, an executive leaving today, a home network misbehaving, a third-party breach, a media library in a mess — with every connector a hop and every join marked.</desc>
+  <style>
+    #deep-thirty-questions-fourteen-domains .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-thirty-questions-fourteen-domains .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #deep-thirty-questions-fourteen-domains .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #deep-thirty-questions-fourteen-domains .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #deep-thirty-questions-fourteen-domains .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-thirty-questions-fourteen-domains .body { fill: var(--foreground, #111111); font-weight: 400; text-anchor: start; }
+    #deep-thirty-questions-fourteen-domains .sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #deep-thirty-questions-fourteen-domains .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #deep-thirty-questions-fourteen-domains .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #deep-thirty-questions-fourteen-domains .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #deep-thirty-questions-fourteen-domains .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #deep-thirty-questions-fourteen-domains .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #deep-thirty-questions-fourteen-domains .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #deep-thirty-questions-fourteen-domains .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #deep-thirty-questions-fourteen-domains text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #2a5c75"/>
+      <text class="kicker" x="51" y="40" font-size="15">the catalogue · the deep dive</text>
+      <text class="title" x="51" y="71" font-size="28">Thirty questions, fourteen domains</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="84" width="1666" height="222" rx="12"/>
+      <text class="kicker" x="31" y="122" font-size="15">fourteen domains</text>
+      <text class="p-label" x="147" y="181" font-size="12.5">
+        <tspan x="147" dy="0">security</tspan>
+      </text>
+      <text class="p-label" x="378" y="181" font-size="12.5">
+        <tspan x="378" dy="0">identity</tspan>
+      </text>
+      <text class="p-label" x="609" y="172" font-size="12.5">
+        <tspan x="609" dy="0">enterprise-</tspan>
+        <tspan x="609" dy="17.5">architecture-privacy</tspan>
+      </text>
+      <text class="p-label" x="840" y="181" font-size="12.5">
+        <tspan x="840" dy="0">engineering</tspan>
+      </text>
+      <text class="p-label" x="1071" y="181" font-size="12.5">
+        <tspan x="1071" dy="0">finance</tspan>
+      </text>
+      <text class="p-label" x="1302" y="181" font-size="12.5">
+        <tspan x="1302" dy="0">earth-and-safety</tspan>
+      </text>
+      <text class="p-label" x="1533" y="181" font-size="12.5">
+        <tspan x="1533" dy="0">science-research</tspan>
+      </text>
+      <text class="p-label" x="147" y="258" font-size="12.5">
+        <tspan x="147" dy="0">home-and-family</tspan>
+      </text>
+      <text class="p-label" x="378" y="258" font-size="12.5">
+        <tspan x="378" dy="0">making-hardware</tspan>
+      </text>
+      <text class="p-label" x="609" y="258" font-size="12.5">
+        <tspan x="609" dy="0">land-and-cities</tspan>
+      </text>
+      <text class="p-label" x="840" y="258" font-size="12.5">
+        <tspan x="840" dy="0">data-platforms</tspan>
+      </text>
+      <text class="p-label" x="1071" y="258" font-size="12.5">
+        <tspan x="1071" dy="0">media</tspan>
+      </text>
+      <text class="p-label" x="1302" y="258" font-size="12.5">
+        <tspan x="1302" dy="0">quantum</tspan>
+      </text>
+      <text class="p-label" x="1533" y="258" font-size="12.5">
+        <tspan x="1533" dy="0">robotics</tspan>
+      </text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="307" width="555" height="196" rx="12"/>
+      <text class="p-label" x="284" y="413" font-size="13.5">Wildfire approaching the sites</text>
+    </g>
+    <g>
+      <rect class="panel" x="563" y="307" width="555" height="196" rx="12"/>
+      <text class="p-label" x="840" y="413" font-size="13.5">Plan the family reunion</text>
+    </g>
+    <g>
+      <rect class="panel" x="1119" y="307" width="555" height="196" rx="12"/>
+      <text class="p-label" x="1396" y="413" font-size="13.5">An executive leaves today: offboard without breaking anything</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="504" width="555" height="196" rx="12"/>
+      <text class="p-label" x="284" y="610" font-size="13.5">The home network misbehaves: find it, fix it, keep it fixed</text>
+    </g>
+    <g>
+      <rect class="panel" x="563" y="504" width="555" height="196" rx="12"/>
+      <text class="p-label" x="840" y="610" font-size="13.5">The third-party breach: contain, notify, seal</text>
+    </g>
+    <g>
+      <rect class="panel" x="1119" y="504" width="555" height="196" rx="12"/>
+      <text class="p-label" x="1396" y="610" font-size="13.5">The media library is a mess: organize it, index it, and make it talk</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="702" width="1666" height="56" rx="12"/>
+      <text class="caption" x="840" y="736" font-size="16">every question real work — every connector a hop, every join marked</text>
+    </g>
+</svg>

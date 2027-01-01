@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="ov-journey-map" viewBox="0 0 1680 765" role="img" aria-labelledby="ov-journey-map-title ov-journey-map-desc">
+  <title id="ov-journey-map-title">The leaked token, hop by hop</title>
+  <desc id="ov-journey-map-desc">The walk: the question moves through twenty-one hops, each hop one connected system the question touches. The leak: github-agent and lgtm-mcp. The reach: openbao-mcp, vaultwarden-mcp, keycloak-agent and okta-agent. The surface: container-manager-mcp, portainer-agent, caddy-mcp, cloudflare-mcp, technitium-dns-mcp, dockerhub-api and uptime-kuma-agent. Governance: ciso-assistant-api, onetrust-api, servicenow-api and mattermost-mcp. Medulla reasons with its owl reasoner, shacl, prover and decision outcomes. Every hop carries a join: EXISTS, INFERRABLE or a dashed MISSING gap.</desc>
+  <style>
+    #ov-journey-map .sheet { fill: var(--card, #f7f8f2); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-journey-map .panel { fill: var(--popover, #ffffff); stroke: var(--border, #c5cfc1); stroke-width: 2; }
+    #ov-journey-map .kicker { fill: var(--primary-foreground, #16251a); font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    #ov-journey-map .title { fill: var(--foreground, #111111); font-weight: 800; text-anchor: start; }
+    #ov-journey-map .head { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-journey-map .p-label { fill: var(--foreground, #111111); font-weight: 700; text-anchor: middle; }
+    #ov-journey-map .p-sub { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: middle; }
+    #ov-journey-map .p-label-l { fill: var(--foreground, #111111); font-weight: 700; text-anchor: start; }
+    #ov-journey-map .p-sub-l { fill: var(--muted-foreground, #738170); font-weight: 400; text-anchor: start; }
+    #ov-journey-map .connector { fill: none; stroke: var(--border, #c5cfc1); stroke-width: 3; }
+    #ov-journey-map .arrow { fill: var(--border, #c5cfc1); stroke: none; }
+    #ov-journey-map .caption { fill: var(--muted-foreground, #738170); font-weight: 600; text-anchor: middle; }
+    #ov-journey-map text { font-family: "DejaVu Sans", "Verdana", sans-serif; }
+  </style>
+  <rect class="sheet" data-backdrop="1" x="4" y="4" width="1672" height="757" rx="16"/>
+    <g>
+      <rect class="panel" x="7" y="7" width="1666" height="76" rx="14"/>
+      <rect x="23" y="23" width="8" height="44" rx="4" style="fill: #963f37"/>
+      <text class="kicker" x="51" y="40" font-size="15">uc-q1 · one question, twenty-one hops</text>
+      <text class="title" x="51" y="71" font-size="28">The leaked token, hop by hop</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="84" width="332" height="493" rx="12"/>
+      <rect x="23" y="106" width="6" height="20" rx="3" style="fill: #963f37"/>
+      <text class="kicker" x="41" y="122" font-size="15">the leak</text>
+    <g data-node="github-agent">
+      <text class="p-label" x="173" y="249" font-size="13">github-agent</text>
+    </g>
+    <g data-node="lgtm-mcp">
+      <text class="p-label" x="173" y="461" font-size="13">lgtm-mcp</text>
+    </g>
+    </g>
+    <g>
+      <rect class="panel" x="340" y="84" width="332" height="493" rx="12"/>
+      <rect x="356" y="106" width="6" height="20" rx="3" style="fill: #2a5c75"/>
+      <text class="kicker" x="374" y="122" font-size="15">the reach</text>
+    <g data-node="openbao-mcp">
+      <text class="p-label" x="506" y="196" font-size="13">openbao-mcp</text>
+    </g>
+    <g data-node="vaultwarden-mcp">
+      <text class="p-label" x="506" y="302" font-size="13">vaultwarden-mcp</text>
+    </g>
+    <g data-node="keycloak-agent">
+      <text class="p-label" x="506" y="408" font-size="13">keycloak-agent</text>
+    </g>
+    <g data-node="okta-agent">
+      <text class="p-label" x="506" y="514" font-size="13">okta-agent</text>
+    </g>
+    </g>
+    <g>
+      <rect class="panel" x="673" y="84" width="332" height="493" rx="12"/>
+      <rect x="689" y="106" width="6" height="20" rx="3" style="fill: #78520a"/>
+      <text class="kicker" x="707" y="122" font-size="15">the surface</text>
+    <g data-node="container-manager-mcp">
+      <text class="p-label" x="839" y="173" font-size="13">container-manager-mcp</text>
+    </g>
+    <g data-node="portainer-agent">
+      <text class="p-label" x="839" y="234" font-size="13">portainer-agent</text>
+    </g>
+    <g data-node="caddy-mcp">
+      <text class="p-label" x="839" y="294" font-size="13">caddy-mcp</text>
+    </g>
+    <g data-node="cloudflare-mcp">
+      <text class="p-label" x="839" y="355" font-size="13">cloudflare-mcp</text>
+    </g>
+    <g data-node="technitium-dns-mcp">
+      <text class="p-label" x="839" y="416" font-size="13">technitium-dns-mcp</text>
+    </g>
+    <g data-node="dockerhub-api">
+      <text class="p-label" x="839" y="476" font-size="13">dockerhub-api</text>
+    </g>
+    <g data-node="uptime-kuma-agent">
+      <text class="p-label" x="839" y="537" font-size="13">uptime-kuma-agent</text>
+    </g>
+    </g>
+    <g>
+      <rect class="panel" x="1006" y="84" width="332" height="493" rx="12"/>
+      <rect x="1022" y="106" width="6" height="20" rx="3" style="fill: #3e634f"/>
+      <text class="kicker" x="1040" y="122" font-size="15">governance</text>
+    <g data-node="ciso-assistant-api">
+      <text class="p-label" x="1172" y="196" font-size="13">ciso-assistant-api</text>
+    </g>
+    <g data-node="onetrust-api">
+      <text class="p-label" x="1172" y="302" font-size="13">onetrust-api</text>
+    </g>
+    <g data-node="servicenow-api">
+      <text class="p-label" x="1172" y="408" font-size="13">servicenow-api</text>
+    </g>
+    <g data-node="mattermost-mcp">
+      <text class="p-label" x="1172" y="514" font-size="13">mattermost-mcp</text>
+    </g>
+    </g>
+    <g>
+      <rect class="panel" x="1339" y="84" width="332" height="493" rx="12"/>
+      <rect x="1355" y="106" width="6" height="20" rx="3" style="fill: #04bd88"/>
+      <text class="kicker" x="1373" y="122" font-size="15">medulla reasons</text>
+    <g data-node="medulla-owl-reasoner">
+      <text class="p-label" x="1505" y="196" font-size="13">medulla-owl-reasoner</text>
+    </g>
+    <g data-node="medulla-shacl">
+      <text class="p-label" x="1505" y="302" font-size="13">medulla-shacl</text>
+    </g>
+    <g data-node="medulla-prover">
+      <text class="p-label" x="1505" y="408" font-size="13">medulla-prover</text>
+    </g>
+    <g data-node="medulla-decision-outcomes">
+      <text class="p-label" x="1505" y="514" font-size="13">medulla-decision-outcomes</text>
+    </g>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="578" width="1666" height="123" rx="12"/>
+      <rect x="23" y="600" width="6" height="20" rx="3" style="fill: #3e634f"/>
+      <text class="kicker" x="41" y="616" font-size="15">join</text>
+      <text class="p-label" x="840" y="664" font-size="13.5">EXISTS · INFERRABLE · MISSING (dashed)</text>
+    </g>
+    <g>
+      <rect class="panel" x="7" y="702" width="1666" height="56" rx="12"/>
+      <text class="caption" x="840" y="736" font-size="16">every hop a system · every join a mapping</text>
+    </g>
+</svg>

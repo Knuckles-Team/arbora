@@ -1,42 +1,631 @@
 {
-  "topic": "Arbora repository onboarding video",
+  "topic": "arbora",
   "voice": "af_heart",
   "speed": 165,
   "sentences": [
     {
-      "beat": "hook",
+      "beat": "thesis",
       "source": "README.md",
-      "text": "Arbora is the process the operator runs to open the agent platform."
+      "text": "Arbora is the process the operator runs to open the Knuckles agent platform.",
+      "scene": {
+        "kind": "title",
+        "ref": "repo"
+      }
     },
     {
-      "beat": "what",
-      "source": "README.md",
-      "text": "It serves MCP, REST and A2A with identity policy, fleet supervision and hosted interfaces."
+      "beat": "doors",
+      "source": "docs/architecture.md",
+      "text": "Arbora is the platform edge, which means the one running process every request passes through before anything else happens.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/front-doors.svg",
+        "light": [
+          "Arbora"
+        ]
+      },
+      "terms": [
+        "platform edge"
+      ]
+    },
+    {
+      "beat": "doors",
+      "source": "docs/architecture.md",
+      "text": "People arrive through four doors: Overstory in the browser, Tuig in the terminal, Axil on the desktop, and messaging channels.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/front-doors.svg",
+        "light": [
+          "Overstory",
+          "Tuig",
+          "Axil",
+          "Messaging"
+        ],
+        "detail": "docs/assets/doors-deep.svg"
+      }
+    },
+    {
+      "beat": "doors",
+      "source": "docs/architecture.md",
+      "text": "Machines arrive through three more: MCP, REST and A2A, all converging on the same Arbora process.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/front-doors.svg",
+        "light": [
+          "MCP",
+          "REST",
+          "A2A"
+        ],
+        "detail": "docs/assets/doors-deep.svg"
+      }
+    },
+    {
+      "beat": "doors",
+      "source": "docs/architecture.md",
+      "text": "One FastMCP loop and one fleet multiplexer serve them all, and connector credentials stay inside connector services, never at the edge.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/front-doors.svg",
+        "light": [
+          "Arbora"
+        ],
+        "detail": "docs/assets/doors-deep.svg"
+      }
+    },
+    {
+      "beat": "doors",
+      "source": "docs/architecture.md",
+      "text": "The whole picture: the platform edge is one process: people and machines enter through many doors, and Arbora is the one door that governs them all.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/front-doors.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "one-door",
+      "source": "docs/architecture.md",
+      "text": "One request, five clear owners, in order: Receive gathers the call; Authorize verifies identity, tenant, scope and policy.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/one-door.svg",
+        "light": [
+          "Receive",
+          "Authorize"
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
+      }
+    },
+    {
+      "beat": "one-door",
+      "source": "docs/architecture.md",
+      "text": "Delegate sends agent work to Meristem and source work to an admitted connector, simply a governed service holding a vendor's credentials.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/one-door.svg",
+        "light": [
+          "Delegate"
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
+      },
+      "terms": [
+        "connector"
+      ]
+    },
+    {
+      "beat": "one-door",
+      "source": "docs/architecture.md",
+      "text": "Commit sends governed reads and mutations to Medulla with provenance, which means the trail back to every source.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/one-door.svg",
+        "light": [
+          "Commit"
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
+      },
+      "terms": [
+        "provenance"
+      ]
+    },
+    {
+      "beat": "one-door",
+      "source": "docs/architecture.md",
+      "text": "Project returns the same result through the caller's selected transport, the door the call came in on.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/one-door.svg",
+        "light": [
+          "Project"
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
+      }
+    },
+    {
+      "beat": "one-door",
+      "source": "docs/mcp-server.md",
+      "text": "The server registers exactly ten resident tools: find, ask, why, write, act, manage, plus find_tools, load_tools, unload_tools, multiplexer_status.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/one-door.svg",
+        "light": [
+          "ten resident tools",
+          "act",
+          "manage"
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
+      }
+    },
+    {
+      "beat": "one-door",
+      "source": "docs/mcp-server.md",
+      "text": "A write that could only refuse asks a question: a person answers in the approval inbox.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/one-door.svg",
+        "light": [
+          "approval inbox"
+        ],
+        "detail": "docs/assets/one-door-deep.svg"
+      }
+    },
+    {
+      "beat": "one-door",
+      "source": "docs/mcp-server.md",
+      "text": "Step back: one request is owned five times, ten resident tools are the whole door, every other capability rides act, manage or a connector, and provenance rides home.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/one-door.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "stack",
+      "source": "docs/architecture.md",
+      "text": "The stack under the door is small and owned: entry doors above Arbora, and three owners below it.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/fleet-stack.svg",
+        "light": [
+          "Entry doors"
+        ]
+      }
+    },
+    {
+      "beat": "stack",
+      "source": "docs/architecture.md",
+      "text": "Meristem is the in-run execution harness, which means it applies the decisions it receives and owns no store.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/fleet-stack.svg",
+        "light": [
+          "Meristem"
+        ],
+        "detail": "docs/assets/stack-deep.svg"
+      },
+      "terms": [
+        "Meristem"
+      ]
+    },
+    {
+      "beat": "stack",
+      "source": "docs/architecture.md",
+      "text": "Medulla carries the durable multimodal state, the OWL and SHACL reasoning and the provenance under every answer.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/fleet-stack.svg",
+        "light": [
+          "Medulla"
+        ],
+        "detail": "docs/assets/stack-deep.svg"
+      }
+    },
+    {
+      "beat": "stack",
+      "source": "docs/architecture.md",
+      "text": "Scion SDK defines connector contracts and transports; the fleet, which means the admitted connector services Arbora supervises, carries source effects.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/fleet-stack.svg",
+        "light": [
+          "Scion SDK",
+          "The fleet"
+        ],
+        "detail": "docs/assets/stack-deep.svg"
+      },
+      "terms": [
+        "fleet"
+      ]
+    },
+    {
+      "beat": "stack",
+      "source": "docs/architecture.md",
+      "text": "One governed effect: missing authority produces an explicit unavailable result; Arbora never manufactures state or success receipts.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/fleet-stack.svg",
+        "light": [
+          "Arbora"
+        ],
+        "detail": "docs/assets/stack-deep.svg"
+      }
+    },
+    {
+      "beat": "stack",
+      "source": "docs/architecture.md",
+      "text": "The takeaway: the fleet stack is one process over owned layers: Meristem applies decisions, Medulla holds the state, and the fleet carries admitted connectors.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/fleet-stack.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Where does the fleet sit? The runtime answers: people arrive through five doors.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "People"
+        ]
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Overstory, Tuig, Axil, Understory and messaging channels each reach the data through one door.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Overstory",
+          "Tuig",
+          "Axil",
+          "Understory",
+          "Messaging"
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Arbora means the governed gateway that composes and gates every call; Meristem means the agent control plane above it.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Arbora",
+          "Meristem"
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
+      },
+      "terms": [
+        "Arbora",
+        "Meristem"
+      ]
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "MCP, REST, ACP and A2A clients enter the same gateway; external agents never bypass it.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "MCP / REST / ACP / A2A clients"
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Medulla sits beneath both: the durable knowledge, evidence and reasoning layer they stand on.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Medulla"
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Source systems plug in through Scion SDK, which means typed and governed source integration, so origin is never a guess.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Scion SDK",
+          "Source systems"
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
+      },
+      "terms": [
+        "Scion SDK"
+      ]
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "Arbora City, the 3D ecosystem city, reads through Arbora only, the same door as every client.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg",
+        "light": [
+          "Arbora City"
+        ],
+        "detail": "docs/assets/runtime-deep.svg"
+      }
+    },
+    {
+      "beat": "runtime",
+      "source": "docs/assets/runtime-architecture.svg",
+      "text": "In short: Arbora is the one gated door for every call, Meristem runs the agents above it, and Scion SDK brings source systems in typed and governed.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/runtime-architecture.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "question",
+      "source": "catalogue:UC-Q1",
+      "text": "A deploy token was pushed to a public repository: what can it reach, who and what is exposed, which controls failed, and close it.",
+      "scene": {
+        "kind": "quote",
+        "ref": "sentence"
+      }
+    },
+    {
+      "beat": "journey",
+      "source": "catalogue:UC-Q1",
+      "text": "The question walks twenty-one hops, each hop simply one connected system the question touches: a connector, an agent or an engine capability.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-map.svg"
+      },
+      "terms": [
+        "hop"
+      ]
+    },
+    {
+      "beat": "journey",
+      "source": "catalogue:UC-Q1",
+      "text": "Every hop carries a join, which means the mapping that grounds it on main today: EXISTS, INFERRABLE or a dashed MISSING gap.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-map.svg",
+        "light": [
+          "join"
+        ],
+        "detail": "docs/assets/journey-hops.svg"
+      },
+      "terms": [
+        "join"
+      ],
+      "note": {
+        "join": "the mapping that grounds a hop on main today"
+      }
+    },
+    {
+      "beat": "journey",
+      "source": "catalogue:UC-Q1",
+      "text": "The leak is hop one, a commit comment on a public pull request; the same token is a credential under two vaults.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-map.svg",
+        "light": [
+          "github-agent",
+          "openbao-mcp",
+          "vaultwarden-mcp"
+        ],
+        "detail": "docs/assets/journey-hops.svg"
+      }
+    },
+    {
+      "beat": "journey",
+      "source": "catalogue:UC-Q1",
+      "text": "Identity follows: Keycloak and Okta share one user population, then the cluster, containers, routes and DNS all resolve the same hostnames.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-map.svg",
+        "light": [
+          "keycloak-agent",
+          "okta-agent",
+          "container-manager-mcp",
+          "portainer-agent",
+          "caddy-mcp",
+          "cloudflare-mcp",
+          "technitium-dns-mcp"
+        ],
+        "detail": "docs/assets/journey-hops.svg"
+      }
+    },
+    {
+      "beat": "journey",
+      "source": "catalogue:UC-Q1",
+      "text": "Governance closes the ring: the scanner alert, the failed controls, the incident record and the response channel.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-map.svg",
+        "light": [
+          "lgtm-mcp",
+          "ciso-assistant-api",
+          "onetrust-api",
+          "servicenow-api",
+          "mattermost-mcp"
+        ],
+        "detail": "docs/assets/journey-hops.svg"
+      }
+    },
+    {
+      "beat": "journey",
+      "source": "catalogue:UC-Q1",
+      "text": "The short version: the twenty-one hops are one walk: every hop a system, every join a mapping, from the leaked token to the sealed outcome.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-map.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "close",
+      "source": "catalogue:UC-Q1",
+      "text": "The walk ends in Medulla's reasoning: OWL, which means ontology rules, derives the reachability closure — token to secret to service to hostname.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-close.svg",
+        "light": [
+          "OWL"
+        ],
+        "detail": "docs/assets/close-deep.svg"
+      },
+      "terms": [
+        "OWL"
+      ]
+    },
+    {
+      "beat": "close",
+      "source": "catalogue:UC-Q1",
+      "text": "SHACL, which means shape rules, refuses any exposed secret without an owner, a rotation and a revocation.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-close.svg",
+        "light": [
+          "SHACL"
+        ],
+        "detail": "docs/assets/close-deep.svg"
+      },
+      "terms": [
+        "SHACL"
+      ]
+    },
+    {
+      "beat": "close",
+      "source": "catalogue:UC-Q1",
+      "text": "Lean, which means a proof assistant, checks that the rotation order never leaves a running service without a valid credential.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-close.svg",
+        "light": [
+          "Lean"
+        ],
+        "detail": "docs/assets/close-deep.svg"
+      },
+      "terms": [
+        "Lean"
+      ]
+    },
+    {
+      "beat": "close",
+      "source": "catalogue:UC-Q1",
+      "text": "Four actions close the incident, each behind an approval gate, which means a named person approves before anything moves.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-close.svg",
+        "light": [
+          "Approval gates"
+        ],
+        "detail": "docs/assets/close-deep.svg"
+      },
+      "terms": [
+        "approval gate"
+      ],
+      "note": {
+        "approval gate": "a named person approves before anything moves"
+      }
+    },
+    {
+      "beat": "close",
+      "source": "catalogue:UC-Q1",
+      "text": "Put simply: OWL derives the closure, SHACL guards the state, Lean proves the order, and every action waits for its approval gate.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/journey-close.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "breadth",
+      "source": "catalogue:UC-Q9",
+      "text": "The catalogue, which means every question the fleet is tested against, holds thirty questions across fourteen domains.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/breadth.svg",
+        "light": [
+          "30 questions"
+        ],
+        "detail": "docs/assets/breadth-deep.svg"
+      },
+      "terms": [
+        "catalogue"
+      ]
+    },
+    {
+      "beat": "breadth",
+      "source": "catalogue:UC-Q9",
+      "text": "The questions are real work in plain words: wildfire approaching the sites, an executive leaving today, a third-party breach to contain, notify and seal.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/breadth.svg",
+        "light": [
+          "Wildfire approaching the sites",
+          "An executive leaves today",
+          "The third-party breach"
+        ],
+        "detail": "docs/assets/breadth-deep.svg"
+      }
+    },
+    {
+      "beat": "breadth",
+      "source": "catalogue:UC-Q9",
+      "text": "Bottom line: the catalogue is the proof ground: thirty questions, every connector a hop, every join marked.",
+      "scene": {
+        "kind": "diagram",
+        "ref": "docs/assets/breadth.svg"
+      },
+      "summary": true
+    },
+    {
+      "beat": "contract",
+      "source": "AGENTS.md",
+      "text": "The contract tree is the record: every behavior is a spec row before it is code.",
+      "scene": {
+        "kind": "stat",
+        "ref": "specs"
+      }
+    },
+    {
+      "beat": "canopy",
+      "source": "AGENTS.md",
+      "text": "The shape of the system is a contract: the spec row owns every behavior, across the fleet.",
+      "scene": {
+        "kind": "canopy",
+        "ref": "canopy:arbora"
+      }
     },
     {
       "beat": "start",
-      "source": "README.md",
-      "text": "Start with one install: uv tool install arbora."
+      "source": "docs/deployment.md",
+      "text": "Starting is one line: pip install arbora, and the operator opens the platform.",
+      "scene": {
+        "kind": "terminal",
+        "ref": "pip install arbora"
+      }
     },
     {
-      "beat": "start",
+      "beat": "endcard",
       "source": "README.md",
-      "text": "Then generate the local profile: setup-config generate --profile tiny."
-    },
-    {
-      "beat": "start",
-      "source": "README.md",
-      "text": "The doctor command is the first observable result before a listener starts."
-    },
-    {
-      "beat": "connect",
-      "source": "README.md",
-      "text": "MCP clients can start the local transport directly."
-    },
-    {
-      "beat": "callback",
-      "source": "README.md",
-      "text": "One platform. Many surfaces. Every session governed."
+      "text": "Arbora: the process the operator runs to open the Knuckles agent platform.",
+      "scene": {
+        "kind": "endcard",
+        "ref": "links"
+      }
     }
   ]
 }
