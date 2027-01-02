@@ -599,7 +599,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T478 [US1] ARBORA-OPS-R024.3.3 Grouped usage rollup with currency and p95 latency.
 - [ ] T736 ARBORA-OPS-R022.2.13 A worker runs the loop body after the run-now receipt.
 - [ ] T737 ARBORA-OPS-R021.4.8.3 The execution step status is an explicit state machine.
-- [ ] T9871 ARBORA-OPS-R021.4.12 The execution graph says which nested run takes a message or can go on.
+- [ ] T9871 ARBORA-OPS-R021.4.13 The execution graph says which nested run takes a message or can go on.
 - [ ] T738 [US1] ARBORA-OPS-R959 Deterministic inventory build and description (rollup).
 - [x] T739 [US1] ARBORA-OPS-R959.1 One fleet caller for composite operations.
 - [ ] T740 [US1] ARBORA-OPS-R959.2 Pure record builder.

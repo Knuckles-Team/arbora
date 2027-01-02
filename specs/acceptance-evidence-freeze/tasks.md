@@ -51,7 +51,7 @@ Governing spec: [spec.md](spec.md). Design: [plan.md](plan.md).
   - Outcome: The suite must run each case that works today and compare the calls, the approvals, the answer and the record of the run.
   - Refusal triggers: USE_CASE_NAME_UNKNOWN: a case names a connector, an agent or a tool that the installation does not serve (declared in `tests/scenarios/use_case_support.py`).
   - Accept: `pytest tests/scenarios/test_use_cases.py -q`.
-- [ ] T9711 [US1] ARBORA-ACCEPTANCE-R007.3 One table says what each front door can do, and a gap has a reason. Size: M, 1 PR, 6 hours.
+- [ ] T9711 [US1] ARBORA-ACCEPTANCE-R007.13 One table says what each front door can do, and a gap has a reason. Size: M, 1 PR, 6 hours.
   - Files: new: `tests/scenarios/test_door_coverage.py`.
   - Outcome: Each function must be at every front door that can show it, or have its reason.
   - Refusal triggers: n/a: the row states no refusal.

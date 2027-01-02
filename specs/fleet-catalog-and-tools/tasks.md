@@ -910,7 +910,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Refusal triggers: LIFECYCLE_SECRET_LEAKED.
   - Accept: `pytest tests/integration/test_person_lifecycle.py::test_one_welcome_is_sent_after_its_approval -q`.
 - [ ] T9229 [US1] ARBORA-FLEET-R150.7 Copy and compare.
-- [ ] T9230 [US1] ARBORA-FLEET-R040.6 Publish the registered, served and refused connector counts after each onboarding pass. Size: S, 1 PR, 2 hours.
+- [ ] T9230 [US1] ARBORA-FLEET-R040.7 Publish the registered, served and refused connector counts after each onboarding pass. Size: S, 1 PR, 2 hours.
 - [ ] T9231 [US1] ARBORA-FLEET-R100.2 Serve the lifecycle and song-list cases as ordinary use-case prompts. Size: S, 1 PR, 3 hours.
 - [ ] T9232 [US1] ARBORA-FLEET-R140.3.1 the risk-flagged confirmation through the one confirmation mechanism and the zero-round-trip proof for unflagged actions.
   - Files: new: `tests/fleet/test_graph_mirror_copy.py`.
@@ -1002,7 +1002,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Outcome: The recall must find what belongs to the record, and show no foreign one.
   - Refusal triggers: NOT_FOUND.
   - Accept: `pytest tests/test_ecosystem_memory_served.py -q`.
-- [ ] T9860 [US1] ARBORA-FLEET-R172 Arbora states the MCP revisions of its door and of each server behind it.
+- [ ] T9860 [US1] ARBORA-FLEET-R176 Arbora states the MCP revisions of its door and of each server behind it.
   - Files: `arbora/mcp_server/backing/server_factory.py`, `arbora/fleet/`, `docs/`, `tests/mcp_server/test_protocol_revisions.py`.
   - Outcome: A reader must know which client works before the first try.
   - Refusal triggers: MCP_REVISION_UNSUPPORTED.
