@@ -24,7 +24,7 @@ Provider: medulla MEDULLA-UNIFIED-DATA-PLANE-R766.1
 Consumer: arbora ARBORA-OPS-R816.6
 Provider: medulla MEDULLA-UNIFIED-DATA-PLANE-R766.2
 Consumer: arbora ARBORA-OPS-R816.6
-Provider: medulla MEDULLA-DECISION-ENGINE-R904
+Provider: medulla MEDULLA-DECISION-ENGINE-R912
 Consumer: arbora ARBORA-OPS-R817
 Provider: medulla MEDULLA-DECISION-ENGINE-R652.10
 Consumer: arbora ARBORA-OPS-R817.4
