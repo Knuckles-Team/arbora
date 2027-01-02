@@ -1740,3 +1740,4 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T504 [US1] ARBORA-OPS-R818.1 the `computer.session.open`/`stop`/`status` operations and the scoped, time-limited grant, with the bench that holds p95 50 ms and p99 100 ms.
 - [ ] T505 [US1] ARBORA-OPS-R818.2 the risk-flagged confirmation through the one confirmation mechanism and the zero-round-trip proof for unflagged actions.
 - [ ] T506 [US1] ARBORA-OPS-R818.3 the `computer.task.submit`, `computer.act` and `computer.mode.set` operations over the resident verbs, with the one-MCP-server census.
+- [ ] T9887 [US1] ARBORA-OPS-R819 The table of the lists is served with the operations.

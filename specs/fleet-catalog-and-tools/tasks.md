@@ -1057,3 +1057,4 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T363 [US1] ARBORA-FLEET-R178.1 Make each song line an explicit machine that follows the list order. Size: L, 1 PR, 10 hours.
 - [ ] T364 [US1] ARBORA-FLEET-R178.2 Re-run the song list as a standing job that completes the playlist. Size: M, 1 PR, 6 hours.
 - [ ] T365 [US1] ARBORA-FLEET-R178.3 Fix the song list grammar and the five-part report. Size: M, 1 PR, 5 hours.
+- [ ] T9893 [US1] ARBORA-FLEET-R095.1 A connector says since when it is in its state.
