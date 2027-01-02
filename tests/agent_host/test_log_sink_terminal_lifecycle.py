@@ -1,5 +1,4 @@
 """Released native Tuig, real PTY, production sink and HTTP with controlled owners."""
-# spec: ARBORA-HOST-R009.8.2.2.1
 
 import asyncio
 import platform
@@ -191,7 +190,6 @@ async def test_restarted_source_metadata_and_rotation_gap_in_terminal(
 # ---- terminal exit (ARBORA-HOST-R009.4.2) ----
 
 
-@pytest.mark.spec("ARBORA-HOST-R009.4.2")
 def test_terminal_exit_stops_owned_thread_and_keeps_reused_services(
     tmp_path: Path,
 ) -> None:

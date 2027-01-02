@@ -1,7 +1,5 @@
 """Refuse unsupported client interfaces before host side effects."""
 
-# spec: ARBORA-HOST-R010.9
-
 import sys
 from types import ModuleType
 from typing import Any

@@ -1,5 +1,4 @@
 """Controlled owner fixtures prove served composition, not deployed grants."""
-# spec: ARBORA-HOST-R009.7
 
 from __future__ import annotations
 
@@ -495,7 +494,6 @@ def test_concurrent_read_and_cancellation_release(
 def test_generation_grants_fail_closed(
     setup: tuple[ControlledOwners, HostLogAccess], generations: Any
 ) -> None:
-    # spec: ARBORA-HOST-R009.8.1
     owners, access = setup
     owners.change["source_generations"] = generations
     with serve(access) as client:
@@ -510,7 +508,6 @@ def test_generation_grants_fail_closed(
 def test_generation_change_invalidates_bound_handle(
     setup: tuple[ControlledOwners, HostLogAccess], during_read: bool
 ) -> None:
-    # spec: ARBORA-HOST-R009.8.1
     owners, access = setup
     owners.change["source_generations"] = ("host-1", "prior-generation")
     with serve(access) as client:
@@ -537,7 +534,6 @@ def test_generation_change_invalidates_bound_handle(
 def test_original_generation_requires_explicit_grant(
     setup: tuple[ControlledOwners, HostLogAccess], tmp_path: Path
 ) -> None:
-    # spec: ARBORA-HOST-R009.8.1
     owners, access = setup
     record = HostLogRecord(
         "tenant-a", str(tmp_path), "previous-generation", "historical"

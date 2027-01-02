@@ -100,14 +100,14 @@
 - [x] T100 ARBORA-HOST-R033.1 Build every labelled body in `record_body`; one `ActionDecision` writer.
 - [x] T101 ARBORA-HOST-R033.2 Run recorded, idempotent data migrations at serving start; label type-only `ActionDecision` rows.
 - [x] T102 ARBORA-HOST-R033.3 Gate persisted shapes on a declared migration.
-- [x] T103 ARBORA-HOST-R010.9 Refuse unsupported explicit interfaces before workspace, graph or listener effects.
-- [x] T104 ARBORA-HOST-R009.7 Inject and verify bounded host log authority.
+- [ ] T103 ARBORA-HOST-R010.9 Refuse unsupported explicit interfaces before workspace, graph or listener effects.
+- [ ] T104 ARBORA-HOST-R009.7 Inject and verify bounded host log authority.
 - [ ] T105 ARBORA-HOST-R009.8 Record authenticated requests through the production sink.
-- [x] T106 ARBORA-HOST-R009.8.2.2.1 Qualify all four real native terminal cases against the pinned released wheel.
-- [x] T107 ARBORA-HOST-R009.8.2.2.2 Qualify retained metadata and gap clearing in installed Overstory.
-- [x] T135 ARBORA-HOST-R009.8.1 Admit exact source generations for host-log reads.
-- [x] T136 ARBORA-HOST-R009.8.2.1 Replay retained host files with fresh grant and cursor validation.
-- [x] T137 ARBORA-HOST-R009.8.2.2 Project source metadata and retention gaps in the host-log batch.
+- [ ] T106 ARBORA-HOST-R009.8.2.2.1 Qualify all four real native terminal cases against the pinned released wheel.
+- [ ] T107 ARBORA-HOST-R009.8.2.2.2 Qualify retained metadata and gap clearing in installed Overstory.
+- [ ] T135 ARBORA-HOST-R009.8.1 Admit exact source generations for host-log reads.
+- [ ] T136 ARBORA-HOST-R009.8.2.1 Replay retained host files with fresh grant and cursor validation.
+- [ ] T137 ARBORA-HOST-R009.8.2.2 Project source metadata and retention gaps in the host-log batch.
 - [x] T108 ARBORA-HOST-R004 Keep one gateway package. Evidence: `tests/architecture/test_single_gateway_implementation.py::test_single_gateway_and_retired_script_and_extra_absent`.
 - [ ] T109 ARBORA-HOST-R007.2.69 Add the declared-module fence test `tests/test_package_layout.py::test_arbora_imports_only_meristem_public_modules` and its planted-violation proof.
 - [x] T110 ARBORA-HOST-R012 Publish the Arbora and connector SDK boundary seeds. Evidence: `tests/test_component_registry_boundary_seeds.py`.
@@ -151,8 +151,8 @@
 - [x] T152 ARBORA-HOST-R008.1007 Behaviour of correlation and probes.
 - [ ] T153 ARBORA-HOST-R008.1008 Refusals of trace export and asset reading.
 - [ ] T9137 ARBORA-HOST-R008.1009 The trace export signs in from the settings of Arbora, and a refusal is reported once.
-- [x] T154 ARBORA-HOST-R010.7.2.3 Attest runtime ownership.
-- [x] T155 ARBORA-HOST-R010.7.2.4 Revalidate borrowed runtime at ASGI startup.
+- [ ] T154 ARBORA-HOST-R010.7.2.3 Attest runtime ownership.
+- [ ] T155 ARBORA-HOST-R010.7.2.4 Revalidate borrowed runtime at ASGI startup.
 - [ ] T156 ARBORA-HOST-R001.2.1.1 Shared TaskPlan evaluation admission.
 - [ ] T157 ARBORA-HOST-R001.2.1.2 Durable TaskPlan execution bridge.
 - [ ] T158 ARBORA-HOST-R001.2.5 Arbora binds the engine read and write methods to the decision port.
@@ -315,3 +315,4 @@
 - [x] T9769 [US1] ARBORA-HOST-R046 The modules of the server load without garbage collection.
 - [x] T9770 [US1] ARBORA-HOST-R047.7 A shared engine client speaks for nobody until it is told for whom.
 - [x] T9771 [US1] ARBORA-HOST-R050 A Python that arbora starts loads nothing from the current folder.
+- [ ] T9887 ARBORA-HOST-R010.7.3 Add the `arbora agent-host` command and prove it starts the host.

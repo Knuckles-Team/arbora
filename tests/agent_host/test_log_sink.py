@@ -229,7 +229,6 @@ def test_cancelled_writer_retains_admission_until_worker_finishes(
 
 
 def test_cursor_binds_exact_source_generations(tmp_path: Path) -> None:
-    # spec: ARBORA-HOST-R009.8.1
     sink = WorkspaceLogSink(str(tmp_path), "host-1")
 
     async def exercise() -> None:

@@ -7,8 +7,6 @@ existing host fixtures.  Deployment through a central MCP or gateway is a
 separate qualification.
 """
 
-# spec: ARBORA-HOST-R009.8.2.2
-
 from __future__ import annotations
 
 import asyncio

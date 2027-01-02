@@ -1,5 +1,4 @@
 """Versioned HTTP projection of real retained host records."""
-# spec: ARBORA-HOST-R009.8.2.2
 
 import asyncio
 from dataclasses import replace
@@ -116,7 +115,6 @@ def test_invalid_owner_metadata_refuses_without_server_error(
         assert response.json() == {"detail": "log_unavailable"}
 
 
-@pytest.mark.spec("ARBORA-HOST-R009.8.2.2")
 def test_message_only_batch_is_refused_with_log_schema_unsupported(
     tmp_path: Path,
 ) -> None:

@@ -3,12 +3,9 @@
 The browser leg is the Overstory host-log view test, which drives the same sequence in a
 real browser (consumer row OVERSTORY-APPS-R054).
 """
-# spec: ARBORA-HOST-R009.8.2.2.2
 
 import asyncio
 from pathlib import Path
-
-import pytest
 
 from arbora.agent_host.log_sink import WorkspaceLogSink
 from tests.agent_host.test_log_access import ControlledOwners, reference, serve
@@ -32,7 +29,6 @@ def read_v2(client, ref: str, cursor: str | None = None):
     )
 
 
-@pytest.mark.spec("ARBORA-HOST-R009.8.2.2.2")
 def test_retention_gap_clears_protected_content(tmp_path: Path) -> None:
     owners = ControlledOwners()
     sink = WorkspaceLogSink(str(tmp_path), "host-1", max_bytes=1024)
@@ -99,7 +95,6 @@ def browser_headers(client, token: str, *, csrf: bool = True, origin: bool = Tru
     return headers
 
 
-@pytest.mark.spec("ARBORA-HOST-R009.8.2.2.2")
 def test_browser_session_reads_logs_with_csrf_and_loses_them_on_revocation(
     tmp_path: Path,
 ) -> None:

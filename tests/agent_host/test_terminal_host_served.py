@@ -96,7 +96,6 @@ def test_terminal_log_mode_preference_matrix(
         assert client.get("/openapi.json").status_code in {200, 404}
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7")
 def test_terminal_log_handoff_preserves_scope_and_lifecycle(tmp_path: Path) -> None:
     owners = ControlledOwners()
     with serve(_access(tmp_path, owners, "both", True)) as client:

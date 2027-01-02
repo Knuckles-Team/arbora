@@ -1,5 +1,4 @@
 """Native grant projection through real admission; no deployed authority."""
-# spec: ARBORA-HOST-R010.7.1
 
 import asyncio
 from copy import deepcopy
