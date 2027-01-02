@@ -997,6 +997,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Refusal triggers: POLICY_DENIED.
   - Accept: `pytest tests/test_ecosystem_memory_served.py tests/test_run_memory_goes_on.py -q`.
 - [ ] T9246 [US1] ARBORA-FLEET-R170.16 A memory can be linked to what it is about.
+- [ ] T9885 [US1] ARBORA-FLEET-R170.20 A person reads what one answer was given. Size: M, 1 PR, 6 hours.
   - Files: `arbora/agent_host/memory_port.py`.
   - Outcome: The recall must find what belongs to the record, and show no foreign one.
   - Refusal triggers: NOT_FOUND.

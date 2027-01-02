@@ -97,8 +97,8 @@ Focused: `uv run pytest tests/harness_plugins tests/api/ops/test_workstreams.py 
 | T-088 | `ARBORA-HARNESS-PLUGINS-R025` | `tests/mcp_server/test_pinned_tools.py::test_unknown_and_over_limit_pins_refuse_and_default_is_empty` | A declared, small list of direct tools an operator may pin; the default is empty. |
 | T-089 | `ARBORA-HARNESS-PLUGINS-R026` | `tests/harness_plugins/test_guide_facts.py::test_every_shared_fact_is_in_the_skill_and_is_a_served_shape` | The guide pages and the skill say the same thing. |
 | T-100 | `ARBORA-HARNESS-PLUGINS-R022` | Every child row. | See each child. |
-| T-101 | `ARBORA-HARNESS-PLUGINS-R027` | `tests/harness_plugins/test_render_devin.py::test_layout_hooks_and_mcp_entry` | The devin tree holds the manifest, the skills, `.mcp.json` with the native client and the top-level hook keys; no commands directory and no skill-end hook. |
-| T-102 | `ARBORA-HARNESS-PLUGINS-R028` | `tests/harness_plugins/test_render_google_antigravity.py::test_layout_hooks_and_mcp_entry` | The Antigravity tree holds the root manifest, the skills, `mcp_config.json` with the native client and the named hook group; no `.mcp.json`, no commands directory and no checkpoint or detach hook. |
+| T-101 | `ARBORA-HARNESS-PLUGINS-R027` | `tests/harness_plugins/test_render_devin.py::test_layout_hooks_and_mcp_entry` (planned) | The devin tree holds the manifest, the skills, `.mcp.json` with the native client and the top-level hook keys; no commands directory and no skill-end hook. |
+| T-102 | `ARBORA-HARNESS-PLUGINS-R028` | `tests/harness_plugins/test_render_google_antigravity.py::test_layout_hooks_and_mcp_entry` (planned) | The Antigravity tree holds the root manifest, the skills, `mcp_config.json` with the native client and the named hook group; no `.mcp.json`, no commands directory and no checkpoint or detach hook. |
 
 ## Failure modes
 

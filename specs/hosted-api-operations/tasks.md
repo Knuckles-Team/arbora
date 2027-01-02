@@ -311,6 +311,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9231 [US1] ARBORA-OPS-R009.14 A failed call always answers in the error envelope. Evidence: `tests/api/test_http_projection.py::test_a_call_without_an_answer_is_still_one_envelope`.
 - [ ] T235 ARBORA-OPS-R024.6 Derivation status read. Deliver as written in requirements.md.
 - [x] T478 ARBORA-OPS-R024.7 Preferences are one versioned engine record per principal.
+- [ ] T9886 [US1] ARBORA-OPS-R024.3.4 The usage of each turn of one conversation. Size: M, 1 PR, 6 hours.
 - [ ] T236 ARBORA-OPS-R897 Participant memory, scopes, profiles and document sets are served operations (rollup). Deliver as written in requirements.md.
 - [x] T237 ARBORA-OPS-R897.1 Model and the shared engine send helper. Deliver as written in requirements.md.
 - [x] T238 ARBORA-OPS-R897.2 Participant and membership operations. Deliver as written in requirements.md.
