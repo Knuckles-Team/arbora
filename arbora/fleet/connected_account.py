@@ -104,7 +104,6 @@ class AccountAuth(httpx.Auth):
 
     def auth_flow(self, request: Any) -> Generator[Any, Any]:
         raise RuntimeError("the connection to a connector is asynchronous")
-        yield request  # makes it a generator, as the base class says
 
 
 def _way(server: str) -> str:

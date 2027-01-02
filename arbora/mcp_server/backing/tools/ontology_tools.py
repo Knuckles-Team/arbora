@@ -303,6 +303,7 @@ def register_ontology_tools(mcp, tools: ToolTable, engine_provider: Callable[[],
         ),
     ) -> str:
         """List/describe ontology property types and resolve/validate a type reference."""
+        del action, type_ref, value  # every call is refused, whatever it asks
         raise not_served(
             "knowledge_graph.ontology.property_types", "MEDULLA-TYPED-PACKS-R650"
         )

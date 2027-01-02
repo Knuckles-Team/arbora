@@ -249,4 +249,3 @@ class ListenerKeyAuth(httpx.Auth):
 
     def auth_flow(self, request: Any) -> Any:
         raise RuntimeError("the connection to a connector is asynchronous")
-        yield request  # makes it a generator, as the base class says
