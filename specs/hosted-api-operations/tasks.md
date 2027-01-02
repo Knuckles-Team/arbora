@@ -1470,7 +1470,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9552 [US1] ARBORA-OPS-R022.2.21 A signed webhook starts one named agent. Bound to tests/api/test_agent_triggers_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9553 [US1] ARBORA-OPS-R022.2.22 A run starts or schedules another agent. Bound to tests/api/test_scheduled_agent_run_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9720 [US1] ARBORA-OPS-R022.2.34 An event in the graph starts one named agent. Bound to tests/api/test_event_triggers.py::test_one_event_starts_one_run_as_its_person. Size: M, 2 PRs, 12 hours. Release: the release after the current one.
-- [ ] T9721 [US1] ARBORA-OPS-R022.2.35 A goal is worked on unattended until it is met or stuck. Bound to tests/api/test_unattended_goal.py::test_a_goal_ends_met_or_stuck_with_one_summary. Size: M, 2 PRs, 16 hours. Release: the release after the current one.
+- [ ] T9721 [US1] ARBORA-OPS-R022.2.35 A goal is worked on unattended until it is met or stuck. Bound to tests/api/test_unattended_goal.py::test_a_goal_ends_met_or_stuck_with_one_summary. Size: M, 2 PRs, 16 hours.
 - [x] T9715 [US1] ARBORA-OPS-R022.2.36 One act of a person stops all their agents and lets no new one start. Bound to tests/fleet/test_agent_stop.py::test_one_act_ends_the_tree_and_no_agent_starts_until_it_is_taken_back. Size: M, 1 PR, 8 hours.
 - [x] T9716 [US1] ARBORA-OPS-R918.86 A rule that no agent obeys yet is not published through arbora. Bound to tests/api/test_rules_without_effect.py::test_a_rule_that_no_agent_obeys_is_not_published. Size: S, 1 PR, 2 hours.
 - [x] T9741 [US1] ARBORA-OPS-R918.90 An operation that sent no change has a certain end. Bound to tests/api/test_nothing_was_sent.py::test_before_a_change_left_the_end_is_named. Size: S, 1 PR, 5 hours.
@@ -1741,3 +1741,6 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T505 [US1] ARBORA-OPS-R818.2 the risk-flagged confirmation through the one confirmation mechanism and the zero-round-trip proof for unflagged actions.
 - [ ] T506 [US1] ARBORA-OPS-R818.3 the `computer.task.submit`, `computer.act` and `computer.mode.set` operations over the resident verbs, with the one-MCP-server census.
 - [ ] T9887 [US1] ARBORA-OPS-R819 The table of the lists is served with the operations.
+- [ ] T10101 ARBORA-OPS-R022.2.35.1 A goal is started only with bounds. Size: S, 1 PR, 4 hours.
+- [ ] T10102 ARBORA-OPS-R024.3.5 Usage is narrowed to one model or project. Size: S, 1 PR, 3 hours.
+- [ ] T10103 ARBORA-OPS-R909.3 A person searches their own chats by words and by meaning. Size: M, 1 PR, 8 hours.
