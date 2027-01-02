@@ -208,6 +208,7 @@ A caller recalls memory, asks what the graph believed at an earlier time, supers
 - **FR-023**: Each mode that lets arbora approve must state what it does, on every surface, as long as it is on. Rows: `ARBORA-OPS-R918.68` to `ARBORA-OPS-R918.71`.
 - **FR-025**: Use of the apps is recorded and can be asked about. Rows: `ARBORA-OPS-R501`.
 - **FR-026**: Storage quotas are set and read, and a person sees used and free room. Rows: `ARBORA-OPS-R502`.
+- **FR-027**: A person sees at a run which state, translator or edit took part, and can switch it off. Rows: `ARBORA-OPS-R929.4`.
 
 ## Success Criteria
 
