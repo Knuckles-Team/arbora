@@ -1734,9 +1734,6 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T495 [US1] ARBORA-OPS-R816.6 Register arbora's twelve kinds and each pack's kinds by reference. Size: M, 1 PR, 6 hours.
 - [ ] T496 [US1] ARBORA-OPS-R817 Agent-eval operations served through the door (rollup).
 - [ ] T497 [US1] ARBORA-OPS-R817.1 serve eval.dataset.curate and eval.dataset.read forwarding the engine DecisionEval arms; add the new ops module arbora/api/ops/eval_ops.py.
-- [ ] T498 [US1] ARBORA-OPS-R817.2 serve eval.disagreement.list and eval.disagreement.resolve with the human-principal rule; record resolutions through the engine.
-- [ ] T499 [US1] ARBORA-OPS-R817.3 serve eval.shadow.route and eval.shadow.status and add the request-time mirror hook after the A2A answer commits.
-- [ ] T500 [US1] ARBORA-OPS-R817.4 serve eval.feedback.ingest recording one engine evidence record per implicit feedback signal.
 - [ ] T501 [US1] ARBORA-OPS-R817.5 register the six operations, declare the scope, publish the closed schemas and pin the registry test.
 - [ ] T502 [US1] ARBORA-OPS-R817.6 write the L3 served eval journey over the six operations and the refusals.
 - [ ] T503 [US1] ARBORA-OPS-R818 computer-use sessions through the one door: the session grant, the risk-flagged confirmation, the served session operations and the model-role routing.
