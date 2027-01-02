@@ -1,9 +1,9 @@
 # Seam: work halt
 
-Provider: medulla MEDULLA-DURABLE-KERNEL-R956.1
-Provider: medulla MEDULLA-DURABLE-KERNEL-R956.3
-Provider: medulla MEDULLA-DURABLE-KERNEL-R956.5
-Provider: medulla MEDULLA-DURABLE-KERNEL-R956.6
+Provider: medulla MEDULLA-DURABLE-KERNEL-R962.1
+Provider: medulla MEDULLA-DURABLE-KERNEL-R962.3
+Provider: medulla MEDULLA-DURABLE-KERNEL-R962.5
+Provider: medulla MEDULLA-DURABLE-KERNEL-R962.6
 Consumer: arbora ARBORA-OPS-R022.2.24
 Consumer: arbora ARBORA-OPS-R022.2.25
 Consumer: arbora ARBORA-OPS-R022.2.26
