@@ -67,3 +67,4 @@ See [design](plan.md) and [tests](test-spec.md). Generated delivery evidence is 
   - Accept: `pytest tests/integration/test_channel_message.py::test_one_approved_message_reaches_the_chosen_channel -q`.
 - [x] T056 ARBORA-MESSAGING-R800.8 A file that comes with a Telegram message is read, and the bot token stays inside. Bound to tests/messaging/test_telegram_files.py. Size: M.
 - [x] T057 ARBORA-MESSAGING-R800.9 A platform is said to do only what its adapter does. Bound to tests/messaging/test_capability_claims.py. Size: S.
+- [ ] T9709 [US1] ARBORA-MESSAGING-R801 A chat channel shows connector states and asks for their approvals. Size: M, 1 PR, 6 hours.

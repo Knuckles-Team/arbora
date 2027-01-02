@@ -1058,3 +1058,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T364 [US1] ARBORA-FLEET-R178.2 Re-run the song list as a standing job that completes the playlist. Size: M, 1 PR, 6 hours.
 - [ ] T365 [US1] ARBORA-FLEET-R178.3 Fix the song list grammar and the five-part report. Size: M, 1 PR, 5 hours.
 - [ ] T9893 [US1] ARBORA-FLEET-R095.1 A connector says since when it is in its state.
+- [ ] T9894 [US1] ARBORA-FLEET-R180 The connectors of an installation are seen and managed at every front end (rollup). Size: rollup.
+- [ ] T9895 [US1] ARBORA-FLEET-R180.1 A person sees every connector with its version, its state and what it brings. Size: M, 1 PR, 6 hours.
+- [ ] T9896 [US1] ARBORA-FLEET-R180.2 The life of a connector is one explicit state machine. Size: M, 1 PR, 6 hours.
+- [ ] T9897 [US1] ARBORA-FLEET-R180.3 Install, configure, update, roll back, switch off and remove each need an approval. Size: M, 1 PR, 6 hours.
+- [ ] T9898 [US1] ARBORA-FLEET-R180.4 A connector is installed the way of the environment arbora runs in. Size: M, 1 PR, 6 hours.
+- [ ] T9899 [US1] ARBORA-FLEET-R180.5 The account that installs connectors reaches only the connectors' own space. Size: M, 1 PR, 6 hours.

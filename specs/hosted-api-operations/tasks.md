@@ -1745,3 +1745,5 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T10102 ARBORA-OPS-R024.3.5 Usage is narrowed to one model or project. Size: S, 1 PR, 3 hours.
 - [ ] T10103 ARBORA-OPS-R909.3 A person searches their own chats by words and by meaning. Size: M, 1 PR, 8 hours.
 - [ ] T10104 ARBORA-OPS-R918.101 A renamed tool keeps the stricter treatment of its predecessor. Size: M, 1 PR, 8 hours.
+- [ ] T10105 [US1] ARBORA-OPS-R501 Use of the apps is recorded and can be asked about. Size: M, 1 PR, 6 hours.
+- [ ] T10106 [US1] ARBORA-OPS-R502 Storage quotas are set and read, and a person sees used and free room. Size: M, 1 PR, 6 hours.

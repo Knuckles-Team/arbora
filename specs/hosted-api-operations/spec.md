@@ -206,6 +206,8 @@ A caller recalls memory, asks what the graph believed at an earlier time, supers
 - **FR-022**: Each person must read what waits for their review and must decide it once, side by side with others. Rows: `ARBORA-OPS-R918.61` to `ARBORA-OPS-R918.67`.
 - **FR-024**: An act that needs two approvers must run after two different people have approved it. Rows: `ARBORA-OPS-R918.3.1`, `ARBORA-OPS-R918.3.2`, `ARBORA-OPS-R918.3.3`.
 - **FR-023**: Each mode that lets arbora approve must state what it does, on every surface, as long as it is on. Rows: `ARBORA-OPS-R918.68` to `ARBORA-OPS-R918.71`.
+- **FR-025**: Use of the apps is recorded and can be asked about. Rows: `ARBORA-OPS-R501`.
+- **FR-026**: Storage quotas are set and read, and a person sees used and free room. Rows: `ARBORA-OPS-R502`.
 
 ## Success Criteria
 

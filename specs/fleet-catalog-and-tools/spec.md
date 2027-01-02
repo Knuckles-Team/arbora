@@ -203,6 +203,12 @@ The owner of a world shares it for a session. The players dig and build, and eve
 - **FR-008**: A connector write goes only to the system that the ontology names for its concept. Rows: `ARBORA-FLEET-R150`.
 - **FR-009**: A caller uses a screen through the one door: one provider per host, evidence without screen content, and a stop that any operator can use. Rows: `ARBORA-FLEET-R140`, `ARBORA-FLEET-R140.8`, `ARBORA-FLEET-R140.9`, `ARBORA-FLEET-R140.10`.
 - **FR-010**: Each agent run is told what this person has, what fits the request and what is remembered, before its first model request. Rows: `ARBORA-FLEET-R170`.
+- **FR-011**: The connectors of an installation are seen and managed at every front end (rollup). Rows: `ARBORA-FLEET-R180`.
+- **FR-012**: A person sees every connector with its version, its state and what it brings. Rows: `ARBORA-FLEET-R180.1`.
+- **FR-013**: The life of a connector is one explicit state machine. Rows: `ARBORA-FLEET-R180.2`.
+- **FR-014**: Install, configure, update, roll back, switch off and remove each need an approval. Rows: `ARBORA-FLEET-R180.3`.
+- **FR-015**: A connector is installed the way of the environment arbora runs in. Rows: `ARBORA-FLEET-R180.4`.
+- **FR-016**: The account that installs connectors reaches only the connectors' own space. Rows: `ARBORA-FLEET-R180.5`.
 
 ## Success Criteria
 
