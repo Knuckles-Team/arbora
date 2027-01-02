@@ -1701,3 +1701,45 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9879 [US1] ARBORA-OPS-R867.13 What takes stored data away waits for a person.
 - [x] T9880 [US1] ARBORA-OPS-R901.1 How a confirmed call ended is read from its journal row, and a lost call is shown as unknown.
 - [x] T9881 [US1] ARBORA-OPS-R918.30 Every connector call of an operation passes the check of a direct call.
+- [ ] T085 [US1] ARBORA-OPS-R935 Topics of the own data are made, read and followed through the door (rollup).
+- [ ] T086 [US1] ARBORA-OPS-R935.1 Seven operations start, read and control topic runs.
+- [ ] T087 [US1] ARBORA-OPS-R935.2 A worker answers the topic steps with the gated model.
+- [ ] T088 [US1] ARBORA-OPS-R935.3 Each prompt of a topic step is a versioned document.
+- [ ] T129 [US1] ARBORA-OPS-R935.4 A topic source is a declaration and not a program.
+- [ ] T274 [US1] ARBORA-OPS-R935.5 Alerts and incidents are grouped by their cause.
+- [ ] T275 [US1] ARBORA-OPS-R935.6 Documents of the archive are grouped by what they are about.
+- [ ] T276 [US1] ARBORA-OPS-R935.7 Chat and support messages are grouped by request.
+- [ ] T277 [US1] ARBORA-OPS-R935.8 Questions to arbora and their failures are grouped.
+- [ ] T278 [US1] ARBORA-OPS-R935.9 Research papers are grouped by method and problem.
+- [ ] T279 [US1] ARBORA-OPS-R935.10 Purchases and receipts are grouped by purpose.
+- [ ] T280 [US1] ARBORA-OPS-R935.11 Tools of the fleet are grouped, and the groups help to find a tool.
+- [ ] T356 [US1] ARBORA-OPS-R935.12 A schedule keeps a tree up to date and stays in its budget.
+- [ ] T409 [US1] ARBORA-OPS-R935.13 Hot-path proof: a tree goes from the declaration to the reader.
+- [ ] T479 [US1] ARBORA-OPS-R936 Arbora shows what people ask and where it fails without exposing anybody (rollup).
+- [ ] T480 [US1] ARBORA-OPS-R936.1 Each question leaves one record with its outcome and without its answer.
+- [ ] T481 [US1] ARBORA-OPS-R936.2 Make `usage.insights.read` serve private counts with their error and their cost.
+- [ ] T482 [US1] ARBORA-OPS-R936.3 A frequent failure becomes a signal for the improvement of the platform.
+- [ ] T483 [US1] ARBORA-OPS-R815 Roll up the governed robot actuation rows. Size: S, 1 PR, 1 hour.
+- [ ] T484 [US1] ARBORA-OPS-R815.1 Register the robot actuation operations and the actuation port protocol. Size: M, 1 PR, 4 hours.
+- [ ] T485 [US1] ARBORA-OPS-R815.2 Bind actuation approvals to the proposal digest and envelope with the engine-decided quorum. Size: M, 1 PR, 4 hours.
+- [ ] T486 [US1] ARBORA-OPS-R815.3 Give the actuation request one transition function. Size: S, 1 PR, 3 hours.
+- [ ] T487 [US1] ARBORA-OPS-R815.4 Serve the emergency stop and the latch with the two-person release. Size: M, 1 PR, 4 hours.
+- [ ] T488 [US1] ARBORA-OPS-R815.5 Prove the actuation path end to end over HTTP and MCP. Size: M, 1 PR, 4 hours.
+- [ ] T489 [US1] ARBORA-OPS-R816 One door over medulla's governed action record (rollup). Size: S, 1 PR, 1 hour.
+- [ ] T490 [US1] ARBORA-OPS-R816.1 Serve the governed.* operations and delete the approvals.* operations. Size: M, 1 PR, 12 hours.
+- [ ] T491 [US1] ARBORA-OPS-R816.2 One record for the plan lease, item and receipt, and delete the three machines. Size: L, 2 PRs, 18 hours.
+- [ ] T492 [US1] ARBORA-OPS-R816.3 Approval rules become kind declarations; the seed machine is deleted. Size: M, 1 PR, 8 hours.
+- [ ] T493 [US1] ARBORA-OPS-R816.4 The connector approval port answers from the governed action. Size: S, 1 PR, 6 hours.
+- [ ] T494 [US1] ARBORA-OPS-R816.5 Declare secrets.sync, use-case approval, server and pack admission, mass withdrawal, deploy apply and tenant provision as kinds. Size: L, 2 PRs, 16 hours.
+- [ ] T495 [US1] ARBORA-OPS-R816.6 Register arbora's twelve kinds and each pack's kinds by reference. Size: M, 1 PR, 6 hours.
+- [ ] T496 [US1] ARBORA-OPS-R817 Agent-eval operations served through the door (rollup).
+- [ ] T497 [US1] ARBORA-OPS-R817.1 serve eval.dataset.curate and eval.dataset.read forwarding the engine DecisionEval arms; add the new ops module arbora/api/ops/eval_ops.py.
+- [ ] T498 [US1] ARBORA-OPS-R817.2 serve eval.disagreement.list and eval.disagreement.resolve with the human-principal rule; record resolutions through the engine.
+- [ ] T499 [US1] ARBORA-OPS-R817.3 serve eval.shadow.route and eval.shadow.status and add the request-time mirror hook after the A2A answer commits.
+- [ ] T500 [US1] ARBORA-OPS-R817.4 serve eval.feedback.ingest recording one engine evidence record per implicit feedback signal.
+- [ ] T501 [US1] ARBORA-OPS-R817.5 register the six operations, declare the scope, publish the closed schemas and pin the registry test.
+- [ ] T502 [US1] ARBORA-OPS-R817.6 write the L3 served eval journey over the six operations and the refusals.
+- [ ] T503 [US1] ARBORA-OPS-R818 computer-use sessions through the one door: the session grant, the risk-flagged confirmation, the served session operations and the model-role routing.
+- [ ] T504 [US1] ARBORA-OPS-R818.1 the `computer.session.open`/`stop`/`status` operations and the scoped, time-limited grant, with the bench that holds p95 50 ms and p99 100 ms.
+- [ ] T505 [US1] ARBORA-OPS-R818.2 the risk-flagged confirmation through the one confirmation mechanism and the zero-round-trip proof for unflagged actions.
+- [ ] T506 [US1] ARBORA-OPS-R818.3 the `computer.task.submit`, `computer.act` and `computer.mode.set` operations over the resident verbs, with the one-MCP-server census.

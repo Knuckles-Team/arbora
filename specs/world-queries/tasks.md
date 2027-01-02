@@ -13,3 +13,5 @@ Each task line reads `- [ ] T001 [P] [US1] <ROW-ID> description`. Tasks run fami
 - [ ] T007 [P] [US2] ARBORA-WORLD-R007 Entity resolution by identity `world.entity.resolve`.
 - [ ] T008 [US2] ARBORA-WORLD-R008 The honest envelope and the renderer parity seed.
 - [ ] T009 [US1] ARBORA-WORLD-R009 Add the venue port, the three served operations and the envelope.
+- [ ] T010 [US1] ARBORA-WORLD-R010 Add the episode read and the latent search to the world port. Size: M, 1 PR, 4 hours.
+- [ ] T011 [US1] ARBORA-WORLD-R011 Add the prediction-error and rollout reads to the world port. Size: S, 1 PR, 3 hours.

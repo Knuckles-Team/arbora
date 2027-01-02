@@ -1047,3 +1047,13 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T9890 [US1] ARBORA-FLEET-R067.3 One running read of the catalog serves everybody who waits.
 - [x] T9891 [US1] ARBORA-FLEET-R101.37 Behavior: a pack that is not through can make a call stricter and never milder.
 - [x] T9892 [US1] ARBORA-FLEET-R101.39 The first records of a fleet are written together.
+- [ ] T039 [US1] ARBORA-FLEET-R177 Compose a person lifecycle run from served connector calls. Size: S, 1 PR, 3 hours.
+- [ ] T326 [US1] ARBORA-FLEET-R177.1 Make the lifecycle run and its steps explicit machines with a resumable failure. Size: L, 1 PR, 12 hours.
+- [ ] T356 [US1] ARBORA-FLEET-R177.2 Read service profiles as data and refuse every administrator role. Size: M, 1 PR, 4 hours.
+- [ ] T357 [US1] ARBORA-FLEET-R177.3 Keep every credential out of plans, logs and traces and write secrets to new paths only. Size: M, 1 PR, 5 hours.
+- [ ] T358 [US1] ARBORA-FLEET-R177.4 Offboard by the reverse run and roll back by compensation. Size: M, 1 PR, 6 hours.
+- [ ] T359 [US1] ARBORA-FLEET-R177.5 Serve the four lifecycle operations with a redacted audit trail. Size: M, 1 PR, 8 hours.
+- [ ] T362 [US1] ARBORA-FLEET-R178 Turn a song list into a playlist through one resumable run. Size: S, 1 PR, 3 hours.
+- [ ] T363 [US1] ARBORA-FLEET-R178.1 Make each song line an explicit machine that follows the list order. Size: L, 1 PR, 10 hours.
+- [ ] T364 [US1] ARBORA-FLEET-R178.2 Re-run the song list as a standing job that completes the playlist. Size: M, 1 PR, 6 hours.
+- [ ] T365 [US1] ARBORA-FLEET-R178.3 Fix the song list grammar and the five-part report. Size: M, 1 PR, 5 hours.

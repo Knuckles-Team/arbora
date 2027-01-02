@@ -515,3 +515,4 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Refusal triggers: n/a: the row states no refusal.
   - Accept: `pytest tests/identity/test_host_services_served.py -q`.
 - [ ] T9732 ARBORA-IDENTITY-R026.11 A service client of any provider starts agents in its own name. Bound to tests/identity/test_service_client_real_boot.py::test_a_service_client_without_a_session_starts_an_agent_in_its_own_name. Size: M, 1 PR, 8 hours.
+- [ ] T192 [US1] ARBORA-IDENTITY-R050.16 A person reads their own usage. Planned test tests/api/test_own_usage.py::test_a_person_reads_their_own_usage_and_can_name_nobody. Size: S, 1 PR, 3 hours.

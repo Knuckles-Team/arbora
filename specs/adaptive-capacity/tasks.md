@@ -78,3 +78,4 @@
   - Out of scope: the tensor transport and its TLS and payload codes (SCION-CENTRALIZED-CAPABILITIES-R062), the engine checks of signature and digest after the call (MEDULLA-MODEL-SERVING-R007) and model hosting.
   - Accept: `uv run pytest tests/api/test_model_endpoint_registry.py -k test_register_admit_and_release_hold_the_bounds_and_refuse_by_name`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T039 [US1] ARBORA-CAPACITY-R758 Add the tensor endpoint kind to the model registry with its pin, class and limits. Size: S, 1 PR, 3 hours.
