@@ -310,3 +310,8 @@
 - [x] T9745 [US1] ARBORA-HOST-R053.9 Write a team only for a run whose channel is down, in one change.
 - [ ] T9766 [US1] ARBORA-HOST-R056 The scrape shows what is served and which loops still work. Bound to tests/observability/test_loop_rounds.py::test_a_loop_that_stopped_is_named. Size: S, 1 PR, 3 hours.
   - Files: `arbora/api/ops/approval_host.py`, `arbora/api/ops/approvals.py`.
+- [x] T9767 [US1] ARBORA-HOST-R037.4 A release is checked before the connector is imported, and recorded after the pass.
+- [x] T9768 [US1] ARBORA-HOST-R037.5 The records of releases that are asked for together are read in one request.
+- [x] T9769 [US1] ARBORA-HOST-R046 The modules of the server load without garbage collection.
+- [x] T9770 [US1] ARBORA-HOST-R047.7 A shared engine client speaks for nobody until it is told for whom.
+- [x] T9771 [US1] ARBORA-HOST-R050 A Python that arbora starts loads nothing from the current folder.

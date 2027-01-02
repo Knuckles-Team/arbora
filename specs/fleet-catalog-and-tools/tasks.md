@@ -1038,3 +1038,11 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9882 [US1] ARBORA-FLEET-R175.4 Versions, limits and setting aside. Size: M, 1 PR, 6 hours.
 - [ ] T9883 [US1] ARBORA-FLEET-R175.5 Trying a tool has no effect. Size: M, 1 PR, 6 hours.
 - [ ] T9884 [US1] ARBORA-FLEET-R175.6 The operations of made tools. Size: M, 1 PR, 6 hours.
+- [x] T9885 [US1] ARBORA-FLEET-R041.17.6 A connector is served as soon as its own part is through.
+- [x] T9886 [US1] ARBORA-FLEET-R041.17.7 An unchanged start does not read the engine catalog again.
+- [ ] T9887 [US1] ARBORA-FLEET-R041.26 The installation of a specialist package replaces the old values of a node too.
+- [x] T9888 [US1] ARBORA-FLEET-R067.1 The catalog read asks for no body that the process has.
+- [x] T9889 [US1] ARBORA-FLEET-R067.2 A restart reads the component bodies from one record.
+- [x] T9890 [US1] ARBORA-FLEET-R067.3 One running read of the catalog serves everybody who waits.
+- [x] T9891 [US1] ARBORA-FLEET-R101.37 Behavior: a pack that is not through can make a call stricter and never milder.
+- [x] T9892 [US1] ARBORA-FLEET-R101.39 The first records of a fleet are written together.

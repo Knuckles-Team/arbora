@@ -1695,3 +1695,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9875 [US1] ARBORA-OPS-R861.20 Seven use cases accept the app work. Size: L, 1 PR, 12 hours.
 - [ ] T9876 [US1] ARBORA-OPS-R861.21 An open app is a session that an agent can join. Size: L, 1 PR, 12 hours.
 - [ ] T9877 [US1] ARBORA-OPS-R861.22 An agent's own tool is found, tried and shared. Size: M, 1 PR, 6 hours.
+- [x] T9878 [US1] ARBORA-OPS-R020.6.14 A question about a job goes out as the person who asks.
+- [x] T9879 [US1] ARBORA-OPS-R867.13 What takes stored data away waits for a person.
+- [x] T9880 [US1] ARBORA-OPS-R901.1 How a confirmed call ended is read from its journal row, and a lost call is shown as unknown.
+- [x] T9881 [US1] ARBORA-OPS-R918.30 Every connector call of an operation passes the check of a direct call.
